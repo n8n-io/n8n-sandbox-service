@@ -1,0 +1,21 @@
+internal/codedaemon/timeout_test.go
+  h_8fb27e0cdf6d1e 5-6,8-9,47-118
+internal/codedaemon/worker_test.go
+  h_8fb27e0cdf6d1e 39-47,106-111
+  h_8fb27e0cdf6d1e 152,155
+docs/configuration.md
+  h_8fb27e0cdf6d1e 215-216
+internal/codedaemon/timeout.go
+  h_8fb27e0cdf6d1e 38-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dec94da193fab29816c31733c5576f5dc4e06321",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
