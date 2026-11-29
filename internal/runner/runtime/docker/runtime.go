@@ -269,6 +269,9 @@ func (m *Runtime) Prepare(ctx context.Context) {
 }
 
 // Ready reports whether the Docker-backed runtime can accept sandbox work.
+// It does not wait for the code image: general sandboxes must not wait for
+// that pull. Until the code image is ready, CreateSandbox refuses a code
+// sandbox with ErrCodeImageNotReady.
 func (m *Runtime) Ready(ctx context.Context) error {
 	if !m.ImageReady() {
 		return fmt.Errorf("sandbox image not ready")
