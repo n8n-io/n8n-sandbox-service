@@ -28,9 +28,9 @@ containers direct access to the host Docker daemon.
 
 ## Supported Features
 
-- Pulls the sandbox image in the background and retries with backoff until it is
-  available.
-- Reports readiness only after the sandbox image is present and Docker is
+- Pulls the sandbox image, and the code image when code sandboxes are enabled,
+  in the background and retries with backoff until they are available.
+- Reports readiness only after all images are present and Docker is
   reachable.
 - Reports capacity from the current managed container count.
 - Applies default memory, CPU, PID, and optional disk quota limits on create.
@@ -67,8 +67,7 @@ containers direct access to the host Docker daemon.
   memory limit of its create and the CPU limit
   `SANDBOX_RUNNER_CODE_CPU_PERCENT`, with the same security and network policy
   as other sandboxes. Each container has a `sandbox-service.kind` label,
-  `general` or `code`, so a wake knows how to check its daemon. The code image is pulled apart from
-  the sandbox image and does not hold back readiness.
+  `general` or `code`, so a wake knows how to check its daemon.
 
 ## Crash recovery
 

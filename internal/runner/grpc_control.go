@@ -62,9 +62,6 @@ func toGRPCError(err error) error {
 	if errors.Is(err, runnerruntime.ErrVolumesUnsupported) || errors.Is(err, runnerruntime.ErrCodeSandboxesUnsupported) {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
-	if errors.Is(err, runnerruntime.ErrCodeImageNotReady) {
-		return status.Error(codes.Unavailable, err.Error())
-	}
 	return status.Errorf(codes.Internal, "%v", err)
 }
 

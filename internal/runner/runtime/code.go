@@ -14,10 +14,6 @@ import (
 // start them. Nothing is created.
 var ErrCodeSandboxesUnsupported = errors.New("runner does not support code sandboxes")
 
-// ErrCodeImageNotReady is returned when CreateSandbox refuses a code sandbox
-// because the code image is not pulled yet. Nothing is created.
-var ErrCodeImageNotReady = errors.New("code image not yet available")
-
 // CodeOptions makes a sandbox a code sandbox: it starts from the code image
 // and runs the code daemon.
 type CodeOptions struct {

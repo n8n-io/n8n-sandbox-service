@@ -525,7 +525,7 @@ func TestCreateContainerCleansUpAfterContextCancellation(t *testing.T) {
 		containerID: containerID,
 		ip:          "172.18.0.2",
 	})
-	m.imageReady.Store(true)
+	m.imagesReady.Store(true)
 	m.applyPolicy = func(string, string, string, string, int, bool) error {
 		events = append(events, "applyPolicy")
 		return nil
@@ -584,7 +584,7 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 			m := newRuntime(&config.Config{}, Config{}, backend)
 			m.publicNetwork.iface, m.publicNetwork.gatewayIP = "runner-bridge", "172.18.0.1"
 			m.noEgressNetwork.iface, m.noEgressNetwork.gatewayIP = runnerNoEgressBridge, "172.19.0.1"
-			m.imageReady.Store(true)
+			m.imagesReady.Store(true)
 			var policies []policyCall
 			m.applyPolicy = func(bridgeIface, _, _, gatewayIP string, _ int, blockEgress bool) error {
 				policies = append(policies, policyCall{bridgeIface, gatewayIP, blockEgress})

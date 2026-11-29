@@ -247,7 +247,7 @@ func TestCreateCodeSandboxRunnerRefusals(t *testing.T) {
 	}{
 		{name: "code sandboxes disabled", err: status.Error(codes.FailedPrecondition, "runner does not support code sandboxes"), wantCode: http.StatusBadGateway},
 		{name: "memory over the runner maximum", err: status.Error(codes.InvalidArgument, "memory_mb over the maximum"), wantCode: http.StatusBadRequest},
-		{name: "code image not ready", err: status.Error(codes.Unavailable, "code image not yet available"), wantCode: http.StatusServiceUnavailable},
+		{name: "runner not ready", err: status.Error(codes.Unavailable, "sandbox images not yet available"), wantCode: http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeSandboxControl{createErr: tc.err}

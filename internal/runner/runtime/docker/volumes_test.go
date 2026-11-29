@@ -89,7 +89,7 @@ func newVolumeRuntime(t *testing.T) volumeRuntime {
 	backend := &fakeDockerBackend{events: events, containerID: "container-1", ip: "172.18.0.2"}
 	cache := &fakeVolumeCache{record: backend.record, errs: map[string]error{}, block: map[string]bool{}}
 	runtime := newRuntime(&config.Config{VolumeCacheDir: "/cache"}, Config{}, backend)
-	runtime.imageReady.Store(true)
+	runtime.imagesReady.Store(true)
 	runtime.applyPolicy = func(string, string, string, string, int, bool) error { return nil }
 	runtime.teardownRules = func(string) error { return nil }
 	runtime.waitForDaemon = func(context.Context, string) error { return nil }

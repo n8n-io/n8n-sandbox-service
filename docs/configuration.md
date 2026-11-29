@@ -127,7 +127,7 @@ These variables are parsed by the Docker/sysbox runner entrypoint.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE` | *(required)* | Docker image used for sandbox containers |
-| `SANDBOX_RUNNER_DOCKER_CODE_IMAGE` | *(required with code sandboxes)* | Docker image used for code sandbox containers. It runs the [code daemon](#code-daemon) on port `8081`. Pulled at startup only when `SANDBOX_RUNNER_CODE_SANDBOXES_ENABLED` is `true`; until the pull succeeds, code sandbox creates get `503` |
+| `SANDBOX_RUNNER_DOCKER_CODE_IMAGE` | *(required with code sandboxes)* | Docker image used for code sandbox containers. It runs the [code daemon](#code-daemon) on port `8081`. Pulled at startup only when `SANDBOX_RUNNER_CODE_SANDBOXES_ENABLED` is `true`. The runner is not ready until the pull succeeds |
 | `SANDBOX_RUNNER_DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon endpoint used by the runner; must be `unix://` |
 | `SANDBOX_RUNNER_ENABLE_CGROUPS` | `true` | Whether Docker resource limits are applied |
 | `SANDBOX_RUNNER_DEFAULT_MEMORY_MB` | `512` | Default Docker memory limit per sandbox in megabytes. A code sandbox gets its `memoryMb` instead |

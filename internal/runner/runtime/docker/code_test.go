@@ -21,8 +21,7 @@ func codeRuntime(t *testing.T, enabled bool) (*Runtime, *fakeDockerBackend, *[]s
 	backend := &fakeDockerBackend{events: &events, containerID: "container-1", ip: "172.19.0.2"}
 	runnerConfig := &config.Config{CodeSandboxesEnabled: enabled, CodeCPUPercent: 50, CodeMaxMemoryMB: 2048}
 	m := newRuntime(runnerConfig, Config{SandboxImage: "sandbox-image", CodeImage: "code-image", DefaultMemoryMB: 512, DefaultCPUPercent: 100, DefaultPidsMax: 256}, backend)
-	m.imageReady.Store(true)
-	m.codeImageReady.Store(true)
+	m.imagesReady.Store(true)
 	m.applyPolicy = func(string, string, string, string, int, bool) error { return nil }
 	m.teardownRules = func(string) error { return nil }
 	m.waitForDaemon = func(context.Context, string) error {
@@ -84,17 +83,17 @@ func TestCreateGeneralSandboxIgnoresCodeSettings(t *testing.T) {
 
 func TestCreateCodeSandboxRefusedBeforeCreate(t *testing.T) {
 	for _, tc := range []struct {
-		name           string
-		enabled        bool
-		codeImageReady bool
-		want           error
+		name        string
+		enabled     bool
+		imagesReady bool
+		want        error
 	}{
 		{"disabled", false, true, runnerruntime.ErrCodeSandboxesUnsupported},
-		{"code image not ready", true, false, runnerruntime.ErrCodeImageNotReady},
+		{"images not ready", true, false, errImagesNotReady},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, backend, _ := codeRuntime(t, tc.enabled)
-			m.codeImageReady.Store(tc.codeImageReady)
+			m.imagesReady.Store(tc.imagesReady)
 
 			if _, err := m.CreateSandbox(context.Background(), "sandbox-id-1234", codeOptions()); !errors.Is(err, tc.want) {
 				t.Fatalf("CreateSandbox() error = %v, want %v", err, tc.want)
@@ -141,17 +140,24 @@ func TestKindOf(t *testing.T) {
 	}
 }
 
-// pullRecorder records the images pulled and never sees a container death.
+// pullRecorder records the images pulled and never sees a container death. A
+// pull of an image in blocked waits until its context ends.
 type pullRecorder struct {
 	*fakeDockerBackend
-	mu     sync.Mutex
-	pulled []string
+	mu      sync.Mutex
+	pulled  []string
+	blocked map[string]bool
 }
 
-func (p *pullRecorder) pullImage(_ context.Context, image string) error {
+func (p *pullRecorder) pullImage(ctx context.Context, image string) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.pulled = append(p.pulled, image)
+	blocked := p.blocked[image]
+	p.mu.Unlock()
+	if blocked {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return nil
 }
 
@@ -159,6 +165,8 @@ func (p *pullRecorder) watchContainerDeaths(ctx context.Context, _ func(string, 
 	<-ctx.Done()
 	return ctx.Err()
 }
+
+func (p *pullRecorder) ping(context.Context) error { return nil }
 
 func (p *pullRecorder) images() []string {
 	p.mu.Lock()
@@ -172,12 +180,6 @@ func TestPreparePullsCodeImageOnlyWhenEnabled(t *testing.T) {
 		m := newRuntime(&config.Config{CodeSandboxesEnabled: enabled}, Config{SandboxImage: "sandbox-image", CodeImage: "code-image"}, backend)
 		ctx, cancel := context.WithCancel(context.Background())
 		m.Prepare(ctx)
-		if enabled {
-			deadline := time.Now().Add(5 * time.Second)
-			for !m.codeImageReady.Load() && time.Now().Before(deadline) {
-				time.Sleep(10 * time.Millisecond)
-			}
-		}
 		cancel()
 
 		want := []string{"sandbox-image"}
@@ -190,8 +192,42 @@ func TestPreparePullsCodeImageOnlyWhenEnabled(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("enabled = %v: pulled %v, want %v", enabled, got, want)
 		}
-		if m.codeImageReady.Load() != enabled {
-			t.Fatalf("enabled = %v: code image ready = %v", enabled, m.codeImageReady.Load())
+		if err := m.Ready(context.Background()); err != nil {
+			t.Fatalf("enabled = %v: Ready() = %v", enabled, err)
+		}
+		select {
+		case <-m.ReadyCh():
+		default:
+			t.Fatalf("enabled = %v: ReadyCh() is not closed", enabled)
+		}
+	}
+}
+
+// The runner is not ready while one of its images is not pulled, so it does
+// not advertise a kind of sandbox that it cannot start.
+func TestReadyWaitsForEveryImage(t *testing.T) {
+	for _, blocked := range []string{"sandbox-image", "code-image"} {
+		backend := &pullRecorder{fakeDockerBackend: &fakeDockerBackend{events: &[]string{}}, blocked: map[string]bool{blocked: true}}
+		m := newRuntime(&config.Config{CodeSandboxesEnabled: true}, Config{SandboxImage: "sandbox-image", CodeImage: "code-image"}, backend)
+		ctx, cancel := context.WithCancel(context.Background())
+		prepared := make(chan struct{})
+		go func() {
+			m.Prepare(ctx)
+			close(prepared)
+		}()
+
+		select {
+		case <-prepared:
+			t.Fatalf("blocked %s: Prepare() returned before every pull finished", blocked)
+		case <-time.After(50 * time.Millisecond):
+		}
+		if err := m.Ready(context.Background()); !errors.Is(err, errImagesNotReady) {
+			t.Fatalf("blocked %s: Ready() = %v, want %v", blocked, err, errImagesNotReady)
+		}
+		cancel()
+		<-prepared
+		if err := m.Ready(context.Background()); !errors.Is(err, errImagesNotReady) {
+			t.Fatalf("blocked %s: Ready() after a canceled pull = %v, want %v", blocked, err, errImagesNotReady)
 		}
 	}
 }

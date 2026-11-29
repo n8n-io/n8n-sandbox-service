@@ -28,6 +28,8 @@ var (
 	ErrSandboxNotRunning         = runnerruntime.ErrSandboxNotRunning
 )
 
+var errImagesNotReady = errors.New("sandbox images not yet available")
+
 const (
 	containerStatusRunning    = "running"
 	containerStatusCreated    = "created"
@@ -78,11 +80,12 @@ type Runtime struct {
 	waitForDaemon   func(ctx context.Context, baseURL string) error
 	// waitForCodeDaemon is waitForDaemon for code sandboxes.
 	waitForCodeDaemon func(ctx context.Context, baseURL string) error
-	imageReady        atomic.Bool
-	imageReadyCh      chan struct{}
-	codeImageReady    atomic.Bool
-	metrics           *metrics.RunnerRecorder
-	watchBackoff      time.Duration
+	// imagesReady is true when the image of every sandbox kind the runner
+	// serves is pulled. imagesReadyCh is closed at the same time.
+	imagesReady   atomic.Bool
+	imagesReadyCh chan struct{}
+	metrics       *metrics.RunnerRecorder
+	watchBackoff  time.Duration
 
 	volumeCache runnerruntime.VolumeCache
 	// sandboxLocks serializes, per sandbox ID, a create with volumes and the
@@ -186,7 +189,7 @@ func newRuntime(runnerConfig *config.Config, cfg Config, docker dockerBackend) *
 		teardownRules:     netrules.Teardown,
 		waitForDaemon:     waitForDaemon,
 		waitForCodeDaemon: waitForCodeDaemon,
-		imageReadyCh:      make(chan struct{}),
+		imagesReadyCh:     make(chan struct{}),
 		watchBackoff:      2 * time.Second,
 		expectedStops:     make(map[string]expectedStop),
 		restarted:         make(map[string]struct{}),
@@ -202,23 +205,35 @@ func (m *Runtime) SetMetricsRecorder(rec *metrics.RunnerRecorder) {
 	m.metrics = rec
 }
 
-// ensureSandboxImage pulls the sandbox image with retries.
-func (m *Runtime) ensureSandboxImage(ctx context.Context) {
-	if !m.pullImageWithRetry(ctx, m.config.SandboxImage) {
-		return
+// images returns the image of every sandbox kind the runner serves.
+func (m *Runtime) images() []string {
+	images := []string{m.config.SandboxImage}
+	if m.runnerConfig.CodeSandboxesEnabled {
+		images = append(images, m.config.CodeImage)
 	}
-	m.imageReady.Store(true)
-	close(m.imageReadyCh)
-	slog.Info("sandbox image ready", "image", m.config.SandboxImage)
+	return images
 }
 
-// ensureCodeImage pulls the code image with retries.
-func (m *Runtime) ensureCodeImage(ctx context.Context) {
-	if !m.pullImageWithRetry(ctx, m.config.CodeImage) {
+// pullImages pulls all images at the same time, with retries, and marks them
+// ready when every pull succeeded.
+func (m *Runtime) pullImages(ctx context.Context) {
+	images := m.images()
+	var wg sync.WaitGroup
+	var failed atomic.Bool
+	for _, image := range images {
+		wg.Go(func() {
+			if !m.pullImageWithRetry(ctx, image) {
+				failed.Store(true)
+			}
+		})
+	}
+	wg.Wait()
+	if failed.Load() {
 		return
 	}
-	m.codeImageReady.Store(true)
-	slog.Info("code image ready", "image", m.config.CodeImage)
+	m.imagesReady.Store(true)
+	close(m.imagesReadyCh)
+	slog.Info("sandbox images ready", "images", images)
 }
 
 // pullImageWithRetry pulls image until it succeeds or ctx ends. It reports
@@ -245,36 +260,21 @@ func (m *Runtime) pullImageWithRetry(ctx context.Context, image string) bool {
 	}
 }
 
-// ImageReady reports whether the sandbox image has been pulled successfully.
-func (m *Runtime) ImageReady() bool {
-	return m.imageReady.Load()
-}
-
-// ImageReadyCh returns a channel that is closed when the sandbox image becomes available.
-func (m *Runtime) ImageReadyCh() <-chan struct{} {
-	return m.imageReadyCh
-}
-
-// Prepare readies the Docker sandbox image for future sandbox creation and starts
-// watching for guest deaths. The watcher starts before the image is pulled, not
-// after: the pull can take minutes and retries forever, and a runner that served a
+// Prepare pulls the images for future sandbox creation and starts watching for
+// guest deaths. The watcher starts before the images are pulled, not after: a
+// pull can take minutes and retries forever, and a runner that served a
 // sandbox while not watching would restart it silently.
 func (m *Runtime) Prepare(ctx context.Context) {
 	go m.watchGuestDeaths(ctx)
-	// A separate pull, so neither image waits for the other.
-	if m.runnerConfig.CodeSandboxesEnabled {
-		go m.ensureCodeImage(ctx)
-	}
-	m.ensureSandboxImage(ctx)
+	m.pullImages(ctx)
 }
 
-// Ready reports whether the Docker-backed runtime can accept sandbox work.
-// It does not wait for the code image: general sandboxes must not wait for
-// that pull. Until the code image is ready, CreateSandbox refuses a code
-// sandbox with ErrCodeImageNotReady.
+// Ready reports whether the Docker-backed runtime can accept sandbox work. It
+// waits for the image of every sandbox kind the runner serves: a runner that
+// advertises code sandboxes must be able to start them.
 func (m *Runtime) Ready(ctx context.Context) error {
-	if !m.ImageReady() {
-		return fmt.Errorf("sandbox image not ready")
+	if !m.imagesReady.Load() {
+		return errImagesNotReady
 	}
 	if err := m.DockerHealthy(ctx); err != nil {
 		return fmt.Errorf("docker unavailable")
@@ -284,7 +284,7 @@ func (m *Runtime) Ready(ctx context.Context) error {
 
 // ReadyCh returns a channel that is closed when the runtime first becomes ready.
 func (m *Runtime) ReadyCh() <-chan struct{} {
-	return m.ImageReadyCh()
+	return m.imagesReadyCh
 }
 
 // Capacity reports how many managed containers exist on this runner. Stopped
@@ -355,16 +355,13 @@ func (m *Runtime) CreateContainer(ctx context.Context, sandboxID string, opts *C
 
 // checkCreate refuses a create before anything is acquired or created.
 func (m *Runtime) checkCreate(sandboxID string, opts *CreateOptions) error {
-	if !m.imageReady.Load() {
-		return fmt.Errorf("sandbox image not yet available")
+	// The gRPC create checks Ready first. This check keeps other callers to
+	// the same rule.
+	if !m.imagesReady.Load() {
+		return errImagesNotReady
 	}
-	if opts != nil && opts.CodeOpts != nil {
-		if !m.runnerConfig.CodeSandboxesEnabled {
-			return runnerruntime.ErrCodeSandboxesUnsupported
-		}
-		if !m.codeImageReady.Load() {
-			return runnerruntime.ErrCodeImageNotReady
-		}
+	if opts != nil && opts.CodeOpts != nil && !m.runnerConfig.CodeSandboxesEnabled {
+		return runnerruntime.ErrCodeSandboxesUnsupported
 	}
 	// Validate sandboxID length before slicing to prevent panic
 	if len(sandboxID) < 12 {
