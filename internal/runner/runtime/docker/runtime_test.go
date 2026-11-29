@@ -363,14 +363,11 @@ func TestDefaultLimitsAppliesDiskQuotaOnlyWhenActive(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			m := &Runtime{
-				runnerConfig: &config.Config{},
-				config: Config{
-					DiskQuotaActive:    tc.active,
-					DefaultDiskQuotaMB: 1024,
-				},
+			cfg := Config{
+				DiskQuotaActive:    tc.active,
+				DefaultDiskQuotaMB: 1024,
 			}
-			if got := m.defaultLimits().DiskMB; got != tc.want {
+			if got := defaultLimits(cfg).DiskMB; got != tc.want {
 				t.Errorf("defaultLimits().DiskMB = %d, want %d", got, tc.want)
 			}
 		})
@@ -498,7 +495,7 @@ func TestEnsureSandboxRunningCleansUpStartedContainerOnWakeFailures(t *testing.T
 				}
 				return nil
 			}
-			m.waitForDaemon = func(context.Context, string) error {
+			m.general.waitForDaemon = func(context.Context, string) error {
 				events = append(events, "waitForDaemon")
 				if tc.waitErr != nil {
 					return tc.waitErr
@@ -536,7 +533,7 @@ func TestCreateContainerCleansUpAfterContextCancellation(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	m.waitForDaemon = func(ctx context.Context, _ string) error {
+	m.general.waitForDaemon = func(ctx context.Context, _ string) error {
 		events = append(events, "waitForDaemon")
 		cancel()
 		return ctx.Err()
@@ -591,7 +588,7 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 				return nil
 			}
 			m.teardownRules = func(string) error { return nil }
-			m.waitForDaemon = func(context.Context, string) error { return nil }
+			m.general.waitForDaemon = func(context.Context, string) error { return nil }
 
 			if _, err := m.CreateContainer(context.Background(), "sandbox-id-1234", tc.opts); err != nil {
 				t.Fatalf("CreateContainer() failed: %v", err)
@@ -632,7 +629,7 @@ func TestEnsureSandboxRunningFailedWakeAfterNetworkDetachStopsContainerAndRemove
 		}
 		return nil
 	}
-	m.waitForDaemon = func(context.Context, string) error {
+	m.general.waitForDaemon = func(context.Context, string) error {
 		return fmt.Errorf("unexpected waitForDaemon")
 	}
 
@@ -685,7 +682,7 @@ func TestEnsureSandboxRunningDoesNotCleanUpAfterSuccessfulWake(t *testing.T) {
 	m.teardownRules = func(string) error {
 		return fmt.Errorf("unexpected teardown")
 	}
-	m.waitForDaemon = func(context.Context, string) error {
+	m.general.waitForDaemon = func(context.Context, string) error {
 		events = append(events, "waitForDaemon")
 		return nil
 	}

@@ -3,13 +3,10 @@
 package docker
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -77,10 +74,10 @@ type Runtime struct {
 	docker          dockerBackend
 	applyPolicy     func(bridgeIface, containerID, sourceIP, gatewayIP string, daemonPort int, blockEgress bool) error
 	teardownRules   func(containerID string) error
-	waitForDaemon   func(ctx context.Context, baseURL string) error
-	// waitForCodeDaemon is waitForDaemon for code sandboxes.
-	waitForCodeDaemon func(ctx context.Context, baseURL string) error
-	// imagesReady is true when the image of every sandbox kind the runner
+	general         *generalProfile
+	// code is nil when code sandboxes are disabled.
+	code *codeProfile
+	// imagesReady is true when the image of every sandbox profile the runner
 	// serves is pulled. imagesReadyCh is closed at the same time.
 	imagesReady   atomic.Bool
 	imagesReadyCh chan struct{}
@@ -110,8 +107,8 @@ var _ runnerruntime.Runtime = (*Runtime)(nil)
 // New creates a new Docker runtime. It reconciles any previous containers and ensures
 // the runner networks exist.
 func New(runnerConfig *config.Config, cfg Config) (*Runtime, error) {
-	if runnerConfig.CodeSandboxesEnabled && cfg.CodeImage == "" {
-		return nil, fmt.Errorf("SANDBOX_RUNNER_DOCKER_CODE_IMAGE must be set when SANDBOX_RUNNER_CODE_SANDBOXES_ENABLED is true")
+	if err := checkCodeConfig(runnerConfig, cfg); err != nil {
+		return nil, err
 	}
 	api, err := newDockerAPI(cfg.Host)
 	if err != nil {
@@ -179,24 +176,27 @@ func (m *Runtime) applyNetworkPolicy(n *runnerNetwork, containerID, containerIP 
 // newRuntime centralizes Runtime dependency wiring so tests can override Docker,
 // network policy, or daemon readiness behavior without nil defaults.
 func newRuntime(runnerConfig *config.Config, cfg Config, docker dockerBackend) *Runtime {
-	return &Runtime{
-		runnerConfig:      runnerConfig,
-		config:            cfg,
-		publicNetwork:     runnerNetwork{networkName: runnerBridgeNetwork, bridgeName: runnerBridgeNetwork},
-		noEgressNetwork:   runnerNetwork{networkName: runnerNoEgressNetwork, bridgeName: runnerNoEgressBridge, blockEgress: true},
-		docker:            docker,
-		applyPolicy:       netrules.ApplyPolicy,
-		teardownRules:     netrules.Teardown,
-		waitForDaemon:     waitForDaemon,
-		waitForCodeDaemon: waitForCodeDaemon,
-		imagesReadyCh:     make(chan struct{}),
-		watchBackoff:      2 * time.Second,
-		expectedStops:     make(map[string]expectedStop),
-		restarted:         make(map[string]struct{}),
-		sandboxLocks:      make(map[string]*sandboxLock),
-		setNoSuidNoDev:    setNoSuidNoDev,
-		checkVolumeTree:   checkVolumeTree,
+	m := &Runtime{
+		runnerConfig:    runnerConfig,
+		config:          cfg,
+		publicNetwork:   runnerNetwork{networkName: runnerBridgeNetwork, bridgeName: runnerBridgeNetwork},
+		noEgressNetwork: runnerNetwork{networkName: runnerNoEgressNetwork, bridgeName: runnerNoEgressBridge, blockEgress: true},
+		docker:          docker,
+		applyPolicy:     netrules.ApplyPolicy,
+		teardownRules:   netrules.Teardown,
+		general:         newGeneralProfile(cfg),
+		imagesReadyCh:   make(chan struct{}),
+		watchBackoff:    2 * time.Second,
+		expectedStops:   make(map[string]expectedStop),
+		restarted:       make(map[string]struct{}),
+		sandboxLocks:    make(map[string]*sandboxLock),
+		setNoSuidNoDev:  setNoSuidNoDev,
+		checkVolumeTree: checkVolumeTree,
 	}
+	if runnerConfig.CodeSandboxesEnabled {
+		m.code = newCodeProfile(runnerConfig, cfg)
+	}
+	return m
 }
 
 // SetMetricsRecorder attaches the runner metrics recorder. A nil recorder is safe;
@@ -205,65 +205,10 @@ func (m *Runtime) SetMetricsRecorder(rec *metrics.RunnerRecorder) {
 	m.metrics = rec
 }
 
-// images returns the image of every sandbox kind the runner serves.
-func (m *Runtime) images() []string {
-	images := []string{m.config.SandboxImage}
-	if m.runnerConfig.CodeSandboxesEnabled {
-		images = append(images, m.config.CodeImage)
-	}
-	return images
-}
-
-// pullImages pulls all images at the same time, with retries, and marks them
-// ready when every pull succeeded.
-func (m *Runtime) pullImages(ctx context.Context) {
-	images := m.images()
-	var wg sync.WaitGroup
-	var failed atomic.Bool
-	for _, image := range images {
-		wg.Go(func() {
-			if !m.pullImageWithRetry(ctx, image) {
-				failed.Store(true)
-			}
-		})
-	}
-	wg.Wait()
-	if failed.Load() {
-		return
-	}
-	m.imagesReady.Store(true)
-	close(m.imagesReadyCh)
-	slog.Info("sandbox images ready", "images", images)
-}
-
-// pullImageWithRetry pulls image until it succeeds or ctx ends. It reports
-// whether the pull succeeded.
-func (m *Runtime) pullImageWithRetry(ctx context.Context, image string) bool {
-	for attempt := 1; ; attempt++ {
-		if err := ctx.Err(); err != nil {
-			slog.Error("image pull canceled", "image", image, "error", err)
-			return false
-		}
-
-		if err := m.docker.pullImage(ctx, image); err != nil {
-			backoff := min(time.Duration(attempt)*5*time.Second, 60*time.Second)
-			slog.Warn("sandbox image pull failed, retrying",
-				"image", image, "attempt", attempt, "retry_in", backoff, "error", err)
-			select {
-			case <-ctx.Done():
-				return false
-			case <-time.After(backoff):
-				continue
-			}
-		}
-		return true
-	}
-}
-
-// Prepare pulls the images for future sandbox creation and starts watching for
-// guest deaths. The watcher starts before the images are pulled, not after: a
-// pull can take minutes and retries forever, and a runner that served a
-// sandbox while not watching would restart it silently.
+// Prepare pulls the image of each sandbox profile for future sandbox creation
+// and starts watching for guest deaths. The watcher starts before the images are
+// pulled, not after: a pull can take minutes and retries forever, and a runner
+// that served a sandbox while not watching would restart it silently.
 func (m *Runtime) Prepare(ctx context.Context) {
 	go m.watchGuestDeaths(ctx)
 	m.pullImages(ctx)
@@ -353,27 +298,30 @@ func (m *Runtime) CreateContainer(ctx context.Context, sandboxID string, opts *C
 	return info, err
 }
 
-// checkCreate refuses a create before anything is acquired or created.
-func (m *Runtime) checkCreate(sandboxID string, opts *CreateOptions) error {
+// checkCreate refuses a create before anything is acquired or created. It
+// returns the profile of the sandbox.
+func (m *Runtime) checkCreate(sandboxID string, opts *CreateOptions) (sandboxProfile, error) {
 	// The gRPC create checks Ready first. This check keeps other callers to
 	// the same rule.
 	if !m.imagesReady.Load() {
-		return errImagesNotReady
+		return nil, errImagesNotReady
 	}
-	if opts != nil && opts.CodeOpts != nil && !m.runnerConfig.CodeSandboxesEnabled {
-		return runnerruntime.ErrCodeSandboxesUnsupported
+	profile, err := m.profileFor(opts)
+	if err != nil {
+		return nil, err
 	}
 	// Validate sandboxID length before slicing to prevent panic
 	if len(sandboxID) < 12 {
-		return fmt.Errorf("sandbox ID must be at least 12 characters, got %d", len(sandboxID))
+		return nil, fmt.Errorf("sandbox ID must be at least 12 characters, got %d", len(sandboxID))
 	}
-	return nil
+	return profile, nil
 }
 
 // createContainer creates and starts a container with mounts bound in. On
 // error, leftBehind reports a container its cleanup could not remove.
 func (m *Runtime) createContainer(ctx context.Context, sandboxID string, opts *CreateOptions, mounts []volumeMount) (info *ContainerInfo, leftBehind bool, err error) {
-	if err := m.checkCreate(sandboxID, opts); err != nil {
+	profile, err := m.checkCreate(sandboxID, opts)
+	if err != nil {
 		return nil, false, err
 	}
 	if opts == nil {
@@ -381,24 +329,16 @@ func (m *Runtime) createContainer(ctx context.Context, sandboxID string, opts *C
 	}
 
 	containerName := "sandbox-" + sandboxID[:12]
-	image, limits := m.config.SandboxImage, m.defaultLimits()
-	kind := sandboxKindGeneral
-	if opts.CodeOpts != nil {
-		kind = sandboxKindCode
-		image = m.config.CodeImage
-		limits.MemoryMB = opts.CodeOpts.MemoryMB
-		limits.CPUPercent = m.runnerConfig.CodeCPUPercent
-	}
 	n := m.networkFor(opts.BlockEgress())
 
 	containerID, err := m.docker.createContainer(ctx, containerSpec{
 		sandboxID:     sandboxID,
 		name:          containerName,
-		image:         image,
+		image:         profile.image(),
 		network:       n.networkName,
-		limits:        limits,
+		limits:        profile.limits(opts),
 		enableCgroups: m.config.EnableCgroups,
-		kind:          kind,
+		kind:          profile.kind(),
 		mounts:        mounts,
 	})
 	if err != nil {
@@ -425,7 +365,7 @@ func (m *Runtime) createContainer(ctx context.Context, sandboxID string, opts *C
 	}
 
 	baseURL := fmt.Sprintf("http://%s:%d", containerIP, daemonPort)
-	if err := m.waitReady(ctx, baseURL, kind); err != nil {
+	if err := profile.waitReady(ctx, baseURL); err != nil {
 		return nil, cleanupOnError(), fmt.Errorf("connect to daemon: %w", err)
 	}
 
@@ -554,7 +494,7 @@ func (m *Runtime) ensureSandboxRunningOnce(ctx context.Context, sandboxID string
 		return recovering, fmt.Errorf("apply network rules: %w", err)
 	}
 	baseURL := fmt.Sprintf("http://%s:%d", containerIP, daemonPort)
-	if err := m.waitReady(ctx, baseURL, kindOf(inspect)); err != nil {
+	if err := m.profileOf(inspect).waitReady(ctx, baseURL); err != nil {
 		m.cleanupWakeFailure(containerID)
 		return recovering, err
 	}
@@ -722,19 +662,6 @@ func (m *Runtime) Shutdown(ctx context.Context) {
 	}
 }
 
-func (m *Runtime) defaultLimits() *ResourceLimits {
-	var diskMB int64
-	if m.config.DiskQuotaActive {
-		diskMB = m.config.DefaultDiskQuotaMB
-	}
-	return &ResourceLimits{
-		MemoryMB:   m.config.DefaultMemoryMB,
-		CPUPercent: m.config.DefaultCPUPercent,
-		PidsMax:    m.config.DefaultPidsMax,
-		DiskMB:     diskMB,
-	}
-}
-
 func isContainerReady(state containerState) bool {
 	return state.Status == containerStatusRunning &&
 		state.Running &&
@@ -753,107 +680,6 @@ func canStartContainer(state containerState) bool {
 	default:
 		return false
 	}
-}
-
-// sandboxKind says which daemon a sandbox container runs.
-type sandboxKind string
-
-const (
-	// sandboxKindGeneral runs the sandbox daemon from the sandbox image.
-	sandboxKindGeneral sandboxKind = "general"
-	// sandboxKindCode runs the code daemon from the code image.
-	sandboxKindCode sandboxKind = "code"
-)
-
-// kindOf reads the kind of a container from its label. A container without
-// the label is general.
-func kindOf(inspect *containerInspect) sandboxKind {
-	if sandboxKind(inspect.Config.Labels[containerLabelKind]) == sandboxKindCode {
-		return sandboxKindCode
-	}
-	return sandboxKindGeneral
-}
-
-// waitReady waits for the daemon of a sandbox of the kind.
-func (m *Runtime) waitReady(ctx context.Context, baseURL string, kind sandboxKind) error {
-	if kind == sandboxKindCode {
-		return m.waitForCodeDaemon(ctx, baseURL)
-	}
-	return m.waitForDaemon(ctx, baseURL)
-}
-
-func waitForDaemon(ctx context.Context, baseURL string) error {
-	return pollDaemon(ctx, baseURL, func(httpClient *http.Client) (bool, error) {
-		// /healthz can become ready slightly before command execution is fully
-		// usable under load; require a tiny exec round-trip before returning.
-		execReq, err := http.NewRequestWithContext(
-			ctx,
-			http.MethodPost,
-			baseURL+"/executions",
-			bytes.NewBufferString(`{"command":"true","timeout_ms":2000}`),
-		)
-		if err != nil {
-			return false, err
-		}
-		execReq.Header.Set("Content-Type", "application/json")
-		execResp, err := httpClient.Do(execReq)
-		if err != nil {
-			return false, nil
-		}
-		body, _ := io.ReadAll(execResp.Body)
-		execResp.Body.Close()
-		// Daemon /executions streams NDJSON events; require a successful exit event.
-		return execResp.StatusCode == http.StatusOK && isSuccessfulExit(body), nil
-	})
-}
-
-// waitForCodeDaemon waits for the code daemon's /healthz only. The code daemon
-// starts its runtime on the first task, and has no /executions route.
-func waitForCodeDaemon(ctx context.Context, baseURL string) error {
-	return pollDaemon(ctx, baseURL, func(*http.Client) (bool, error) { return true, nil })
-}
-
-// pollDaemon polls the daemon's /healthz until it answers 200 and ready
-// reports true. An error from ready ends the wait.
-func pollDaemon(ctx context.Context, baseURL string, ready func(httpClient *http.Client) (bool, error)) error {
-	httpClient := &http.Client{Transport: runnerruntime.NoProxyTransport, Timeout: 3 * time.Second, CheckRedirect: runnerruntime.RefuseRedirect}
-	ticker := time.NewTicker(200 * time.Millisecond)
-	defer ticker.Stop()
-	deadline := time.After(60 * time.Second)
-
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-deadline:
-			return fmt.Errorf("timeout waiting for daemon health at %s/healthz", baseURL)
-		case <-ticker.C:
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/healthz", nil)
-			if err != nil {
-				return err
-			}
-			resp, err := httpClient.Do(req)
-			if err != nil {
-				continue
-			}
-			_, _ = io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-			if resp.StatusCode != http.StatusOK {
-				continue
-			}
-			ok, err := ready(httpClient)
-			if err != nil {
-				return err
-			}
-			if ok {
-				return nil
-			}
-		}
-	}
-}
-
-func isSuccessfulExit(body []byte) bool {
-	return bytes.Contains(body, []byte(`"type":"exit"`)) && bytes.Contains(body, []byte(`"exit_code":0`))
 }
 
 func (m *Runtime) reconcileContainers(ctx context.Context) error {

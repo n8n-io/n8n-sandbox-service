@@ -24,13 +24,17 @@ func codeRuntime(t *testing.T, enabled bool) (*Runtime, *fakeDockerBackend, *[]s
 	m.imagesReady.Store(true)
 	m.applyPolicy = func(string, string, string, string, int, bool) error { return nil }
 	m.teardownRules = func(string) error { return nil }
-	m.waitForDaemon = func(context.Context, string) error {
+	m.general.waitForDaemon = func(context.Context, string) error {
 		events = append(events, "waitForDaemon")
 		return nil
 	}
-	m.waitForCodeDaemon = func(context.Context, string) error {
-		events = append(events, "waitForCodeDaemon")
-		return nil
+	if enabled {
+		m.code.waitForCodeDaemon = func(context.Context, string) error {
+			events = append(events, "waitForCodeDaemon")
+			return nil
+		}
+	} else if m.code != nil {
+		t.Fatal("code sandboxes are disabled, but the runtime has a code profile")
 	}
 	return m, backend, &events
 }
@@ -122,7 +126,8 @@ func TestDockerContainerCreateArgsLabelTheKind(t *testing.T) {
 }
 
 // A container from before the kind label is general.
-func TestKindOf(t *testing.T) {
+func TestProfileOf(t *testing.T) {
+	m, _, _ := codeRuntime(t, true)
 	for _, tc := range []struct {
 		labels map[string]string
 		want   sandboxKind
@@ -134,8 +139,36 @@ func TestKindOf(t *testing.T) {
 	} {
 		inspect := &containerInspect{}
 		inspect.Config.Labels = tc.labels
-		if got := kindOf(inspect); got != tc.want {
-			t.Errorf("kindOf(%v) = %q, want %q", tc.labels, got, tc.want)
+		if got := m.profileOf(inspect).kind(); got != tc.want {
+			t.Errorf("profileOf(%v).kind() = %q, want %q", tc.labels, got, tc.want)
+		}
+	}
+
+	disabled, _, _ := codeRuntime(t, false)
+	inspect := &containerInspect{}
+	inspect.Config.Labels = map[string]string{containerLabelKind: "code"}
+	if got := disabled.profileOf(inspect).kind(); got != sandboxKindGeneral {
+		t.Errorf("code sandboxes disabled: profileOf(code label).kind() = %q, want %q", got, sandboxKindGeneral)
+	}
+}
+
+func TestProfileFor(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		m, _, _ := codeRuntime(t, enabled)
+		for _, opts := range []*runnerruntime.CreateOptions{nil, {}} {
+			if profile, err := m.profileFor(opts); err != nil || profile.kind() != sandboxKindGeneral {
+				t.Fatalf("enabled = %v: profileFor(%+v) = %v, %v; want the general profile", enabled, opts, profile, err)
+			}
+		}
+		profile, err := m.profileFor(codeOptions())
+		if !enabled {
+			if !errors.Is(err, runnerruntime.ErrCodeSandboxesUnsupported) {
+				t.Fatalf("disabled: profileFor(code) error = %v, want %v", err, runnerruntime.ErrCodeSandboxesUnsupported)
+			}
+			continue
+		}
+		if err != nil || profile.kind() != sandboxKindCode {
+			t.Fatalf("enabled: profileFor(code) = %v, %v; want the code profile", profile, err)
 		}
 	}
 }
@@ -191,6 +224,9 @@ func TestPreparePullsCodeImageOnlyWhenEnabled(t *testing.T) {
 		slices.Sort(want)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("enabled = %v: pulled %v, want %v", enabled, got, want)
+		}
+		if (m.code != nil) != enabled {
+			t.Fatalf("enabled = %v: runtime has a code profile = %v", enabled, m.code != nil)
 		}
 		if err := m.Ready(context.Background()); err != nil {
 			t.Fatalf("enabled = %v: Ready() = %v", enabled, err)

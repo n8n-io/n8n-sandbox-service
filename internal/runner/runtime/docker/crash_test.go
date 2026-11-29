@@ -104,7 +104,7 @@ func newCrashRuntime(t *testing.T, backend *crashBackend) (*Runtime, *[]string) 
 		return nil
 	}
 	m.teardownRules = func(string) error { return nil }
-	m.waitForDaemon = func(context.Context, string) error { return nil }
+	m.general.waitForDaemon = func(context.Context, string) error { return nil }
 	return m, policyIPs
 }
 
