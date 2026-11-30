@@ -6,7 +6,9 @@
 # file write/read → bulk upload → delete with that tenant key (not the admin
 # key). It then creates one sandbox with egress "public" (same guest checks) and
 # one with egress "none" (direct IP, DNS and HTTPS must all be blocked while exec
-# still works).
+# still works). Last, it publishes a one-file shared volume with the admin key,
+# attaches it to a sandbox with the tenant key (the file reads, a write is
+# refused) and deletes both. A service without shared volumes skips that part.
 #
 # Environment:
 #   SANDBOX_API_BASE       — API base URL (required unless set in env file or
@@ -29,7 +31,8 @@
 #   KUBE_API_PORT          — Service port, name or number (default: http)
 #   SMOKE_VERBOSE          — Set to 1 to print full exec NDJSON streams
 #   SMOKE_EXEC_TIMEOUT_MS  — Exec timeout in ms (default: 60000)
-#   SMOKE_EXTENDED         — Set to 1 to create a second sandbox (snapshot restore path)
+#   SMOKE_REQUIRE_VOLUMES  — Set to 1 to fail, not skip, the shared volume checks when the
+#                            service has no volume store
 # `local` is not in POSIX, but every sh this runs under (dash, ash, bash) has it.
 # shellcheck disable=SC3043
 set -eu
@@ -62,6 +65,9 @@ CLOCK_TOLERANCE_S=30
 SMOKE_FILE_PATH="/tmp/n8n-sandbox-smoke.txt"
 SMOKE_FILE_CONTENT="smoke-$(date -u +%Y%m%dT%H%M%SZ)"
 SMOKE_ARCHIVE_DIR="/tmp/n8n-sandbox-smoke-archive"
+# Content and name are unique per run: a digest holds one name for good.
+SMOKE_VOLUME_CONTENT="${SMOKE_FILE_CONTENT}-$$"
+SMOKE_VOLUME_NAME="smoke-$(date -u +%Y%m%dt%H%M%Sz)-$$"
 
 PORT_FORWARD="${SMOKE_PORT_FORWARD:-0}"
 if [ -z "${BASE}" ] && [ "${PORT_FORWARD}" != "1" ]; then
@@ -121,6 +127,8 @@ fi
 
 sid=""
 sid2=""
+volume_digest=""
+volumes_skipped=0
 tmp_files=""
 archive_src=""
 pf_pid=""
@@ -131,7 +139,7 @@ cleanup() {
 	# Ctrl-C, a closed terminal or a CI cancel signals the whole process group,
 	# kubectl included. Reopen the port-forward so the deletes below still reach
 	# the API (or whenever it died mid-run, e.g. on an API pod restart).
-	if [ -n "${pf_pid}" ] && [ -n "${sid}${sid2}${KEY}${TENANT_ID}" ] &&
+	if [ -n "${pf_pid}" ] && [ -n "${sid}${sid2}${KEY}${TENANT_ID}${volume_digest}" ] &&
 		{ ! kill -0 "${pf_pid}" 2>/dev/null ||
 			! curl -fs -o /dev/null --noproxy 127.0.0.1 --max-time 5 "${BASE}/healthz"; }; then
 		kill "${pf_pid}" 2>/dev/null || true
@@ -141,8 +149,11 @@ cleanup() {
 			left_sids="${sid}${sid2:+ ${sid2}}"
 			printf 'cleanup: delete by hand: tenant %s and its sandboxes (%s)\n' \
 				"${TENANT_ID:-<none>}" "${left_sids:-none known}" >&2 || true
+			[ -z "${volume_digest}" ] ||
+				printf 'cleanup: delete by hand: shared volume %s\n' "${volume_digest}" >&2 || true
 			sid=""
 			sid2=""
+			volume_digest=""
 			KEY=""
 			TENANT_ID=""
 		fi
@@ -170,6 +181,10 @@ cleanup() {
 	if [ -n "${TENANT_ID}" ]; then
 		# shellcheck disable=SC2086
 		curl ${CURL_COMMON} -o /dev/null -X DELETE "${BASE}/admin/tenants/${TENANT_ID}" -H "X-Api-Key: ${ADMIN_KEY}" >/dev/null 2>&1 || true
+	fi
+	if [ -n "${volume_digest}" ]; then
+		# shellcheck disable=SC2086
+		curl ${CURL_COMMON} -o /dev/null -X DELETE "${BASE}/shared-volumes/${volume_digest}" -H "X-Api-Key: ${ADMIN_KEY}" >/dev/null 2>&1 || true
 	fi
 	# Last: the deletes above go through the forwarded port.
 	if [ -n "${pf_pid}" ]; then
@@ -341,11 +356,16 @@ create_sandbox() {
 	# Optional egress mode; omitted from the request when empty, in which case
 	# the API default (public) is expected back.
 	local egress="${2:-}"
+	# Optional JSON array for the request's volumes.
+	local volumes="${3:-}"
 	local body='{"ephemeral":true}'
 	local create_json="" attempt=0 new_sid="" ephemeral="" got_egress=""
 
 	if [ -n "${egress}" ]; then
 		body="{\"ephemeral\":true,\"egress\":\"${egress}\"}"
+	fi
+	if [ -n "${volumes}" ]; then
+		body="$(printf '%s' "${body}" | jq -c --argjson volumes "${volumes}" '. + {volumes: $volumes}')"
 	fi
 
 	printf '==> %s\n' "${label}" >&2
@@ -535,6 +555,124 @@ run_no_egress_guest_checks() {
 	assert_exec "${prefix}https blocked" "! curl -s -o /dev/null --max-time 10 https://example.com/" 0 "${target_sid}"
 }
 
+sha256_hex() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | cut -d' ' -f1
+	else
+		shasum -a 256 "$1" | cut -d' ' -f1
+	fi
+}
+
+# Publishes a tar with one file as a shared volume, with the admin key, and
+# checks that it is listed. Returns 1 when the service has no volume store,
+# unless SMOKE_REQUIRE_VOLUMES=1. Only the 501 reason volume_store_disabled
+# counts as that. Any other answer fails, so a broken route, a proxy in the way,
+# a missing permission or a service from before shared volumes is not a skip.
+# A busy runner or a full publish slot answers 503 or 429: try again.
+publish_smoke_volume() {
+	local archive response curl_flags hex listed http_code="" attempt=0
+
+	archive="$(mktemp)"
+	response="$(mktemp)"
+	tmp_files="${tmp_files} ${archive} ${response}"
+	# Without -f, curl keeps the body of an error answer.
+	curl_flags="$(printf '%s' "${CURL_COMMON}" | sed 's/^-fsS/-sS/')"
+	archive_src="$(mktemp -d)"
+	printf '%s' "${SMOKE_VOLUME_CONTENT}" >"${archive_src}/hello.txt"
+	COPYFILE_DISABLE=1 tar -cf "${archive}" -C "${archive_src}" hello.txt
+	rm -rf "${archive_src}"
+	archive_src=""
+	hex="$(sha256_hex "${archive}")"
+
+	step "publish shared volume ${SMOKE_VOLUME_NAME} (admin key)"
+	# Set before the upload: an interrupted or lost publish can still finish on
+	# the service, and cleanup then deletes it (a 404 if it never did).
+	volume_digest="sha256:${hex}"
+	while [ "${attempt}" -lt 3 ]; do
+		attempt=$((attempt + 1))
+		http_code="$(trim_output "$(
+			# shellcheck disable=SC2086
+			curl ${curl_flags} -o "${response}" -w "%{http_code}" -T "${archive}" \
+				"${BASE}/shared-volumes/${volume_digest}?name=${SMOKE_VOLUME_NAME}" -H "X-Api-Key: ${ADMIN_KEY}"
+		)")"
+		case "${http_code}" in
+		429 | 503)
+			# Retry-After is 30 seconds.
+			if [ "${attempt}" -lt 3 ]; then
+				sleep 30
+			fi
+			;;
+		*) break ;;
+		esac
+	done
+	if [ "${http_code}" = "501" ] && [ "$(jq -r .reason "${response}" 2>/dev/null)" = "volume_store_disabled" ]; then
+		if [ "${SMOKE_REQUIRE_VOLUMES:-0}" = "1" ]; then
+			fail "publish shared volume: the service has no volume store, and SMOKE_REQUIRE_VOLUMES=1"
+		fi
+		printf '    skipped: the service has no volume store\n'
+		volume_digest=""
+		volumes_skipped=1
+		return 1
+	fi
+	case "${http_code}" in
+	200 | 201) ;;
+	404) fail "publish shared volume: HTTP 404, the service has no shared volume routes (a version from before they shipped?)" ;;
+	*) fail "publish shared volume: HTTP ${http_code}, want 201 ($(head -c 200 "${response}"))" ;;
+	esac
+
+	listed="$(
+		# shellcheck disable=SC2086
+		curl ${CURL_COMMON} "${BASE}/shared-volumes/${volume_digest}" -H "X-Api-Key: ${ADMIN_KEY}" | jq -r .name
+	)"
+	if [ "${listed}" != "${SMOKE_VOLUME_NAME}" ]; then
+		fail "shared volume ${volume_digest}: listed as ${listed:-<nothing>}, want ${SMOKE_VOLUME_NAME}"
+	fi
+	printf '    published: %s (%s)\n' "${SMOKE_VOLUME_NAME}" "${volume_digest}"
+}
+
+delete_smoke_volume() {
+	local http_code
+
+	step "delete shared volume"
+	http_code="$(trim_output "$(
+		# shellcheck disable=SC2086
+		curl ${CURL_COMMON} -o /dev/null -w "%{http_code}" -X DELETE \
+			"${BASE}/shared-volumes/${volume_digest}" -H "X-Api-Key: ${ADMIN_KEY}"
+	)")"
+	if [ "${http_code}" != "204" ]; then
+		fail "delete shared volume: HTTP ${http_code}, want 204"
+	fi
+	printf '    delete: %s\n' "${http_code}"
+	volume_digest=""
+}
+
+# Creates a sandbox with the smoke volume and an optional one that does not
+# exist, checks what the sandbox reports for both, reads the file, checks that a
+# write is refused, and deletes the sandbox. Touching a read-only file system
+# fails with EROFS whatever owns the folder; with the file read, that shows the
+# volume is mounted read-only.
+run_volume_checks() {
+	local prefix="${1:-}"
+	local volumes sandbox_json
+
+	volumes="$(jq -cn --arg name "${SMOKE_VOLUME_NAME}" '[
+		{name: $name, mount_path: "/mnt/smoke"},
+		{name: ($name + "-missing"), mount_path: "/mnt/smoke-missing", optional: true}
+	]')"
+	sid="$(create_sandbox "${prefix}create sandbox (volumes)" "" "${volumes}")"
+	sandbox_json="$(api_curl "${BASE}/sandboxes/${sid}")"
+	if ! printf '%s' "${sandbox_json}" | jq -e --arg name "${SMOKE_VOLUME_NAME}" --arg digest "${volume_digest}" '
+		(.volumes | length) == 2 and
+		(.volumes[0] | .name == $name and .digest == $digest and .scope == "shared" and .attached == true) and
+		(.volumes[1] | .name == ($name + "-missing") and .attached == false and .reason == "not_found")' >/dev/null; then
+		fail "${prefix}volumes: unexpected volumes $(printf '%s' "${sandbox_json}" | jq -c .volumes)"
+	fi
+	printf '    %svolumes: ok (attached; the missing optional one left out as not_found)\n' "${prefix}"
+	assert_exec "${prefix}volume file reads" "test \"\$(cat /mnt/smoke/hello.txt)\" = '${SMOKE_VOLUME_CONTENT}'"
+	assert_exec "${prefix}volume write refused" "touch /mnt/smoke/smoke-write 2>&1 | grep -q 'Read-only file system'"
+	delete_sandbox "${sid}" "${prefix}delete sandbox (volumes)"
+}
+
 if [ "${PORT_FORWARD}" = "1" ]; then
 	start_port_forward
 fi
@@ -585,10 +723,21 @@ sid="$(create_sandbox "create sandbox (egress: none)" none)"
 run_no_egress_guest_checks "${sid}" "egress none: "
 delete_sandbox "${sid}" "delete sandbox (egress: none)"
 
-if [ "${SMOKE_EXTENDED:-0}" = "1" ]; then
-	sid2="$(create_sandbox "extended: create second sandbox")"
-	run_core_guest_checks "${sid2}" "extended: "
-	delete_sandbox "${sid2}" "extended: delete second sandbox"
+if publish_smoke_volume; then
+	run_volume_checks
+	# The first attach downloads the volume to the runner. The second usually
+	# takes it from the runner's cache, which is how every later attach goes.
+	run_volume_checks "again: "
+	delete_smoke_volume
 fi
 
-printf '==> smoke passed\n'
+# A second sandbox: on Firecracker, the snapshot restore path.
+sid2="$(create_sandbox "create second sandbox")"
+run_core_guest_checks "${sid2}" "second sandbox: "
+delete_sandbox "${sid2}" "delete second sandbox"
+
+if [ "${volumes_skipped}" = "1" ]; then
+	printf '==> smoke passed (shared volume checks skipped)\n'
+else
+	printf '==> smoke passed\n'
+fi

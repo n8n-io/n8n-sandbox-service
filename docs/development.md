@@ -64,7 +64,7 @@ Stop all services:
 make down
 ```
 
-Quick smoke test (create, exec, guest clock, resolv.conf, DNS, HTTPS, file write/read, bulk upload, delete, then a sandbox with `egress: public` and one with `egress: none` whose outbound traffic must be blocked):
+Quick smoke test (create, exec, guest clock, resolv.conf, DNS, HTTPS, file write/read, bulk upload, delete, then a sandbox with `egress: public` and one with `egress: none` whose outbound traffic must be blocked, then a shared volume: publish with the admin key, attach twice, read, a write must fail, delete; and a second sandbox). The volume part is skipped against a service without a volume store, which includes `make smoke`; `SMOKE_REQUIRE_VOLUMES=1` makes that a failure:
 
 ```bash
 make smoke
@@ -75,7 +75,6 @@ Against a deployed environment, copy `scripts/smoke-sandbox.env.example` to
 
 ```bash
 SMOKE_ENV=<env> sh scripts/smoke-sandbox.sh
-SMOKE_ENV=<env> SMOKE_EXTENDED=1 sh scripts/smoke-sandbox.sh   # Firecracker: also a second create (snapshot restore path)
 ```
 
 ## Tests
