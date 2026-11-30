@@ -147,6 +147,25 @@ pf_pid=""
 pf_service=""
 pf_error=""
 
+# A publish keeps running after its client leaves, and a delete answers 409
+# until it ends. 204 and 404 both mean nothing is left. A one-file tar builds
+# in seconds, so 12 polls of 5 s are enough.
+delete_volume_when_published() {
+	local http_code="" attempt=0
+
+	while [ "${attempt}" -lt 12 ]; do
+		attempt=$((attempt + 1))
+		http_code="$(
+			# shellcheck disable=SC2086
+			curl ${CURL_COMMON} -o /dev/null -w "%{http_code}" -X DELETE \
+				"${BASE}/shared-volumes/${volume_digest}" -H "X-Api-Key: ${ADMIN_KEY}" 2>/dev/null || true
+		)"
+		[ "${http_code}" = "409" ] || return 0
+		sleep 5
+	done
+	printf 'cleanup: delete by hand: shared volume %s (still being published)\n' "${volume_digest}" >&2 || true
+}
+
 cleanup() {
 	local status=$? section_end=FAILED
 	if [ "${status}" != "0" ]; then
@@ -203,8 +222,7 @@ cleanup() {
 		curl ${CURL_COMMON} -o /dev/null -X DELETE "${BASE}/admin/tenants/${TENANT_ID}" -H "X-Api-Key: ${ADMIN_KEY}" >/dev/null 2>&1 || true
 	fi
 	if [ -n "${volume_digest}" ]; then
-		# shellcheck disable=SC2086
-		curl ${CURL_COMMON} -o /dev/null -X DELETE "${BASE}/shared-volumes/${volume_digest}" -H "X-Api-Key: ${ADMIN_KEY}" >/dev/null 2>&1 || true
+		delete_volume_when_published
 	fi
 	# Last: the deletes above go through the forwarded port.
 	if [ -n "${pf_pid}" ]; then
@@ -629,7 +647,7 @@ publish_smoke_volume() {
 
 	step "publish shared volume ${SMOKE_VOLUME_NAME} (admin key)"
 	# Set before the upload: an interrupted or lost publish can still finish on
-	# the service, and cleanup then deletes it (a 404 if it never did).
+	# the service, and cleanup then waits for it and deletes it (a 404 if it never did).
 	volume_digest="sha256:${hex}"
 	while [ "${attempt}" -lt 3 ]; do
 		attempt=$((attempt + 1))
