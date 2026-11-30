@@ -118,12 +118,15 @@ func (d *Daemon) reserveTask(id string) error {
 }
 
 // releaseTask lets an ID be retried only if dispatch was never attempted.
+// Otherwise it marks the task finished.
 func (d *Daemon) releaseTask(id string) {
 	d.tasksMu.Lock()
 	defer d.tasksMu.Unlock()
 	if !d.dispatchedByTaskID[id] {
 		delete(d.dispatchedByTaskID, id)
+		return
 	}
+	d.finishedTaskIDs[id] = struct{}{}
 }
 
 // markDispatched keeps the ID reserved even if sending the start message fails.
@@ -131,6 +134,15 @@ func (d *Daemon) markDispatched(id string) {
 	d.tasksMu.Lock()
 	defer d.tasksMu.Unlock()
 	d.dispatchedByTaskID[id] = true
+}
+
+// taskStatus reports whether the task ID was sent to a runtime, and whether
+// its handler has finished.
+func (d *Daemon) taskStatus(id string) (dispatched, finished bool) {
+	d.tasksMu.Lock()
+	defer d.tasksMu.Unlock()
+	_, finished = d.finishedTaskIDs[id]
+	return d.dispatchedByTaskID[id], finished
 }
 
 // rejectAdmission writes the error without waiting for an unfinished HTTP/1 upload.

@@ -17,9 +17,11 @@ type Daemon struct {
 	lanes chan struct{} // One token per occupied lane; capacity is the lane limit.
 
 	tasksMu            sync.Mutex
-	dispatchedByTaskID map[string]bool // false before dispatch, true once dispatch is attempted
+	dispatchedByTaskID map[string]bool     // false before dispatch, true once dispatch is attempted
+	finishedTaskIDs    map[string]struct{} // dispatched tasks whose handler has ended
 
 	supervisor *supervisor
+	outputs    outputStore
 }
 
 func New(cfg Config) *Daemon {
@@ -30,9 +32,17 @@ func New(cfg Config) *Daemon {
 	if cfg.MaxTimeout <= 0 {
 		cfg.MaxTimeout = defaultMaxTaskTimeout
 	}
+	if cfg.OutputTTL <= 0 {
+		cfg.OutputTTL = defaultOutputTTL
+	}
+	if cfg.RetainedBytes <= 0 {
+		cfg.RetainedBytes = defaultRetainedBytes
+	}
 	return &Daemon{
 		cfg: cfg, lanes: make(chan struct{}, max(1, cfg.MaxConcurrency)), dispatchedByTaskID: make(map[string]bool),
-		supervisor: newSupervisor(cfg),
+		finishedTaskIDs: make(map[string]struct{}),
+		supervisor:      newSupervisor(cfg),
+		outputs:         outputStore{outputsByTaskID: make(map[string]*retainedOutputs), maxBytes: int64(cfg.RetainedBytes)},
 	}
 }
 
@@ -48,6 +58,7 @@ func (d *Daemon) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /tasks", d.handleTask)
 	mux.HandleFunc("DELETE /tasks/{taskId}", d.handleCancel)
+	mux.HandleFunc("GET /tasks/{taskId}/outputs/{path...}", d.handleOutput)
 	if d.cfg.AllowLocalClients {
 		return mux
 	}
@@ -62,9 +73,11 @@ func (d *Daemon) Handler() http.Handler {
 	})
 }
 
-// Close prevents worker startup and waits for any existing worker to exit and be reaped.
+// Close prevents worker startup, waits for any existing worker to exit and be
+// reaped, and removes all retained outputs.
 func (d *Daemon) Close() {
 	d.supervisor.close()
+	d.outputs.close()
 }
 
 // isLocalAddress identifies loopback and sandbox interface addresses. If the
