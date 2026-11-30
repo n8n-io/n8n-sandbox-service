@@ -30,20 +30,25 @@ type sandboxProfile interface {
 // profileFor returns the profile of a sandbox to create.
 func (m *Runtime) profileFor(opts *CreateOptions) (sandboxProfile, error) {
 	if opts == nil || opts.CodeOpts == nil {
-		return m.general, nil
+		return m.generalSandboxes, nil
 	}
-	if m.code == nil {
+	if m.codeSandboxes == nil {
 		return nil, runnerruntime.ErrCodeSandboxesUnsupported
 	}
-	return m.code, nil
+	return m.codeSandboxes, nil
 }
 
 // profileOf returns the profile of a container from its kind label. A
-// container without the label is general. A code container can only exist
-// when the runner has a code profile: New removes every managed container.
+// container without the label is general.
 func (m *Runtime) profileOf(inspect *containerInspect) sandboxProfile {
-	if sandboxKind(inspect.Config.Labels[containerLabelKind]) == sandboxKindCode && m.code != nil {
-		return m.code
+	if sandboxKind(inspect.Config.Labels[containerLabelKind]) != sandboxKindCode {
+		return m.generalSandboxes
 	}
-	return m.general
+	if m.codeSandboxes != nil {
+		return m.codeSandboxes
+	}
+	// New removes managed containers only on a best-effort basis, so a code
+	// container can stay after code sandboxes are disabled. Its daemon is still
+	// the code daemon.
+	return newCodeProfile(m.runnerConfig, m.config)
 }

@@ -495,7 +495,7 @@ func TestEnsureSandboxRunningCleansUpStartedContainerOnWakeFailures(t *testing.T
 				}
 				return nil
 			}
-			m.general.waitForDaemon = func(context.Context, string) error {
+			m.generalSandboxes.waitForDaemon = func(context.Context, string) error {
 				events = append(events, "waitForDaemon")
 				if tc.waitErr != nil {
 					return tc.waitErr
@@ -533,7 +533,7 @@ func TestCreateContainerCleansUpAfterContextCancellation(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	m.general.waitForDaemon = func(ctx context.Context, _ string) error {
+	m.generalSandboxes.waitForDaemon = func(ctx context.Context, _ string) error {
 		events = append(events, "waitForDaemon")
 		cancel()
 		return ctx.Err()
@@ -588,7 +588,7 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 				return nil
 			}
 			m.teardownRules = func(string) error { return nil }
-			m.general.waitForDaemon = func(context.Context, string) error { return nil }
+			m.generalSandboxes.waitForDaemon = func(context.Context, string) error { return nil }
 
 			if _, err := m.CreateContainer(context.Background(), "sandbox-id-1234", tc.opts); err != nil {
 				t.Fatalf("CreateContainer() failed: %v", err)
@@ -629,7 +629,7 @@ func TestEnsureSandboxRunningFailedWakeAfterNetworkDetachStopsContainerAndRemove
 		}
 		return nil
 	}
-	m.general.waitForDaemon = func(context.Context, string) error {
+	m.generalSandboxes.waitForDaemon = func(context.Context, string) error {
 		return fmt.Errorf("unexpected waitForDaemon")
 	}
 
@@ -682,7 +682,7 @@ func TestEnsureSandboxRunningDoesNotCleanUpAfterSuccessfulWake(t *testing.T) {
 	m.teardownRules = func(string) error {
 		return fmt.Errorf("unexpected teardown")
 	}
-	m.general.waitForDaemon = func(context.Context, string) error {
+	m.generalSandboxes.waitForDaemon = func(context.Context, string) error {
 		events = append(events, "waitForDaemon")
 		return nil
 	}

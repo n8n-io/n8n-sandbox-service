@@ -12,9 +12,9 @@ import (
 
 // profiles returns every sandbox profile the runner serves.
 func (m *Runtime) profiles() []sandboxProfile {
-	profiles := []sandboxProfile{m.general}
-	if m.code != nil {
-		profiles = append(profiles, m.code)
+	profiles := []sandboxProfile{m.generalSandboxes}
+	if m.codeSandboxes != nil {
+		profiles = append(profiles, m.codeSandboxes)
 	}
 	return profiles
 }

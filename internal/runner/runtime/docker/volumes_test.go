@@ -92,7 +92,7 @@ func newVolumeRuntime(t *testing.T) volumeRuntime {
 	runtime.imagesReady.Store(true)
 	runtime.applyPolicy = func(string, string, string, string, int, bool) error { return nil }
 	runtime.teardownRules = func(string) error { return nil }
-	runtime.general.waitForDaemon = func(context.Context, string) error { return nil }
+	runtime.generalSandboxes.waitForDaemon = func(context.Context, string) error { return nil }
 	runtime.setNoSuidNoDev = func(dir string) error {
 		backend.record("flags " + dir)
 		return nil
@@ -471,7 +471,7 @@ func TestCreateWithVolumesContainerFailure(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			runtime := newVolumeRuntime(t)
 			runtime.backend.removeErr = tt.removeErr
-			runtime.general.waitForDaemon = func(context.Context, string) error { return errors.New("daemon never ready") }
+			runtime.generalSandboxes.waitForDaemon = func(context.Context, string) error { return errors.New("daemon never ready") }
 
 			if _, err := runtime.create(tarVolume("a", "/mnt/a", false)); err == nil {
 				t.Fatal("CreateSandbox() succeeded")
@@ -554,7 +554,7 @@ func TestDeleteReleasesVolumesOnceTheContainerIsGone(t *testing.T) {
 func TestDeleteWithoutAContainerReleasesVolumes(t *testing.T) {
 	runtime := newVolumeRuntime(t)
 	runtime.backend.removeErr = errors.New("timed out")
-	runtime.general.waitForDaemon = func(context.Context, string) error { return errors.New("daemon never ready") }
+	runtime.generalSandboxes.waitForDaemon = func(context.Context, string) error { return errors.New("daemon never ready") }
 	if _, err := runtime.create(tarVolume("a", "/mnt/a", false)); err == nil {
 		t.Fatal("CreateSandbox() succeeded")
 	}

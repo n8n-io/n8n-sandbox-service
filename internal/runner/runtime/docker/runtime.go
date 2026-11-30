@@ -66,17 +66,17 @@ type runnerNetwork struct {
 
 // Runtime orchestrates container lifecycle without persistent state.
 type Runtime struct {
-	runnerConfig    *config.Config
-	config          Config
-	publicNetwork   runnerNetwork
-	noEgressNetwork runnerNetwork
-	wakeGroup       singleflight.Group
-	docker          dockerBackend
-	applyPolicy     func(bridgeIface, containerID, sourceIP, gatewayIP string, daemonPort int, blockEgress bool) error
-	teardownRules   func(containerID string) error
-	general         *generalProfile
-	// code is nil when code sandboxes are disabled.
-	code *codeProfile
+	runnerConfig     *config.Config
+	config           Config
+	publicNetwork    runnerNetwork
+	noEgressNetwork  runnerNetwork
+	wakeGroup        singleflight.Group
+	docker           dockerBackend
+	applyPolicy      func(bridgeIface, containerID, sourceIP, gatewayIP string, daemonPort int, blockEgress bool) error
+	teardownRules    func(containerID string) error
+	generalSandboxes *generalProfile
+	// codeSandboxes is nil when code sandboxes are disabled.
+	codeSandboxes *codeProfile
 	// imagesReady is true when the image of every sandbox profile the runner
 	// serves is pulled. imagesReadyCh is closed at the same time.
 	imagesReady   atomic.Bool
@@ -177,24 +177,24 @@ func (m *Runtime) applyNetworkPolicy(n *runnerNetwork, containerID, containerIP 
 // network policy, or daemon readiness behavior without nil defaults.
 func newRuntime(runnerConfig *config.Config, cfg Config, docker dockerBackend) *Runtime {
 	m := &Runtime{
-		runnerConfig:    runnerConfig,
-		config:          cfg,
-		publicNetwork:   runnerNetwork{networkName: runnerBridgeNetwork, bridgeName: runnerBridgeNetwork},
-		noEgressNetwork: runnerNetwork{networkName: runnerNoEgressNetwork, bridgeName: runnerNoEgressBridge, blockEgress: true},
-		docker:          docker,
-		applyPolicy:     netrules.ApplyPolicy,
-		teardownRules:   netrules.Teardown,
-		general:         newGeneralProfile(cfg),
-		imagesReadyCh:   make(chan struct{}),
-		watchBackoff:    2 * time.Second,
-		expectedStops:   make(map[string]expectedStop),
-		restarted:       make(map[string]struct{}),
-		sandboxLocks:    make(map[string]*sandboxLock),
-		setNoSuidNoDev:  setNoSuidNoDev,
-		checkVolumeTree: checkVolumeTree,
+		runnerConfig:     runnerConfig,
+		config:           cfg,
+		publicNetwork:    runnerNetwork{networkName: runnerBridgeNetwork, bridgeName: runnerBridgeNetwork},
+		noEgressNetwork:  runnerNetwork{networkName: runnerNoEgressNetwork, bridgeName: runnerNoEgressBridge, blockEgress: true},
+		docker:           docker,
+		applyPolicy:      netrules.ApplyPolicy,
+		teardownRules:    netrules.Teardown,
+		generalSandboxes: newGeneralProfile(cfg),
+		imagesReadyCh:    make(chan struct{}),
+		watchBackoff:     2 * time.Second,
+		expectedStops:    make(map[string]expectedStop),
+		restarted:        make(map[string]struct{}),
+		sandboxLocks:     make(map[string]*sandboxLock),
+		setNoSuidNoDev:   setNoSuidNoDev,
+		checkVolumeTree:  checkVolumeTree,
 	}
 	if runnerConfig.CodeSandboxesEnabled {
-		m.code = newCodeProfile(runnerConfig, cfg)
+		m.codeSandboxes = newCodeProfile(runnerConfig, cfg)
 	}
 	return m
 }
