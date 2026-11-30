@@ -129,6 +129,18 @@ sid=""
 sid2=""
 volume_digest=""
 volumes_skipped=0
+# The run has SECTION_TOTAL sections. Each ends with a result and a time, which the
+# summary lists.
+SECTION_TOTAL=6
+section_number=0
+section_title=""
+section_result="ok"
+section_started=0
+smoke_started="$(date +%s)"
+summary_lines=""
+summary_printed=0
+nl='
+'
 tmp_files=""
 archive_src=""
 pf_pid=""
@@ -136,6 +148,14 @@ pf_service=""
 pf_error=""
 
 cleanup() {
+	local status=$? section_end=FAILED
+	if [ "${status}" != "0" ]; then
+		case "${status}" in
+		129 | 130 | 143) section_end=interrupted ;;
+		esac
+		section_close "${section_end}"
+		print_summary
+	fi
 	# Ctrl-C, a closed terminal or a CI cancel signals the whole process group,
 	# kubectl included. Reopen the port-forward so the deletes below still reach
 	# the API (or whenever it died mid-run, e.g. on an API pod restart).
@@ -218,8 +238,31 @@ step() {
 }
 
 fail() {
-	printf 'smoke failed: %s\n' "$*" >&2
+	printf 'smoke failed%s: %s\n' "${section_title:+ in section ${section_number}/${SECTION_TOTAL} (${section_title})}" "$*" >&2
 	exit 1
+}
+
+# Starts a section: closes the one before and prints a heading.
+section() {
+	section_close
+	section_number=$((section_number + 1))
+	section_title="$1"
+	section_result="ok"
+	section_started="$(date +%s)"
+	printf '\n## [%s/%s] %s\n' "${section_number}" "${SECTION_TOTAL}" "${section_title}"
+}
+
+# Adds the open section to the summary, with its result (or the one given) and time.
+section_close() {
+	[ -n "${section_title}" ] || return 0
+	summary_lines="${summary_lines}$(printf '    %s. %-16s %-12s %ss' "${section_number}" "${section_title}" "${1:-${section_result}}" "$(($(date +%s) - section_started))")${nl}"
+	section_title=""
+}
+
+print_summary() {
+	[ "${summary_printed}" = "0" ] || return 0
+	summary_printed=1
+	printf '\n==> summary\n%s    total: %ss\n' "${summary_lines}" "$(($(date +%s) - smoke_started))"
 }
 
 # Runs kubectl port-forward to pf_service in the background and points BASE at
@@ -295,7 +338,7 @@ exec_exit_code() {
 
 exec_stdout() {
 	local out="$1"
-	jq -se 'map(select(.type=="stdout")) | map(.data) | join("")' "${out}"
+	jq -rse 'map(select(.type=="stdout")) | map(.data) | join("")' "${out}"
 }
 
 trim_output() {
@@ -612,6 +655,7 @@ publish_smoke_volume() {
 		printf '    skipped: the service has no volume store\n'
 		volume_digest=""
 		volumes_skipped=1
+		section_result="skipped"
 		return 1
 	fi
 	case "${http_code}" in
@@ -673,6 +717,7 @@ run_volume_checks() {
 	delete_sandbox "${sid}" "${prefix}delete sandbox (volumes)"
 }
 
+section "Setup"
 if [ "${PORT_FORWARD}" = "1" ]; then
 	start_port_forward
 fi
@@ -697,6 +742,7 @@ fi
 printf '    tenant_id: %s\n' "${TENANT_ID}"
 printf '    using tenant API key for sandbox create/exec/delete\n'
 
+section "Default sandbox"
 sid="$(create_sandbox "create sandbox (tenant key)")"
 run_core_guest_checks "${sid}"
 
@@ -715,27 +761,33 @@ assert_archive_upload "${sid}" "${SMOKE_ARCHIVE_DIR}"
 
 delete_sandbox "${sid}" "delete sandbox"
 
+section "Egress public"
 sid="$(create_sandbox "create sandbox (egress: public)" public)"
 run_core_guest_checks "${sid}" "egress public: "
 delete_sandbox "${sid}" "delete sandbox (egress: public)"
 
+section "Egress none"
 sid="$(create_sandbox "create sandbox (egress: none)" none)"
 run_no_egress_guest_checks "${sid}" "egress none: "
 delete_sandbox "${sid}" "delete sandbox (egress: none)"
 
+section "Shared volume"
 if publish_smoke_volume; then
 	run_volume_checks
 	# The first attach downloads the volume to the runner. The second usually
 	# takes it from the runner's cache, which is how every later attach goes.
-	run_volume_checks "again: "
+	run_volume_checks "second attach: "
 	delete_smoke_volume
 fi
 
 # A second sandbox: on Firecracker, the snapshot restore path.
+section "Second sandbox"
 sid2="$(create_sandbox "create second sandbox")"
 run_core_guest_checks "${sid2}" "second sandbox: "
 delete_sandbox "${sid2}" "delete second sandbox"
 
+section_close
+print_summary
 if [ "${volumes_skipped}" = "1" ]; then
 	printf '==> smoke passed (shared volume checks skipped)\n'
 else
