@@ -101,6 +101,32 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
     expect(limits.cpuQuota / limits.cpuPeriod).toBeCloseTo(CPU_PERCENT / 100, 2);
   });
 
+  test('cancels a running task and keeps the runtime', async () => {
+    const id = await createCodeSandbox();
+    const taskId = `t_${randomUUID().replace(/-/g, '')}`;
+    const events = await client.runCodeTask(id, {
+      spec: { taskId, timeoutMs: TASK_TIMEOUT_MS },
+      taskInput: JSON.stringify({ code: 'for (;;) {}' }),
+    });
+
+    let terminal: CodeTaskEvent | undefined;
+    for await (const event of events) {
+      if (event.type === 'accepted') await client.cancelCodeTask(id, taskId);
+      if (event.type === 'done' || event.type === 'error') {
+        terminal = event;
+        break;
+      }
+    }
+    expect(terminal).toMatchObject({ type: 'error', taskId, code: 'cancelled' });
+
+    const error = await client.cancelCodeTask(id, taskId).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SandboxServiceError);
+    expect((error as SandboxServiceError).status).toBe(404);
+
+    // A runtime the daemon had to stop fails all later tasks.
+    expect(await runTask(id, 'return 1;')).toMatchObject({ type: 'done', result: { result: 1 } });
+  });
+
   for (const memoryMb of [63, MAX_MEMORY_MB + 1]) {
     test(`refuses memoryMb ${memoryMb}, outside the runner range`, async () => {
       const error = await createCodeSandbox(memoryMb).catch((e: unknown) => e);
