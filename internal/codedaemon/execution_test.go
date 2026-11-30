@@ -86,7 +86,7 @@ func testRuntimeGroupCleanup(t *testing.T, killLeader bool) {
 	}
 	select {
 	case <-worker.done:
-	case <-time.After(4 * time.Second):
+	case <-time.After(cancelGrace + 4*time.Second):
 		t.Fatal("runtime did not exit while the response flush was blocked")
 	}
 	if err := child.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
@@ -152,10 +152,10 @@ func TestSendCancelPrefersResultOverCancelReply(t *testing.T) {
 	go func() { _, _ = io.Copy(io.Discard, runtimeEnd) }()
 	w := newWorker(nil, conn)
 	for range 20 {
-		x := newExecution(w, "task", time.Now().Add(time.Minute))
+		x := newExecution(w, "task", time.Now())
 		x.result <- workerMessage{Type: messageTypeDone, TaskID: "task"}
 		x.cancelAck <- struct{}{}
-		if msg, ok := x.sendCancel(nil); !ok || msg.Type != messageTypeDone {
+		if msg, ok := x.sendCancel(); !ok || msg.Type != messageTypeDone {
 			t.Fatalf("sendCancel = %+v, %v; want the task's result", msg, ok)
 		}
 	}
@@ -171,9 +171,9 @@ func TestSendCancelKeepsResultAfterRuntimeExit(t *testing.T) {
 	w.stopOnce.Do(func() {}) // the runtime already exited, so kill has nothing to do
 	close(w.done)
 	for range 20 {
-		x := newExecution(w, "task", time.Now().Add(time.Minute))
+		x := newExecution(w, "task", time.Now())
 		x.result <- workerMessage{Type: messageTypeDone, TaskID: "task"}
-		if msg, ok := x.sendCancel(nil); !ok || msg.Type != messageTypeDone {
+		if msg, ok := x.sendCancel(); !ok || msg.Type != messageTypeDone {
 			t.Fatalf("sendCancel = %+v, %v; want the task's result", msg, ok)
 		}
 	}

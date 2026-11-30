@@ -123,8 +123,8 @@ export interface CodeTaskDoneEvent {
  * - `cancelled`: the task was cancelled, for example because its stream
  *   closed.
  *
- * At a timeout, or if the runtime does not stop a cancelled task before its
- * timeout, the daemon stops the runtime. Its other tasks then end with `crashed`, and
+ * If the runtime does not stop a timed-out or cancelled task in time, the
+ * daemon stops the runtime. Its other tasks then end with `crashed`, and
  * later tasks in the sandbox fail.
  */
 export type CodeTaskErrorCode = "user_error" | "invalid" | "crashed" | "timeout" | "cancelled";
