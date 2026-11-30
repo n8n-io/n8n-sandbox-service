@@ -134,8 +134,16 @@ export async function cancelCodeTask(
   sandboxId: string,
   taskId: string,
 ): Promise<void> {
-  await http.requestVoid("DELETE", `/code/sandboxes/${sandboxId}/tasks/${taskId}`);
+  // An ID such as ".." would change the request path, for example into a
+  // sandbox delete.
+  if (!TASK_ID_PATTERN.test(taskId)) throw new Error(`Invalid task ID: ${JSON.stringify(taskId)}`);
+  await http.requestVoid(
+    "DELETE",
+    `/code/sandboxes/${encodeURIComponent(sandboxId)}/tasks/${encodeURIComponent(taskId)}`,
+  );
 }
+
+const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 
 /**
  * Wraps events so that return() and throw() call release, also before the

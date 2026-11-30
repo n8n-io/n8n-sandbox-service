@@ -181,6 +181,22 @@ describe("cancelCodeTask", () => {
 
     await expect(cancelCodeTask(http, sandbox.id, "t_1")).rejects.toMatchObject({ status: 404 });
   });
+
+  it.each(["", "..", `../../${sandbox.id}`, "a/b", "x".repeat(129)])(
+    "rejects task ID %j without a request",
+    async (taskId) => {
+      let requested = false;
+      server = await startTestServer((_req, res) => {
+        requested = true;
+        res.writeHead(202);
+        res.end();
+      });
+      const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+
+      await expect(cancelCodeTask(http, sandbox.id, taskId)).rejects.toThrow("Invalid task ID");
+      expect(requested).toBe(false);
+    },
+  );
 });
 
 describe("runCodeTask", () => {

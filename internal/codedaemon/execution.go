@@ -93,22 +93,29 @@ func (x *execution) sendCancel() (workerMessage, bool) {
 		case <-x.cancelAck:
 			// The control reader delivers messages in order, so a result
 			// sent before the acknowledgement is already buffered.
-			select {
-			case msg, ok := <-x.result:
-				return msg, ok
-			default:
-			}
-			return workerMessage{}, false
+			return x.bufferedResult()
 		case msg, ok := <-x.result:
 			return msg, ok
 		case <-w.done:
-			return workerMessage{}, false
+			return x.bufferedResult()
 		case <-timer.C:
 		}
 	}
 	w.kill()
 	<-w.done
-	return workerMessage{}, false
+	return x.bufferedResult()
+}
+
+// bufferedResult returns the task's terminal message if one is buffered. The
+// worker closes done only after the control reader delivered its last
+// message, so after done a missing result means none came.
+func (x *execution) bufferedResult() (workerMessage, bool) {
+	select {
+	case msg, ok := <-x.result:
+		return msg, ok
+	default:
+		return workerMessage{}, false
+	}
 }
 
 // deliver keeps the first terminal message and drops any later one. The

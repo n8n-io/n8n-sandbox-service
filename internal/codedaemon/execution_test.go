@@ -161,6 +161,24 @@ func TestSendCancelPrefersResultOverCancelReply(t *testing.T) {
 	}
 }
 
+// The runtime sent the task's result and then exited before it replied to
+// the cancel.
+func TestSendCancelKeepsResultAfterRuntimeExit(t *testing.T) {
+	conn, runtimeEnd := net.Pipe()
+	t.Cleanup(func() { _ = conn.Close(); _ = runtimeEnd.Close() })
+	go func() { _, _ = io.Copy(io.Discard, runtimeEnd) }()
+	w := newWorker(nil, conn)
+	w.stopOnce.Do(func() {}) // the runtime already exited, so kill has nothing to do
+	close(w.done)
+	for range 20 {
+		x := newExecution(w, "task", time.Now())
+		x.result <- workerMessage{Type: messageTypeDone, TaskID: "task"}
+		if msg, ok := x.sendCancel(); !ok || msg.Type != messageTypeDone {
+			t.Fatalf("sendCancel = %+v, %v; want the task's result", msg, ok)
+		}
+	}
+}
+
 func TestUnsolicitedCancelReplyIsIgnored(t *testing.T) {
 	x := newExecution(nil, "task", time.Now())
 	x.acknowledgeCancel()
