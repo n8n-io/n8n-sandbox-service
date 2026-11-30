@@ -6,13 +6,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 )
 
-func beginTask(t *testing.T, client *http.Client, url, id string) *json.Decoder {
+func beginTask(t *testing.T, client *http.Client, url, id string, timeout time.Duration) *json.Decoder {
 	t.Helper()
-	req := taskRequest(t, `{"taskId":"`+id+`","timeoutMs":60000}`, nil)
+	req := taskRequest(t, `{"taskId":"`+id+`","timeoutMs":`+strconv.FormatInt(timeout.Milliseconds(), 10)+`}`, nil)
 	res, err := client.Post(url+"/tasks", req.Header.Get("Content-Type"), req.Body)
 	if err != nil {
 		t.Fatal(err)
@@ -92,9 +93,9 @@ func TestCancelConfirmedKeepsRuntime(t *testing.T) {
 	d := testDaemon(t, Config{MaxConcurrency: 3})
 	srv := httptest.NewServer(d.Handler())
 	t.Cleanup(srv.Close)
-	client := &http.Client{Timeout: cancelGrace + 5*time.Second}
-	sibling := beginTask(t, client, srv.URL, "pending")
-	dec := beginTask(t, client, srv.URL, "cooperative")
+	client := &http.Client{Timeout: 10 * time.Second}
+	sibling := beginTask(t, client, srv.URL, "pending", time.Minute)
+	dec := beginTask(t, client, srv.URL, "cooperative", time.Minute)
 	cancelTask(t, client, srv.URL, "cooperative")
 	expectStreamEnd(t, dec, "cancelled")
 
@@ -111,13 +112,13 @@ func TestCancelConfirmedKeepsRuntime(t *testing.T) {
 	}
 }
 
-func TestCancelWithoutReplyKillsRuntime(t *testing.T) {
+func TestCancelWithoutReplyKillsRuntimeAtDeadline(t *testing.T) {
 	d := testDaemon(t, Config{MaxConcurrency: 3})
 	srv := httptest.NewServer(d.Handler())
 	t.Cleanup(srv.Close)
-	client := &http.Client{Timeout: cancelGrace + 5*time.Second}
-	sibling := beginTask(t, client, srv.URL, "pending")
-	dec := beginTask(t, client, srv.URL, "hang")
+	client := &http.Client{Timeout: 10 * time.Second}
+	sibling := beginTask(t, client, srv.URL, "pending", time.Minute)
+	dec := beginTask(t, client, srv.URL, "hang", time.Second)
 	cancelTask(t, client, srv.URL, "hang")
 	expectStreamEnd(t, dec, "cancelled")
 	expectStreamEnd(t, sibling, "crashed")

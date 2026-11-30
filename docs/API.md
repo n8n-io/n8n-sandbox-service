@@ -948,7 +948,7 @@ Runs a task in a code sandbox. The service sends the request body to the code da
 
 The spec must set `timeoutMs`, the execution timeout of the task in milliseconds. A missing, zero or negative value gets `400`. A value above [`CODE_DAEMON_MAX_TASK_TIMEOUT`](configuration.md#code-daemon) (default 1 min) is lowered to it. A task that runs too long ends with an `error` event with code `timeout`.
 
-Closing the stream before the terminal event cancels the task, like [`DELETE`](#delete-codesandboxesidtaskstaskid). A cancelled task ends with an `error` event with code `cancelled`. A task that finishes before it stops sends its result instead. At a timeout or a cancel, the daemon asks the shared runtime of the sandbox to stop the task. If the runtime confirms it, the other tasks and later tasks run as before. If the runtime does not stop the task in 5 s, the daemon stops the runtime at once, and its other tasks end with code `crashed`. The daemon does not restart the runtime, so all later tasks in the sandbox fail. To run more tasks, delete the sandbox and create a new one.
+Closing the stream before the terminal event cancels the task, like [`DELETE`](#delete-codesandboxesidtaskstaskid). A cancelled task ends with an `error` event with code `cancelled`. A task that finishes before it stops sends its result instead. At a cancel, the daemon asks the shared runtime of the sandbox to stop the task. If the runtime confirms it, the other tasks and later tasks run as before. At the task's timeout, or if the runtime does not stop a cancelled task before its timeout, the daemon stops the runtime at once, and its other tasks end with code `crashed`. The daemon does not restart the runtime, so all later tasks in the sandbox fail. To run more tasks, delete the sandbox and create a new one.
 
 By default, the input files can be at most 64 MiB in total ([limits](limits.md)). The body must arrive in 30 s ([time limits](limits.md#time-limits-on-requests)). An open request counts toward the [in-progress limits](#http-429--too-many-requests-in-progress) and keeps the sandbox active.
 
@@ -965,7 +965,7 @@ curl -N -X POST http://localhost:8080/code/sandboxes/SANDBOX_ID/tasks \
 
 ### DELETE /code/sandboxes/{id}/tasks/{taskId}
 
-Cancels a running task in a code sandbox. The task's stream then ends with an `error` event with code `cancelled`. If the runtime does not confirm the cancel in 5 s, the daemon stops it (see [above](#post-codesandboxesidtasks)).
+Cancels a running task in a code sandbox. The task's stream then ends with an `error` event with code `cancelled`. If the runtime does not confirm the cancel before the task's timeout, the daemon stops it (see [above](#post-codesandboxesidtasks)).
 
 This route does not wake a stopped sandbox. A stopped sandbox has no running task, so the runner answers `404`. Task `DELETE`s share the [limits of execution `DELETE`s](#http-429--too-many-requests-in-progress).
 

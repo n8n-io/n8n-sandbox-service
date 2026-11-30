@@ -8,9 +8,6 @@ import (
 	"time"
 )
 
-// cancelGrace covers sending the cancel command and waiting for the runtime's reply.
-const cancelGrace = 5 * time.Second
-
 // execution is one task dispatched to the shared runtime. It receives the
 // task's "done" or "error" message until close unregisters it.
 type execution struct {
@@ -51,7 +48,10 @@ func (x *execution) watch(ctx context.Context) executionOutcome {
 	case msg, ok := <-x.result:
 		return resultOutcome(msg, ok)
 	case <-timer.C:
-		stopped = executionOutcome{code: "timeout", message: "task execution deadline exceeded"}
+		if msg, ok := x.stopWorker(); ok {
+			return executionOutcome{result: msg}
+		}
+		return executionOutcome{code: "timeout", message: "task execution deadline exceeded"}
 	case <-x.cancelRequested:
 		stopped = executionOutcome{code: "cancelled", message: "task cancelled"}
 	case <-ctx.Done():
@@ -64,8 +64,8 @@ func (x *execution) watch(ctx context.Context) executionOutcome {
 		return resultOutcome(msg, ok)
 	default:
 	}
-	// A task that finished during the grace period reports its result.
-	if msg, ok := x.sendCancel(); ok {
+	// A task that finished before it stopped reports its result.
+	if msg, ok := x.sendCancel(timer.C); ok {
 		return executionOutcome{result: msg}
 	}
 	return stopped
@@ -79,16 +79,13 @@ func resultOutcome(msg workerMessage, ok bool) executionOutcome {
 }
 
 // sendCancel sends the runtime a cancel command. If the runtime neither
-// acknowledges it nor finishes the task in time, sendCancel kills the shared
-// worker. It returns the task's terminal message when the task finished during
-// the grace period.
-func (x *execution) sendCancel() (workerMessage, bool) {
+// acknowledges it nor finishes the task before the task's deadline fires,
+// sendCancel kills the shared worker. It returns the task's terminal message
+// when the task finished first.
+func (x *execution) sendCancel(deadline <-chan time.Time) (workerMessage, bool) {
 	w := x.worker
 	w.markCancelSent(x)
-	deadline := time.Now().Add(cancelGrace)
-	if w.send(workerMessage{Type: messageTypeCancel, TaskID: x.id}, deadline) == nil {
-		timer := time.NewTimer(time.Until(deadline))
-		defer timer.Stop()
+	if w.send(workerMessage{Type: messageTypeCancel, TaskID: x.id}, x.deadline) == nil {
 		select {
 		case <-x.cancelAck:
 			// The control reader delivers messages in order, so a result
@@ -98,11 +95,17 @@ func (x *execution) sendCancel() (workerMessage, bool) {
 			return msg, ok
 		case <-w.done:
 			return x.bufferedResult()
-		case <-timer.C:
+		case <-deadline:
 		}
 	}
-	w.kill()
-	<-w.done
+	return x.stopWorker()
+}
+
+// stopWorker kills the shared worker. It returns the task's terminal message
+// when the runtime sent it before it exited.
+func (x *execution) stopWorker() (workerMessage, bool) {
+	x.worker.kill()
+	<-x.worker.done
 	return x.bufferedResult()
 }
 
