@@ -836,7 +836,7 @@ func pollDaemon(ctx context.Context, baseURL string, ready func(httpClient *http
 			if err != nil {
 				continue
 			}
-			io.Copy(io.Discard, resp.Body)
+			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
 				continue
