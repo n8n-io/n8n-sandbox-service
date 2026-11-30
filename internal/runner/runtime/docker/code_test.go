@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -114,17 +115,41 @@ func TestCreateCodeSandboxRefusedBeforeCreate(t *testing.T) {
 	}
 }
 
-func TestNewRequiresSandboxImageWhenGeneralEnabled(t *testing.T) {
-	_, err := New(&config.Config{SandboxKinds: generalKind}, Config{CodeImage: "code-image"})
-	if err == nil {
-		t.Fatal("New() succeeded without a sandbox image")
+func TestCheckImagesRequiresOnlyTheImagesOfTheEnabledKinds(t *testing.T) {
+	const sandboxImageVar, codeImageVar = "SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE", "SANDBOX_RUNNER_DOCKER_CODE_IMAGE"
+	for _, tc := range []struct {
+		name    string
+		kinds   runnerruntime.Kinds
+		cfg     Config
+		wantErr string
+	}{
+		{"general without sandbox image", generalKind, Config{CodeImage: "code-image"}, sandboxImageVar},
+		{"general without code image", generalKind, Config{SandboxImage: "sandbox-image"}, ""},
+		{"code without code image", codeKind, Config{SandboxImage: "sandbox-image"}, codeImageVar},
+		{"code without sandbox image", codeKind, Config{CodeImage: "code-image"}, ""},
+		{"both without sandbox image", generalCodeKind, Config{CodeImage: "code-image"}, sandboxImageVar},
+		{"both without code image", generalCodeKind, Config{SandboxImage: "sandbox-image"}, codeImageVar},
+		{"both with both images", generalCodeKind, Config{SandboxImage: "sandbox-image", CodeImage: "code-image"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkImages(tc.kinds, tc.cfg)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("checkImages() = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("checkImages() = %v, want an error about %s", err, tc.wantErr)
+			}
+		})
 	}
 }
 
-func TestNewRequiresCodeImageWhenEnabled(t *testing.T) {
+func TestNewChecksImagesBeforeDocker(t *testing.T) {
 	_, err := New(&config.Config{SandboxKinds: codeKind}, Config{SandboxImage: "sandbox-image"})
-	if err == nil {
-		t.Fatal("New() succeeded without a code image")
+	if err == nil || !strings.Contains(err.Error(), "SANDBOX_RUNNER_DOCKER_CODE_IMAGE") {
+		t.Fatalf("New() = %v, want an error about SANDBOX_RUNNER_DOCKER_CODE_IMAGE", err)
 	}
 }
 

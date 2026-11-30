@@ -110,11 +110,8 @@ var _ runnerruntime.Runtime = (*Runtime)(nil)
 // New creates a new Docker runtime. It reconciles any previous containers and ensures
 // the runner networks exist.
 func New(runnerConfig *config.Config, cfg Config) (*Runtime, error) {
-	if runnerConfig.SandboxKinds.Has(runnerruntime.KindGeneral) && cfg.SandboxImage == "" {
-		return nil, fmt.Errorf("SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE must be set when SANDBOX_RUNNER_SANDBOX_KINDS has general")
-	}
-	if runnerConfig.SandboxKinds.Has(runnerruntime.KindCode) && cfg.CodeImage == "" {
-		return nil, fmt.Errorf("SANDBOX_RUNNER_DOCKER_CODE_IMAGE must be set when SANDBOX_RUNNER_SANDBOX_KINDS has code")
+	if err := checkImages(runnerConfig.SandboxKinds, cfg); err != nil {
+		return nil, err
 	}
 	api, err := newDockerAPI(cfg.Host)
 	if err != nil {
@@ -206,6 +203,17 @@ func newRuntime(runnerConfig *config.Config, cfg Config, docker dockerBackend) *
 // every observation on it is a no-op.
 func (m *Runtime) SetMetricsRecorder(rec *metrics.RunnerRecorder) {
 	m.metrics = rec
+}
+
+// checkImages requires the image of each enabled kind, and only those.
+func checkImages(kinds runnerruntime.Kinds, cfg Config) error {
+	if kinds.Has(runnerruntime.KindGeneral) && cfg.SandboxImage == "" {
+		return fmt.Errorf("SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE must be set when SANDBOX_RUNNER_SANDBOX_KINDS has general")
+	}
+	if kinds.Has(runnerruntime.KindCode) && cfg.CodeImage == "" {
+		return fmt.Errorf("SANDBOX_RUNNER_DOCKER_CODE_IMAGE must be set when SANDBOX_RUNNER_SANDBOX_KINDS has code")
+	}
+	return nil
 }
 
 // images returns the image of every sandbox kind the runner serves.
