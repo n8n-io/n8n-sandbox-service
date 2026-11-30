@@ -18,6 +18,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/daemon"
 	"github.com/n8n-io/sandbox-service/internal/envvar"
 	"github.com/n8n-io/sandbox-service/internal/logging"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
 const (
@@ -35,6 +36,7 @@ const (
 	defaultVolumeCacheMaxBytes = 20 << 30 // 20 GiB
 	defaultVolumeFetchTimeout  = 5 * time.Minute
 
+	defaultSandboxKinds    = string(runnerruntime.KindGeneral)
 	defaultCodeCPUPercent  = 100
 	defaultCodeMaxMemoryMB = 1024
 )
@@ -130,10 +132,10 @@ type Config struct {
 	// SANDBOX_RUNNER_VOLUME_FETCH_TIMEOUT (default 5m).
 	VolumeFetchTimeout time.Duration
 
-	// CodeSandboxesEnabled lets the runner create code sandboxes. Parsed from
-	// SANDBOX_RUNNER_CODE_SANDBOXES_ENABLED (default false). When false, the
-	// other Code* fields are not read.
-	CodeSandboxesEnabled bool
+	// SandboxKinds are the kinds of sandbox the runner creates. Parsed from
+	// SANDBOX_RUNNER_SANDBOX_KINDS (comma-separated, default general). When
+	// it has no code kind, the Code* fields are not read.
+	SandboxKinds runnerruntime.Kinds
 
 	// CodeCPUPercent is the CPU limit of a code sandbox as a percentage of one
 	// core. Parsed from SANDBOX_RUNNER_CODE_CPU_PERCENT (default 100).
@@ -193,13 +195,18 @@ func (c *Config) ResolvedControlGRPCAdvertiseAddr() string {
 	return net.JoinHostPort(host, port)
 }
 
-// loadCode reads the code sandbox settings. It reads the limits only when
-// code sandboxes are enabled.
-func loadCode(cfg *Config) error {
-	if err := envvar.Bool("SANDBOX_RUNNER_CODE_SANDBOXES_ENABLED", &cfg.CodeSandboxesEnabled); err != nil {
-		return err
+// loadSandboxKinds reads the sandbox kinds and the code sandbox settings. It
+// reads the code limits only when the code kind is enabled.
+func loadSandboxKinds(cfg *Config) error {
+	kinds, err := runnerruntime.ParseKinds(defaultSandboxKinds)
+	if v := envvar.Get("SANDBOX_RUNNER_SANDBOX_KINDS"); v != "" {
+		kinds, err = runnerruntime.ParseKinds(v)
 	}
-	if !cfg.CodeSandboxesEnabled {
+	if err != nil {
+		return fmt.Errorf("SANDBOX_RUNNER_SANDBOX_KINDS: %w", err)
+	}
+	cfg.SandboxKinds = kinds
+	if !cfg.SandboxKinds.Has(runnerruntime.KindCode) {
 		return nil
 	}
 	cfg.CodeCPUPercent = defaultCodeCPUPercent
@@ -281,7 +288,7 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
-	if err := loadCode(cfg); err != nil {
+	if err := loadSandboxKinds(cfg); err != nil {
 		return nil, err
 	}
 

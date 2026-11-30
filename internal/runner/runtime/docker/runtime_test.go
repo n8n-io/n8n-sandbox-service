@@ -364,7 +364,7 @@ func TestDefaultLimitsAppliesDiskQuotaOnlyWhenActive(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			m := &Runtime{
-				runnerConfig: &config.Config{},
+				runnerConfig: &config.Config{SandboxKinds: generalKind},
 				config: Config{
 					DiskQuotaActive:    tc.active,
 					DefaultDiskQuotaMB: 1024,
@@ -433,7 +433,7 @@ func TestContainerStatePredicates(t *testing.T) {
 // container would be left behind.
 func TestDeleteSandboxCompletesAfterCallerContextCanceled(t *testing.T) {
 	events := []string{}
-	m := newRuntime(&config.Config{}, Config{}, &fakeDockerBackend{events: &events, containerID: "container-1"})
+	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{events: &events, containerID: "container-1"})
 	m.teardownRules = func(string) error { return nil }
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -478,7 +478,7 @@ func TestEnsureSandboxRunningCleansUpStartedContainerOnWakeFailures(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			events := []string{}
 			const containerID = "container-1"
-			m := newRuntime(&config.Config{}, Config{}, &fakeDockerBackend{
+			m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 				events:         &events,
 				containerID:    containerID,
 				ip:             tc.containerIP,
@@ -520,7 +520,7 @@ func TestEnsureSandboxRunningCleansUpStartedContainerOnWakeFailures(t *testing.T
 func TestCreateContainerCleansUpAfterContextCancellation(t *testing.T) {
 	events := []string{}
 	const containerID = "container-1"
-	m := newRuntime(&config.Config{}, Config{}, &fakeDockerBackend{
+	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 		events:      &events,
 		containerID: containerID,
 		ip:          "172.18.0.2",
@@ -581,7 +581,7 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			events := []string{}
 			backend := &fakeDockerBackend{events: &events, containerID: "container-1", ip: "172.18.0.2"}
-			m := newRuntime(&config.Config{}, Config{}, backend)
+			m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, backend)
 			m.publicNetwork.iface, m.publicNetwork.gatewayIP = "runner-bridge", "172.18.0.1"
 			m.noEgressNetwork.iface, m.noEgressNetwork.gatewayIP = runnerNoEgressBridge, "172.19.0.1"
 			m.imagesReady.Store(true)
@@ -613,7 +613,7 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 func TestEnsureSandboxRunningFailedWakeAfterNetworkDetachStopsContainerAndRemovesRules(t *testing.T) {
 	events := []string{}
 	const containerID = "container-1"
-	m := newRuntime(&config.Config{}, Config{}, &fakeDockerBackend{
+	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 		events:      &events,
 		containerID: containerID,
 		containerIPErr: fmt.Errorf(
@@ -649,7 +649,7 @@ func TestEnsureSandboxRunningFailedWakeAfterNetworkDetachStopsContainerAndRemove
 func TestEnsureSandboxRunningLeavesRulesWhenWakeCleanupCannotStopContainer(t *testing.T) {
 	events := []string{}
 	const containerID = "container-1"
-	m := newRuntime(&config.Config{}, Config{}, &fakeDockerBackend{
+	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 		events:         &events,
 		containerID:    containerID,
 		containerIPErr: errors.New("no container ip"),
@@ -673,7 +673,7 @@ func TestEnsureSandboxRunningLeavesRulesWhenWakeCleanupCannotStopContainer(t *te
 func TestEnsureSandboxRunningDoesNotCleanUpAfterSuccessfulWake(t *testing.T) {
 	events := []string{}
 	const containerID = "container-1"
-	m := newRuntime(&config.Config{}, Config{}, &fakeDockerBackend{
+	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 		events:      &events,
 		containerID: containerID,
 		ip:          "172.18.0.2",

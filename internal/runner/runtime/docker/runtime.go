@@ -110,8 +110,11 @@ var _ runnerruntime.Runtime = (*Runtime)(nil)
 // New creates a new Docker runtime. It reconciles any previous containers and ensures
 // the runner networks exist.
 func New(runnerConfig *config.Config, cfg Config) (*Runtime, error) {
-	if runnerConfig.CodeSandboxesEnabled && cfg.CodeImage == "" {
-		return nil, fmt.Errorf("SANDBOX_RUNNER_DOCKER_CODE_IMAGE must be set when SANDBOX_RUNNER_CODE_SANDBOXES_ENABLED is true")
+	if runnerConfig.SandboxKinds.Has(runnerruntime.KindGeneral) && cfg.SandboxImage == "" {
+		return nil, fmt.Errorf("SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE must be set when SANDBOX_RUNNER_SANDBOX_KINDS has general")
+	}
+	if runnerConfig.SandboxKinds.Has(runnerruntime.KindCode) && cfg.CodeImage == "" {
+		return nil, fmt.Errorf("SANDBOX_RUNNER_DOCKER_CODE_IMAGE must be set when SANDBOX_RUNNER_SANDBOX_KINDS has code")
 	}
 	api, err := newDockerAPI(cfg.Host)
 	if err != nil {
@@ -207,8 +210,11 @@ func (m *Runtime) SetMetricsRecorder(rec *metrics.RunnerRecorder) {
 
 // images returns the image of every sandbox kind the runner serves.
 func (m *Runtime) images() []string {
-	images := []string{m.config.SandboxImage}
-	if m.runnerConfig.CodeSandboxesEnabled {
+	var images []string
+	if m.runnerConfig.SandboxKinds.Has(runnerruntime.KindGeneral) {
+		images = append(images, m.config.SandboxImage)
+	}
+	if m.runnerConfig.SandboxKinds.Has(runnerruntime.KindCode) {
 		images = append(images, m.config.CodeImage)
 	}
 	return images
@@ -360,8 +366,12 @@ func (m *Runtime) checkCreate(sandboxID string, opts *CreateOptions) error {
 	if !m.imagesReady.Load() {
 		return errImagesNotReady
 	}
-	if opts != nil && opts.CodeOpts != nil && !m.runnerConfig.CodeSandboxesEnabled {
+	switch kind := opts.Kind(); {
+	case m.runnerConfig.SandboxKinds.Has(kind):
+	case kind == runnerruntime.KindCode:
 		return runnerruntime.ErrCodeSandboxesUnsupported
+	default:
+		return runnerruntime.ErrGeneralSandboxesUnsupported
 	}
 	// Validate sandboxID length before slicing to prevent panic
 	if len(sandboxID) < 12 {

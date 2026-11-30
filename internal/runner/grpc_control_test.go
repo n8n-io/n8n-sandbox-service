@@ -49,7 +49,7 @@ func TestSandboxControlGRPCDeleteOutlivesTheCaller(t *testing.T) {
 	rt := &deleteContextRuntime{}
 	srv := &SandboxControlGRPC{
 		Runtime: rt,
-		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}},
+		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}, SandboxKinds: generalKinds},
 		Rec:     metrics.NewRunnerRecorder(false),
 		Cordon:  cordon.New(),
 	}
@@ -104,7 +104,7 @@ func TestSandboxControlGRPCCreateSandboxParsesOptions(t *testing.T) {
 			rt := &createOptsRuntime{}
 			srv := &SandboxControlGRPC{
 				Runtime: rt,
-				Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}},
+				Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}, SandboxKinds: generalKinds},
 				Rec:     metrics.NewRunnerRecorder(true),
 				Cordon:  cordon.New(),
 			}
@@ -159,7 +159,7 @@ func TestSandboxControlGRPCCreateSandboxEchoesVolumes(t *testing.T) {
 	rt := &volumesRuntime{leftOut: map[int]string{1: runnerruntime.VolumeLeftOutMount}}
 	srv := &SandboxControlGRPC{
 		Runtime: rt,
-		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}},
+		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}, SandboxKinds: generalKinds},
 		Rec:     metrics.NewRunnerRecorder(false),
 		Cordon:  cordon.New(),
 	}
@@ -218,7 +218,7 @@ func TestSandboxControlGRPCCreateSandboxErrorCodes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := &SandboxControlGRPC{
 				Runtime: &createErrRuntime{err: tc.err},
-				Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}},
+				Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}, SandboxKinds: generalKinds},
 				Rec:     metrics.NewRunnerRecorder(true),
 				Cordon:  cordon.New(),
 			}
@@ -233,36 +233,48 @@ func TestSandboxControlGRPCCreateSandboxErrorCodes(t *testing.T) {
 	}
 }
 
-// A runner with code sandboxes disabled, or a code sandbox over the memory
-// cap, is refused before the runtime is asked.
-func TestSandboxControlGRPCCreateSandboxChecksCode(t *testing.T) {
+var generalKinds = runnerruntime.Kinds{runnerruntime.KindGeneral: {}}
+
+// A sandbox of a disabled kind, or a code sandbox over the memory cap, is
+// refused before the runtime is asked.
+func TestSandboxControlGRPCCreateSandboxChecksKind(t *testing.T) {
 	const id = "11111111-1111-4111-8111-111111111111"
+	const generalOptions = `{"egress":"none"}`
 	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("x-api-key", "runner-key"))
+	general := runnerruntime.Kinds{runnerruntime.KindGeneral: {}}
+	code := runnerruntime.Kinds{runnerruntime.KindCode: {}}
 	for _, tc := range []struct {
 		name     string
-		enabled  bool
+		kinds    runnerruntime.Kinds
+		options  string
 		memoryMB int64
 		want     codes.Code
 	}{
-		{name: "disabled", enabled: false, memoryMB: 512, want: codes.FailedPrecondition},
-		{name: "over the memory cap", enabled: true, memoryMB: 1025, want: codes.InvalidArgument},
-		{name: "at the memory cap", enabled: true, memoryMB: 1024, want: codes.OK},
+		{name: "code disabled", kinds: general, memoryMB: 512, want: codes.FailedPrecondition},
+		{name: "general disabled", kinds: code, options: generalOptions, want: codes.FailedPrecondition},
+		{name: "general enabled", kinds: general, options: generalOptions, want: codes.OK},
+		{name: "over the memory cap", kinds: code, memoryMB: 1025, want: codes.InvalidArgument},
+		{name: "at the memory cap", kinds: code, memoryMB: 1024, want: codes.OK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			options := tc.options
+			if options == "" {
+				options = fmt.Sprintf(`{"egress":"none","code_options":{"memory_mb":%d}}`, tc.memoryMB)
+			}
 			rt := &createOptsRuntime{}
 			srv := &SandboxControlGRPC{
 				Runtime: rt,
 				Cfg: &config.Config{
-					APIKeys:              map[string]struct{}{"runner-key": {}},
-					CodeSandboxesEnabled: tc.enabled,
-					CodeMaxMemoryMB:      1024,
+					APIKeys:         map[string]struct{}{"runner-key": {}},
+					SandboxKinds:    tc.kinds,
+					CodeMaxMemoryMB: 1024,
 				},
 				Rec:    metrics.NewRunnerRecorder(true),
 				Cordon: cordon.New(),
 			}
 			resp, err := srv.CreateSandbox(ctx, &pb.CreateSandboxRequest{
 				SandboxId:         id,
-				CreateOptionsJson: fmt.Sprintf(`{"egress":"none","code_options":{"memory_mb":%d}}`, tc.memoryMB),
+				CreateOptionsJson: options,
 			})
 			if got := status.Code(err); got != tc.want {
 				t.Fatalf("CreateSandbox() code = %v (%v), want %v", got, err, tc.want)
@@ -273,9 +285,8 @@ func TestSandboxControlGRPCCreateSandboxChecksCode(t *testing.T) {
 				}
 				return
 			}
-			want := fmt.Sprintf(`{"egress":"none","code_options":{"memory_mb":%d}}`, tc.memoryMB)
-			if got := resp.GetAppliedCreateOptionsJson(); got != want {
-				t.Fatalf("applied_create_options_json = %q, want %q", got, want)
+			if got := resp.GetAppliedCreateOptionsJson(); got != options {
+				t.Fatalf("applied_create_options_json = %q, want %q", got, options)
 			}
 		})
 	}
@@ -290,7 +301,7 @@ func TestSandboxControlGRPCCreateSandboxRefusedWhileCordoned(t *testing.T) {
 	cd := cordon.New()
 	srv := &SandboxControlGRPC{
 		Runtime: rt,
-		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}},
+		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}, SandboxKinds: generalKinds},
 		Rec:     metrics.NewRunnerRecorder(true),
 		Cordon:  cd,
 	}
@@ -384,7 +395,7 @@ func TestSandboxControlGRPCCordonRequiresAPIKey(t *testing.T) {
 	cd := cordon.New()
 	srv := &SandboxControlGRPC{
 		Runtime: &fakeRuntime{},
-		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}},
+		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}, SandboxKinds: generalKinds},
 		Rec:     metrics.NewRunnerRecorder(false),
 		Cordon:  cd,
 	}
