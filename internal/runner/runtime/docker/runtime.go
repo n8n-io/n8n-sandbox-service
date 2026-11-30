@@ -361,17 +361,19 @@ func (m *Runtime) CreateContainer(ctx context.Context, sandboxID string, opts *C
 
 // checkCreate refuses a create before anything is acquired or created.
 func (m *Runtime) checkCreate(sandboxID string, opts *CreateOptions) error {
-	// The gRPC create checks Ready first. This check keeps other callers to
-	// the same rule.
-	if !m.imagesReady.Load() {
-		return errImagesNotReady
-	}
+	// A kind the runner does not serve gets the same refusal before and after
+	// the images are ready.
 	switch kind := opts.Kind(); {
 	case m.runnerConfig.SandboxKinds.Has(kind):
 	case kind == runnerruntime.KindCode:
 		return runnerruntime.ErrCodeSandboxesUnsupported
 	default:
 		return runnerruntime.ErrGeneralSandboxesUnsupported
+	}
+	// The gRPC create checks Ready first. This check keeps other callers to
+	// the same rule.
+	if !m.imagesReady.Load() {
+		return errImagesNotReady
 	}
 	// Validate sandboxID length before slicing to prevent panic
 	if len(sandboxID) < 12 {

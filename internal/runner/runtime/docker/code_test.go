@@ -98,6 +98,7 @@ func TestCreateCodeSandboxRefusedBeforeCreate(t *testing.T) {
 		{"code disabled", generalKind, codeOptions(), true, runnerruntime.ErrCodeSandboxesUnsupported},
 		{"general disabled", codeKind, nil, true, runnerruntime.ErrGeneralSandboxesUnsupported},
 		{"images not ready", codeKind, codeOptions(), false, errImagesNotReady},
+		{"code disabled, images not ready", generalKind, codeOptions(), false, runnerruntime.ErrCodeSandboxesUnsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, backend, _ := codeRuntime(t, tc.kinds)
