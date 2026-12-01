@@ -973,7 +973,7 @@ This route does not wake a stopped sandbox. A stopped sandbox has no running tas
 - `id` — Code sandbox UUID
 - `taskId` — The `taskId` of the task spec
 
-**Response:** `202 Accepted` when the cancel is requested. The response does not wait for the task to stop. `204 No Content` when the task has finished. The daemon then removes the task's kept output files ([`CODE_DAEMON_OUTPUT_TTL`](configuration.md#code-daemon)).
+**Response:** `202 Accepted` when the cancel is requested. The response does not wait for the task to stop. Also `202` when the task has just finished but its stream has not sent the terminal event yet; the outputs stay. `204 No Content` when the task has finished. The daemon then removes the task's kept output files ([`CODE_DAEMON_OUTPUT_TTL`](configuration.md#code-daemon)).
 
 **Errors:** `400` invalid id, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, or no task with this id (body `{"code":"not_found","message":"task not running"}`), `429` too many `DELETE`s in progress, `502` no runner for the sandbox, `503` runner or daemon not available.
 
