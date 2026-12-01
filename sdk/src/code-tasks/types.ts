@@ -114,7 +114,11 @@ export interface CodeTaskDoneEvent {
   result: unknown;
   /** Output files of the task. Empty when there are none. */
   outputs: CodeTaskOutput[];
-  /** ISO 8601 time when the daemon removes the output files. Only when `outputs` is not empty. */
+  /**
+   * ISO 8601 time until which the output files can be downloaded. Only when
+   * `outputs` is not empty. `cancelCodeTask` or a daemon shutdown removes
+   * them earlier.
+   */
   outputExpiresAt?: string;
 }
 
@@ -124,7 +128,8 @@ export interface CodeTaskDoneEvent {
  * - `invalid`: the outputs or `result.json` are not valid, or are too large.
  * - `output_limit`: the task completed, but the daemon has no room to keep
  *   its output files.
- * - `crashed`: the runtime is not available or stopped.
+ * - `crashed`: the runtime is not available or stopped, or the task completed
+ *   but the daemon shut down before it could keep the output files.
  * - `timeout`: the task ran longer than its timeout.
  * - `cancelled`: the task was cancelled, for example because its stream
  *   closed.

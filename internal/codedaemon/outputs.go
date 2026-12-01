@@ -5,6 +5,7 @@ package codedaemon
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
@@ -142,7 +143,11 @@ func (s *outputStore) close() {
 
 func (o *retainedOutputs) cleanup() {
 	_ = o.root.Close()
-	_ = os.RemoveAll(o.dir)
+	// The shared runtime can still write into the directory, so removal can
+	// fail. The sandbox disk limit bounds what stays.
+	if err := os.RemoveAll(o.dir); err != nil {
+		slog.Warn("remove retained task outputs", "dir", o.dir, "error", err)
+	}
 }
 
 func (d *Daemon) handleOutput(w http.ResponseWriter, r *http.Request) {

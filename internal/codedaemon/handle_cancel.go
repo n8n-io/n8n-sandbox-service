@@ -9,20 +9,22 @@ import "net/http"
 // a cancellation was requested, not whether it succeeded.
 func (d *Daemon) handleCancel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("taskId")
+	// Record the deletion first: a task can still finish while it is being
+	// cancelled, and its outputs must not stay then.
+	state, ok := d.requestOutputDeletion(id)
 	if d.supervisor.requestCancel(id) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	dispatched, finished := d.taskStatus(id)
 	switch {
-	case !dispatched:
+	case !ok:
 		writeTaskRejection(w, http.StatusNotFound, "not_found", "task not running")
-	case !finished:
-		// The task ended but its handler can still publish outputs. Removing
-		// them now could miss them.
-		w.WriteHeader(http.StatusAccepted)
-	default:
+	case state == taskFinished:
 		d.outputs.remove(id)
 		w.WriteHeader(http.StatusNoContent)
+	default:
+		// The handler can still publish outputs. It removes them when it
+		// marks the task finished.
+		w.WriteHeader(http.StatusAccepted)
 	}
 }
