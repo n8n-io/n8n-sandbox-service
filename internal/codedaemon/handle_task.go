@@ -75,7 +75,13 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 	}
 	// Mark the task finished before the client sees the terminal event, so a
 	// DELETE that follows it removes the outputs.
-	d.releaseTask(spec.TaskID)
+	if d.releaseTask(spec.TaskID) {
+		d.outputs.remove(spec.TaskID)
+		if done, isDone := event.(doneEvent); isDone {
+			done.Outputs, done.OutputExpiresAt = []outputEntry{}, nil
+			event = done
+		}
+	}
 	_ = stream.emit(event)
 }
 
@@ -84,7 +90,9 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 func (d *Daemon) retainOutputs(dir string, taskRoot, root *os.Root, done doneEvent) (taskEvent, bool) {
 	// Retain the task directory only after its staged inputs are removed.
 	if err := taskRoot.RemoveAll("in"); err != nil {
-		return newErrorEvent(done.TaskID, "crashed", "could not clean up task inputs"), false
+		e := newErrorEvent(done.TaskID, "crashed", "could not clean up task inputs")
+		e.Result = inlinedResult(done.Result)
+		return e, false
 	}
 	expiresAt, err := d.outputs.add(done.TaskID, dir, root, done.Outputs, d.cfg.OutputTTL)
 	if err == nil {

@@ -131,7 +131,9 @@ func TestTaskOutputRetentionCapacity(t *testing.T) {
 	}
 
 	submit("first", "")
-	submit("full", "output_limit")
+	if event := submit("full", "output_limit"); !hasResult(event) {
+		t.Fatalf("output_limit event has no inline result: %+v", event)
+	}
 	if code := download("first"); code != http.StatusOK {
 		t.Fatalf("unexpired output download status = %d", code)
 	}
@@ -152,7 +154,7 @@ func TestTaskOutputRetentionCapacity(t *testing.T) {
 	}
 
 	d.outputs.close()
-	if event := submit("shutdown", "crashed"); event.Message != "daemon shut down before retaining outputs" {
+	if event := submit("shutdown", "crashed"); event.Message != "daemon shut down before retaining outputs" || !hasResult(event) {
 		t.Fatalf("shutdown event = %+v", event)
 	}
 }
@@ -170,4 +172,8 @@ func TestTaskWithoutOutputsSkipsRetention(t *testing.T) {
 	if done := finishTask(t, dec, ""); done.OutputExpiresAt != nil || len(done.Outputs) != 0 {
 		t.Fatalf("done = %+v", done)
 	}
+}
+
+func hasResult(event decodedEvent) bool {
+	return len(event.Result) > 0 && string(event.Result) != "null"
 }

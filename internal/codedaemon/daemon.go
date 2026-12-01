@@ -16,9 +16,8 @@ type Daemon struct {
 	cfg   Config
 	lanes chan struct{} // One token per occupied lane; capacity is the lane limit.
 
-	tasksMu            sync.Mutex
-	dispatchedByTaskID map[string]bool     // false before dispatch, true once dispatch is attempted
-	finishedTaskIDs    map[string]struct{} // dispatched tasks whose handler has ended
+	tasksMu       sync.Mutex
+	taskStateByID map[string]taskState
 
 	supervisor *supervisor
 	outputs    outputStore
@@ -39,10 +38,9 @@ func New(cfg Config) *Daemon {
 		cfg.RetainedBytes = defaultRetainedBytes
 	}
 	return &Daemon{
-		cfg: cfg, lanes: make(chan struct{}, max(1, cfg.MaxConcurrency)), dispatchedByTaskID: make(map[string]bool),
-		finishedTaskIDs: make(map[string]struct{}),
-		supervisor:      newSupervisor(cfg),
-		outputs:         outputStore{outputsByTaskID: make(map[string]*retainedOutputs), maxBytes: int64(cfg.RetainedBytes)},
+		cfg: cfg, lanes: make(chan struct{}, max(1, cfg.MaxConcurrency)), taskStateByID: make(map[string]taskState),
+		supervisor: newSupervisor(cfg),
+		outputs:    outputStore{outputsByTaskID: make(map[string]*retainedOutputs), maxBytes: int64(cfg.RetainedBytes)},
 	}
 }
 

@@ -121,8 +121,9 @@ export class SandboxClient {
 
   /**
    * Cancels a running task in a code sandbox. Its stream then ends with an
-   * `error` event with code `cancelled`. Fails with status 404 when the task
-   * is not running.
+   * `error` event with code `cancelled`. For a finished task, it removes the
+   * task's output files. Fails with status 404 when the sandbox has no task
+   * with this ID.
    */
   async cancelCodeTask(sandboxId: string, taskId: string): Promise<void> {
     return cancelCodeTask(this.http, sandboxId, taskId);
