@@ -119,9 +119,8 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
     }
     expect(terminal).toMatchObject({ type: 'error', taskId, code: 'cancelled' });
 
-    const error = await client.cancelCodeTask(id, taskId).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(SandboxServiceError);
-    expect((error as SandboxServiceError).status).toBe(404);
+    // A DELETE on a finished task removes its outputs and succeeds.
+    await client.cancelCodeTask(id, taskId);
 
     // A runtime the daemon had to stop fails all later tasks.
     expect(await runTask(id, 'return 1;')).toMatchObject({ type: 'done', result: { result: 1 } });
