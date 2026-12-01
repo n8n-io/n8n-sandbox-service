@@ -141,6 +141,31 @@ summary_lines=""
 summary_printed=0
 nl='
 '
+# Colors: on a terminal, or with FORCE_COLOR when a wrapper pipes the output.
+# NO_COLOR (https://no-color.org) turns them off.
+color_bold=""
+color_red=""
+color_green=""
+color_yellow=""
+color_heading=""
+color_gray=""
+color_reset=""
+color_on=0
+if [ -n "${FORCE_COLOR:-}" ] && [ "${FORCE_COLOR}" != "0" ]; then
+	color_on=1
+elif [ -t 1 ] && [ -t 2 ] && [ "${TERM:-dumb}" != "dumb" ]; then
+	color_on=1
+fi
+if [ "${color_on}" = "1" ] && [ -z "${NO_COLOR:-}" ]; then
+	escape="$(printf '\033')"
+	color_bold="${escape}[1m"
+	color_red="${escape}[31m"
+	color_green="${escape}[32m"
+	color_yellow="${escape}[33m"
+	color_heading="${escape}[94m"
+	color_gray="${escape}[38;5;245m"
+	color_reset="${escape}[0m"
+fi
 tmp_files=""
 archive_src=""
 pf_pid=""
@@ -252,11 +277,11 @@ mktemp_track() {
 }
 
 step() {
-	printf '==> %s\n' "$*"
+	printf '%s==>%s %s\n' "${color_bold}" "${color_reset}" "$*"
 }
 
 fail() {
-	printf 'smoke failed%s: %s\n' "${section_title:+ in section ${section_number}/${SECTION_TOTAL} (${section_title})}" "$*" >&2
+	printf '%ssmoke failed%s: %s%s\n' "${color_red}" "${section_title:+ in section ${section_number}/${SECTION_TOTAL} (${section_title})}" "$*" "${color_reset}" >&2
 	exit 1
 }
 
@@ -267,20 +292,27 @@ section() {
 	section_title="$1"
 	section_result="ok"
 	section_started="$(date +%s)"
-	printf '\n## [%s/%s] %s\n' "${section_number}" "${SECTION_TOTAL}" "${section_title}"
+	printf '\n%s%s[%s/%s] %s%s\n' "${color_bold}" "${color_heading}" "${section_number}" "${SECTION_TOTAL}" "${section_title}" "${color_reset}"
 }
 
 # Adds the open section to the summary, with its result (or the one given) and time.
 section_close() {
+	local result="${1:-${section_result}}" result_color
+
 	[ -n "${section_title}" ] || return 0
-	summary_lines="${summary_lines}$(printf '    %s. %-16s %-12s %ss' "${section_number}" "${section_title}" "${1:-${section_result}}" "$(($(date +%s) - section_started))")${nl}"
+	case "${result}" in
+	ok) result_color="${color_green}" ;;
+	skipped | interrupted) result_color="${color_yellow}" ;;
+	*) result_color="${color_red}" ;;
+	esac
+	summary_lines="${summary_lines}$(printf '    %s. %-16s %s%-12s%s %s%ss%s' "${section_number}" "${section_title}" "${result_color}" "${result}" "${color_reset}" "${color_gray}" "$(($(date +%s) - section_started))" "${color_reset}")${nl}"
 	section_title=""
 }
 
 print_summary() {
 	[ "${summary_printed}" = "0" ] || return 0
 	summary_printed=1
-	printf '\n==> summary\n%s    total: %ss\n' "${summary_lines}" "$(($(date +%s) - smoke_started))"
+	printf '\n%s==> summary%s\n%s    %stotal: %ss%s\n' "${color_bold}" "${color_reset}" "${summary_lines}" "${color_gray}" "$(($(date +%s) - smoke_started))" "${color_reset}"
 }
 
 # Runs kubectl port-forward to pf_service in the background and points BASE at
@@ -336,7 +368,7 @@ start_port_forward() {
 
 	step "port-forward svc/${pf_service} ${KUBE_API_PORT:-http} (context ${KUBE_CONTEXT}, namespace ${KUBE_NAMESPACE})"
 	open_port_forward || fail "${pf_error}"
-	printf '    %s\n' "${BASE}"
+	printf '    %s%s%s\n' "${color_gray}" "${BASE}" "${color_reset}"
 }
 
 api_curl() {
@@ -405,9 +437,9 @@ assert_exec() {
 	fi
 
 	got_stdout="$(exec_stdout "${out}")"
-	printf '    %s: ok' "${label}"
+	printf '    %s: %sok%s' "${label}" "${color_green}" "${color_reset}"
 	if [ -n "${got_stdout}" ]; then
-		printf ' (%s)' "$(printf '%s' "${got_stdout}" | tr '\n' ' ' | sed 's/  */ /g' | sed 's/ $//')"
+		printf ' %s(%s)%s' "${color_gray}" "$(printf '%s' "${got_stdout}" | tr '\n' ' ' | sed 's/  */ /g' | sed 's/ $//')" "${color_reset}"
 	fi
 	printf '\n'
 }
@@ -429,7 +461,7 @@ create_sandbox() {
 		body="$(printf '%s' "${body}" | jq -c --argjson volumes "${volumes}" '. + {volumes: $volumes}')"
 	fi
 
-	printf '==> %s\n' "${label}" >&2
+	printf '%s==>%s %s\n' "${color_bold}" "${color_reset}" "${label}" >&2
 	while [ "${attempt}" -lt 5 ]; do
 		attempt=$((attempt + 1))
 		if create_json="$(api_json -X POST "${BASE}/sandboxes" -d "${body}" 2>/dev/null)"; then
@@ -452,7 +484,7 @@ create_sandbox() {
 	if [ "${got_egress}" != "${egress:-public}" ]; then
 		fail "${label}: egress ${got_egress:-<missing>}, want ${egress:-public}"
 	fi
-	printf '    sandbox_id: %s (ephemeral, egress: %s)\n' "${new_sid}" "${got_egress}" >&2
+	printf '    %ssandbox_id: %s (ephemeral, egress: %s)%s\n' "${color_gray}" "${new_sid}" "${got_egress}" "${color_reset}" >&2
 	printf '%s' "${new_sid}"
 }
 
@@ -538,7 +570,7 @@ assert_guest_clock() {
 	if [ "${skew#-}" -gt "${CLOCK_TOLERANCE_S}" ]; then
 		fail "${label}: guest is off the local clock by ${skew}s, more than ${CLOCK_TOLERANCE_S}s"
 	fi
-	printf '    %s: ok (off by %ss)\n' "${label}" "${skew}"
+	printf '    %s: %sok%s %s(off by %ss)%s\n' "${label}" "${color_green}" "${color_reset}" "${color_gray}" "${skew}" "${color_reset}"
 }
 
 # Uploads two files as one gzipped tar, one of them in directories the archive
@@ -587,7 +619,7 @@ assert_archive_upload() {
 			fail "bulk upload: ${dest}/${name} read back as ${downloaded:-<empty>}"
 		fi
 	done
-	printf '    bulk upload: ok (%s files, %s bytes)\n' "${want_files}" "${want_bytes}"
+	printf '    bulk upload: %sok%s %s(%s files, %s bytes)%s\n' "${color_green}" "${color_reset}" "${color_gray}" "${want_files}" "${want_bytes}" "${color_reset}"
 }
 
 run_core_guest_checks() {
@@ -670,7 +702,7 @@ publish_smoke_volume() {
 		if [ "${SMOKE_REQUIRE_VOLUMES:-0}" = "1" ]; then
 			fail "publish shared volume: the service has no volume store, and SMOKE_REQUIRE_VOLUMES=1"
 		fi
-		printf '    skipped: the service has no volume store\n'
+		printf '    %sskipped%s: the service has no volume store\n' "${color_yellow}" "${color_reset}"
 		volume_digest=""
 		volumes_skipped=1
 		section_result="skipped"
@@ -689,7 +721,7 @@ publish_smoke_volume() {
 	if [ "${listed}" != "${SMOKE_VOLUME_NAME}" ]; then
 		fail "shared volume ${volume_digest}: listed as ${listed:-<nothing>}, want ${SMOKE_VOLUME_NAME}"
 	fi
-	printf '    published: %s (%s)\n' "${SMOKE_VOLUME_NAME}" "${volume_digest}"
+	printf '    %spublished: %s (%s)%s\n' "${color_gray}" "${SMOKE_VOLUME_NAME}" "${volume_digest}" "${color_reset}"
 }
 
 delete_smoke_volume() {
@@ -729,7 +761,7 @@ run_volume_checks() {
 		(.volumes[1] | .name == ($name + "-missing") and .attached == false and .reason == "not_found")' >/dev/null; then
 		fail "${prefix}volumes: unexpected volumes $(printf '%s' "${sandbox_json}" | jq -c .volumes)"
 	fi
-	printf '    %svolumes: ok (attached; the missing optional one left out as not_found)\n' "${prefix}"
+	printf '    %svolumes: %sok%s %s(attached; the missing optional one left out as not_found)%s\n' "${prefix}" "${color_green}" "${color_reset}" "${color_gray}" "${color_reset}"
 	assert_exec "${prefix}volume file reads" "test \"\$(cat /mnt/smoke/hello.txt)\" = '${SMOKE_VOLUME_CONTENT}'"
 	assert_exec "${prefix}volume write refused" "touch /mnt/smoke/smoke-write 2>&1 | grep -q 'Read-only file system'"
 	delete_sandbox "${sid}" "${prefix}delete sandbox (volumes)"
@@ -757,8 +789,8 @@ KEY="$(printf '%s' "${tenant_json}" | jq -r .key.api_key)"
 if [ -z "${TENANT_ID}" ] || [ "${TENANT_ID}" = "null" ] || [ -z "${KEY}" ] || [ "${KEY}" = "null" ]; then
 	fail "mint tenant: missing tenant.id or key.api_key (${tenant_json})"
 fi
-printf '    tenant_id: %s\n' "${TENANT_ID}"
-printf '    using tenant API key for sandbox create/exec/delete\n'
+printf '    %stenant_id: %s%s\n' "${color_gray}" "${TENANT_ID}" "${color_reset}"
+printf '    %susing tenant API key for sandbox create/exec/delete%s\n' "${color_gray}" "${color_reset}"
 
 section "Default sandbox"
 sid="$(create_sandbox "create sandbox (tenant key)")"
@@ -770,7 +802,7 @@ downloaded="$(read_file "${SMOKE_FILE_PATH}")"
 if [ "${downloaded}" != "${SMOKE_FILE_CONTENT}" ]; then
 	fail "file read mismatch (got ${downloaded:-<empty>})"
 fi
-printf '    file write/read: ok\n'
+printf '    file write/read: %sok%s\n' "${color_green}" "${color_reset}"
 
 assert_exec "exec reads uploaded file" "cat ${SMOKE_FILE_PATH}"
 
@@ -807,7 +839,7 @@ delete_sandbox "${sid2}" "delete second sandbox"
 section_close
 print_summary
 if [ "${volumes_skipped}" = "1" ]; then
-	printf '==> smoke passed (shared volume checks skipped)\n'
+	printf '%s==> smoke passed (shared volume checks skipped)%s\n' "${color_yellow}" "${color_reset}"
 else
-	printf '==> smoke passed\n'
+	printf '%s==> smoke passed%s\n' "${color_green}" "${color_reset}"
 fi

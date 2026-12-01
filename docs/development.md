@@ -77,6 +77,8 @@ Against a deployed environment, copy `scripts/smoke-sandbox.env.example` to
 SMOKE_ENV=<env> sh scripts/smoke-sandbox.sh
 ```
 
+The output is colored on a terminal. `NO_COLOR=1` turns the colors off. `FORCE_COLOR=1` turns them on when the output is piped.
+
 ## Tests
 
 Run Go unit tests:
