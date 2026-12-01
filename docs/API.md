@@ -984,6 +984,26 @@ curl -X DELETE http://localhost:8080/code/sandboxes/SANDBOX_ID/tasks/t_1 \
   -H "X-Api-Key: YOUR_API_KEY"
 ```
 
+### GET /code/sandboxes/{id}/tasks/{taskId}/outputs/{path}
+
+Gets an output file of a task in a code sandbox. The service sends the request to the code daemon in the sandbox and sends the answer of the daemon back, with no buffering. The daemon answers `200` with the file as `application/octet-stream`, or `404` when the task has no such output file, for example after a [`DELETE`](#delete-codesandboxesidtaskstaskid) or once [`CODE_DAEMON_OUTPUT_TTL`](configuration.md#code-daemon) has passed.
+
+**Path Parameters:**
+- `id` — Code sandbox UUID
+- `taskId` — The `taskId` of the task spec: 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `_` and `-`
+- `path` — The `path` of a file in the `outputs` of the task's `done` event. It can contain `/`. At most 1024 bytes, with no `\`. A path with an empty, `.` or `..` element gets a `307` redirect to the cleaned path, or `400` when the element is percent-encoded
+
+A request counts toward the [in-progress limits](#http-429--too-many-requests-in-progress) and keeps the sandbox active.
+
+**Errors:** `400` invalid id, task id or path, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, or the sandbox was idle too long, `429` [too many requests in progress](#http-429--too-many-requests-in-progress), `502` no runner for the sandbox, `503` runner or daemon not available. The daemon sends all other statuses.
+
+**Example:**
+
+```bash
+curl -X GET http://localhost:8080/code/sandboxes/SANDBOX_ID/tasks/t_1/outputs/result.json \
+  -H "X-Api-Key: YOUR_API_KEY" -o result.json
+```
+
 ### DELETE /code/sandboxes/{id}
 
 Delete a code sandbox. This stops all its tasks. When the response of an open task request has started, its event stream stops without a `done` or `error` event. When it has not started, the request gets an error status, for example `503` or `404`.
