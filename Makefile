@@ -194,6 +194,6 @@ up:
 down:
 	bash scripts/docker-compose-local.sh down
 
-## smoke: Core API smoke test against local compose (create, exec, clock, DNS, HTTPS, files, bulk upload, egress public/none).
+## smoke: Core API smoke test against local compose (create, exec, clock, DNS, HTTPS, files, bulk upload, egress public/none, shared volume if the service has them).
 smoke:
 	sh scripts/smoke-local-sandbox.sh
