@@ -156,3 +156,18 @@ func TestTaskOutputRetentionCapacity(t *testing.T) {
 		t.Fatalf("shutdown event = %+v", event)
 	}
 }
+
+func TestTaskWithoutOutputsSkipsRetention(t *testing.T) {
+	d := testDaemon(t, Config{})
+	d.outputs.close() // A store that keeps nothing must not fail the task.
+	w := httptest.NewRecorder()
+	d.Handler().ServeHTTP(w, taskRequest(t, `{"taskId":"no-outputs","timeoutMs":60000}`, nil))
+	dec := json.NewDecoder(w.Body)
+	var ack decodedEvent
+	if err := dec.Decode(&ack); err != nil || ack.Type != "accepted" {
+		t.Fatalf("accepted = %+v, %v", ack, err)
+	}
+	if done := finishTask(t, dec, ""); done.OutputExpiresAt != nil || len(done.Outputs) != 0 {
+		t.Fatalf("done = %+v", done)
+	}
+}

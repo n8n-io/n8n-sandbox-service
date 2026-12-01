@@ -114,12 +114,16 @@ export interface CodeTaskDoneEvent {
   result: unknown;
   /** Output files of the task. Empty when there are none. */
   outputs: CodeTaskOutput[];
+  /** ISO 8601 time when the daemon removes the output files. Only when `outputs` is not empty. */
+  outputExpiresAt?: string;
 }
 
 /**
  * Why a task failed:
  * - `user_error`: the task code failed.
  * - `invalid`: the outputs or `result.json` are not valid, or are too large.
+ * - `output_limit`: the task completed, but the daemon has no room to keep
+ *   its output files.
  * - `crashed`: the runtime is not available or stopped.
  * - `timeout`: the task ran longer than its timeout.
  * - `cancelled`: the task was cancelled, for example because its stream
@@ -129,7 +133,13 @@ export interface CodeTaskDoneEvent {
  * the daemon stops the runtime. Its other tasks then end with `crashed`, and
  * later tasks in the sandbox fail.
  */
-export type CodeTaskErrorCode = "user_error" | "invalid" | "crashed" | "timeout" | "cancelled";
+export type CodeTaskErrorCode =
+  | "user_error"
+  | "invalid"
+  | "output_limit"
+  | "crashed"
+  | "timeout"
+  | "cancelled";
 
 /** Terminal event of a task that failed. */
 export interface CodeTaskErrorEvent {
@@ -139,7 +149,11 @@ export interface CodeTaskErrorEvent {
   message: string;
   /** The error from the runtime. Only for `user_error`. */
   userError?: unknown;
-  /** Content of `result.json`, when it is valid and small enough. Only for `user_error`. */
+  /**
+   * Content of `result.json`, when it is valid and small enough. Only for
+   * `user_error`, and for a completed task whose output files the daemon could
+   * not keep (`output_limit` or `crashed`).
+   */
   result?: unknown;
 }
 

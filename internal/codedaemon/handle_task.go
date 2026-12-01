@@ -70,7 +70,7 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if done, isDone := event.(doneEvent); isDone {
+	if done, isDone := event.(doneEvent); isDone && len(done.Outputs) > 0 {
 		event, retained = d.retainOutputs(dir, taskRoot, root, done)
 	}
 	// Mark the task finished before the client sees the terminal event, so a
