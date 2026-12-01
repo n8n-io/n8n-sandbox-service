@@ -995,7 +995,7 @@ Gets an output file of a task in a code sandbox. The service sends the request t
 
 A request counts toward the [in-progress limits](#http-429--too-many-requests-in-progress) and keeps the sandbox active.
 
-**Errors:** `400` invalid id, task id or path, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, or the sandbox was idle too long, `429` [too many requests in progress](#http-429--too-many-requests-in-progress), `502` no runner for the sandbox, `503` runner or daemon not available. The daemon sends all other statuses.
+**Errors:** `400` invalid id, task id or path, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, or the sandbox was idle too long, `429` [too many requests in progress](#http-429--too-many-requests-in-progress), `502` no runner for the sandbox, or the daemon answered with a redirect, `503` runner or daemon not available. The daemon sends all other statuses, but never a `3xx`.
 
 **Example:**
 
