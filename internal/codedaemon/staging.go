@@ -5,23 +5,19 @@ package codedaemon
 import (
 	"errors"
 	"io"
-	"io/fs"
 	"mime"
 	"mime/multipart"
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
+
+	"github.com/n8n-io/sandbox-service/internal/codetask"
 )
 
 var (
 	errInputLimit       = errors.New("input limit exceeded")
 	errInvalidInputPart = errors.New("invalid input part")
 )
-
-func validFilePath(path string) bool {
-	return len(path) <= 1024 && path != "." && fs.ValidPath(path) && !strings.ContainsAny(path, "\\\x00")
-}
 
 // stageInputs creates a private task directory and removes it if staging fails.
 func (d *Daemon) stageInputs(mr *multipart.Reader) (string, error) {
@@ -65,7 +61,7 @@ func writeInputs(dir string, mr *multipart.Reader, limits Limits) error {
 		// Part.FileName strips directory components; the protocol preserves them.
 		_, params, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
 		rel := params["filename"]
-		if err != nil || part.FormName() != "input" || !validFilePath(rel) {
+		if err != nil || part.FormName() != "input" || !codetask.ValidFilePath(rel) {
 			return errInvalidInputPart
 		}
 		files++

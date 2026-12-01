@@ -10,6 +10,8 @@ import (
 	"os"
 	"path"
 	"syscall"
+
+	"github.com/n8n-io/sandbox-service/internal/codetask"
 )
 
 const inlineResultMax = 1 << 20 // 1 MiB; default and maximum inline result size.
@@ -86,7 +88,7 @@ func collectOutputs(root *os.Root, limits Limits) ([]outputEntry, error) {
 		}
 		for _, entry := range children {
 			rel := path.Join(dir, entry.Name())
-			if !validFilePath(rel) {
+			if !codetask.ValidFilePath(rel) {
 				return nil, errInvalidOutput
 			}
 			if entry.IsDir() {
