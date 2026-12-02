@@ -11,7 +11,11 @@ import {
   deleteCodeSandboxByName,
   runCodeTask,
 } from "../../src/code-tasks/code-sandboxes.js";
-import { InvalidStreamEventError, SandboxServiceError } from "../../src/errors.js";
+import {
+  InvalidStreamEventError,
+  RequestTimeoutError,
+  SandboxServiceError,
+} from "../../src/errors.js";
 import { HttpClient } from "../../src/http.js";
 import type { CreateCodeSandboxOptions } from "../../src/code-tasks/types.js";
 import { startTestServer, type TestServer } from "../helpers.js";
@@ -32,6 +36,22 @@ const sandbox = {
 };
 
 type Answer = { status: number; body: unknown };
+
+/** A server that counts its requests and never answers them. */
+async function startSilentServer(): Promise<TestServer & { hits: () => number }> {
+  let hits = 0;
+  const silent = await startTestServer(() => {
+    hits += 1;
+  });
+  return {
+    ...silent,
+    hits: () => hits,
+    close: async () => {
+      silent.server.closeAllConnections();
+      await silent.close();
+    },
+  };
+}
 
 describe("createCodeSandbox", () => {
   let server: TestServer | undefined;
@@ -92,6 +112,15 @@ describe("createCodeSandbox", () => {
     });
     expect(requests).toHaveLength(1);
   });
+
+  it("fails after the request timeout when the service does not answer", async () => {
+    const silent = await startSilentServer();
+    server = silent;
+    const http = new HttpClient(silent.baseUrl, "key", { attempts: 1, baseDelayMs: 0 }, 30);
+
+    await expect(createCodeSandbox(http, options)).rejects.toBeInstanceOf(RequestTimeoutError);
+    expect(silent.hits()).toBe(2);
+  });
 });
 
 describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
@@ -145,6 +174,21 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
 
     await expect(deleteCodeSandbox(http, sandbox.id)).rejects.toMatchObject({ status: 502 });
     await expect(deleteCodeSandboxByName(http, "scope-1")).rejects.toMatchObject({ status: 502 });
+  });
+
+  it.each([
+    ["deleteCodeSandbox", async (http: HttpClient) => deleteCodeSandbox(http, sandbox.id)],
+    [
+      "deleteCodeSandboxByName",
+      async (http: HttpClient) => deleteCodeSandboxByName(http, "scope-1"),
+    ],
+  ])("%s fails after the request timeout when the service does not answer", async (_name, del) => {
+    const silent = await startSilentServer();
+    server = silent;
+    const http = new HttpClient(silent.baseUrl, "key", { attempts: 0 }, 30);
+
+    await expect(del(http)).rejects.toBeInstanceOf(RequestTimeoutError);
+    expect(silent.hits()).toBe(1);
   });
 });
 

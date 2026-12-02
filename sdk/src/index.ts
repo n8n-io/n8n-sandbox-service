@@ -1,6 +1,7 @@
 export { SandboxClient } from "./client";
 export {
   SandboxServiceError,
+  RequestTimeoutError,
   SandboxCrashedError,
   EgressMismatchError,
   InvalidStreamEventError,

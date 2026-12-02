@@ -79,6 +79,20 @@ const info = await client.getSandbox(sandbox.id);
 await client.deleteSandbox(sandbox.id);
 ```
 
+### Request timeout (`requestTimeoutMs` option)
+
+Each attempt of a request fails with a `RequestTimeoutError` when its response is not complete after `requestTimeoutMs`. The default is 5 minutes, which is longer than the 4 minutes the service waits for a sandbox create. Set `0` for no limit. The value must be an integer from `0` to `2147483647`.
+
+```ts
+const client = new SandboxClient({ baseUrl, apiKey, requestTimeoutMs: 30_000 });
+```
+
+A `RequestTimeoutError` is a `SandboxServiceError` with `status` `0`, so it is retried like a transport error. With the default retries, a request that is retried on transport errors (see [Retries](#retries-retry-option)) fails after four timeouts plus the backoff when the service does not answer. Other requests, such as `appendFile` or `createSandbox` without an `id`, fail at the first timeout. The service can complete a request that timed out.
+
+The timeout covers the transfer of the body, so it also applies to file reads and writes. Set a higher value or `0` on a client that makes slow transfers.
+
+The timeout does not apply to `exec`, `resumeExecution` and `runCodeTask`, because their responses are streams. For `exec` and `runCodeTask`, use their abort signal. It also does not apply to `writeFiles`, because the time of its upload depends on its size.
+
 ### Code sandboxes
 
 `createCodeSandbox` returns the current code sandbox of a name, or creates one. It is idempotent on the name, so it is retried like any idempotent method. A name whose sandbox has other settings fails with a `SandboxServiceError` with `status` `409` and `reason` `sandbox_settings_mismatch`.

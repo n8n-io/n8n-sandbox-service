@@ -9,6 +9,14 @@ export interface SandboxClientOptions {
    * Omit to use defaults; set `{ attempts: 0 }` to disable retries entirely.
    */
   retry?: RetryOptions;
+  /**
+   * Time limit in milliseconds for one attempt of a request, until its response is
+   * complete. Defaults to 300000 (5 minutes); set to 0 for no limit. Must be an
+   * integer, at most 2147483647.
+   * Does not apply to `exec`, `resumeExecution` and `runCodeTask`, whose responses are
+   * streams, nor to `writeFiles`, whose upload time depends on its size.
+   */
+  requestTimeoutMs?: number;
 }
 
 /**

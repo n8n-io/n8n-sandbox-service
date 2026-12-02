@@ -31,7 +31,22 @@ describe("SandboxClient", () => {
   });
 
   it("constructs HttpClient with options", () => {
-    expect(HttpClient).toHaveBeenCalledWith("http://localhost:8080", "test-key", undefined);
+    expect(HttpClient).toHaveBeenCalledWith(
+      "http://localhost:8080",
+      "test-key",
+      undefined,
+      undefined,
+    );
+  });
+
+  it("passes requestTimeoutMs to HttpClient", () => {
+    new SandboxClient({ baseUrl: "http://localhost:8080", requestTimeoutMs: 1500 });
+    expect(HttpClient).toHaveBeenLastCalledWith(
+      "http://localhost:8080",
+      undefined,
+      undefined,
+      1500,
+    );
   });
 
   it("passes retry options to HttpClient", () => {
@@ -44,6 +59,7 @@ describe("SandboxClient", () => {
       "http://localhost:8080",
       "test-key",
       expect.objectContaining({ attempts: 3, baseDelayMs: 50, jitter: false }),
+      undefined,
     );
   });
 
@@ -425,6 +441,7 @@ describe("SandboxClient", () => {
       params: { path: "/" },
       headers: { "Content-Type": "application/gzip" },
       retry: "always",
+      withoutRequestTimeout: true,
     });
     // Each one-byte file takes a 512-byte header and one 512-byte data block.
     const tar = gunzipSync(options.data);
