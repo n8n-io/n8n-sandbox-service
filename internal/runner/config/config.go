@@ -195,8 +195,6 @@ func (c *Config) ResolvedControlGRPCAdvertiseAddr() string {
 	return net.JoinHostPort(host, port)
 }
 
-// loadSandboxKinds reads the sandbox kinds and the code sandbox settings. It
-// reads the code limits only when the code kind is enabled.
 func loadSandboxKinds(cfg *Config) error {
 	kinds, err := runnerruntime.ParseKinds(defaultSandboxKinds)
 	if v := envvar.Get("SANDBOX_RUNNER_SANDBOX_KINDS"); v != "" {
@@ -206,6 +204,12 @@ func loadSandboxKinds(cfg *Config) error {
 		return fmt.Errorf("SANDBOX_RUNNER_SANDBOX_KINDS: %w", err)
 	}
 	cfg.SandboxKinds = kinds
+	return nil
+}
+
+// loadCodeKindConfig reads the code sandbox limits. It does nothing when the
+// code kind is not enabled.
+func loadCodeKindConfig(cfg *Config) error {
 	if !cfg.SandboxKinds.Has(runnerruntime.KindCode) {
 		return nil
 	}
@@ -289,6 +293,9 @@ func Load() (*Config, error) {
 	}
 
 	if err := loadSandboxKinds(cfg); err != nil {
+		return nil, err
+	}
+	if err := loadCodeKindConfig(cfg); err != nil {
 		return nil, err
 	}
 
