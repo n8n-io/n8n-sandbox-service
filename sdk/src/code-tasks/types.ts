@@ -119,10 +119,15 @@ export interface CodeTaskDoneEvent {
  * - `user_error`: the task code failed.
  * - `invalid`: the outputs or `result.json` are not valid, or are too large.
  * - `crashed`: the runtime is not available or stopped.
- * - `timeout`: the task ran longer than its timeout. This stops the runtime of
- *   the sandbox, so later tasks in it fail.
+ * - `timeout`: the task ran longer than its timeout.
+ * - `cancelled`: the task was cancelled, for example because its stream
+ *   closed.
+ *
+ * If the runtime does not stop a timed-out or cancelled task within 5 seconds,
+ * the daemon stops the runtime. Its other tasks then end with `crashed`, and
+ * later tasks in the sandbox fail.
  */
-export type CodeTaskErrorCode = "user_error" | "invalid" | "crashed" | "timeout";
+export type CodeTaskErrorCode = "user_error" | "invalid" | "crashed" | "timeout" | "cancelled";
 
 /** Terminal event of a task that failed. */
 export interface CodeTaskErrorEvent {
