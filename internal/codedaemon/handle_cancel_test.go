@@ -1,0 +1,146 @@
+package codedaemon
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+func beginTask(t *testing.T, client *http.Client, url, id string) *json.Decoder {
+	t.Helper()
+	req := taskRequest(t, `{"taskId":"`+id+`","timeoutMs":60000}`, nil)
+	res, err := client.Post(url+"/tasks", req.Header.Get("Content-Type"), req.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = res.Body.Close() })
+	dec := json.NewDecoder(res.Body)
+	var event decodedEvent
+	if err := dec.Decode(&event); err != nil || event.Type != "accepted" {
+		t.Fatalf("accepted = %+v, %v", event, err)
+	}
+	return dec
+}
+
+func cancelTask(t *testing.T, client *http.Client, url, id string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, url+"/tasks/"+id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusAccepted {
+		t.Fatalf("delete status = %d", res.StatusCode)
+	}
+}
+
+func healthStatus(t *testing.T, client *http.Client, url string) int {
+	t.Helper()
+	res, err := client.Get(url + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	return res.StatusCode
+}
+
+// runTask runs a task to its terminal event and returns that event.
+func runTask(t *testing.T, client *http.Client, url, id string) decodedEvent {
+	t.Helper()
+	req := taskRequest(t, `{"taskId":"`+id+`","timeoutMs":60000}`, nil)
+	res, err := client.Post(url+"/tasks", req.Header.Get("Content-Type"), req.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	dec := json.NewDecoder(res.Body)
+	var event decodedEvent
+	for event.Type == "" || event.Type == "accepted" || event.Type == "heartbeat" {
+		if err := dec.Decode(&event); err != nil {
+			t.Fatalf("task %s: %v", id, err)
+		}
+	}
+	return event
+}
+
+func currentWorker(d *Daemon) *worker {
+	d.supervisor.workerMu.Lock()
+	defer d.supervisor.workerMu.Unlock()
+	return d.supervisor.worker
+}
+
+func expectStreamEnd(t *testing.T, dec *json.Decoder, code string) {
+	t.Helper()
+	var event decodedEvent
+	if err := decodeSkippingHeartbeats(dec, &event); err != nil || event.Type != "error" || event.Code != code {
+		t.Fatalf("event = %+v, %v; want error code %q", event, err, code)
+	}
+	if err := dec.Decode(&event); !errors.Is(err, io.EOF) {
+		t.Fatalf("stream did not finish: %v", err)
+	}
+}
+
+func TestCancelConfirmedKeepsRuntime(t *testing.T) {
+	d := testDaemon(t, Config{MaxConcurrency: 3})
+	srv := httptest.NewServer(d.Handler())
+	t.Cleanup(srv.Close)
+	client := &http.Client{Timeout: cancelGrace + 5*time.Second}
+	sibling := beginTask(t, client, srv.URL, "pending")
+	dec := beginTask(t, client, srv.URL, "cooperative")
+	cancelTask(t, client, srv.URL, "cooperative")
+	expectStreamEnd(t, dec, "cancelled")
+
+	if status := healthStatus(t, client, srv.URL); status != http.StatusOK {
+		t.Fatalf("healthz status = %d after a confirmed cancel, want 200", status)
+	}
+	if event := runTask(t, client, srv.URL, "no-outputs"); event.Type != "done" {
+		t.Fatalf("task after a confirmed cancel = %+v, want done", event)
+	}
+	cancelTask(t, client, srv.URL, "pending")
+	expectStreamEnd(t, sibling, "cancelled")
+	if currentWorker(d).isStopped() {
+		t.Fatal("the runtime stopped after a confirmed cancel")
+	}
+}
+
+func TestCancelWithoutReplyKillsRuntime(t *testing.T) {
+	d := testDaemon(t, Config{MaxConcurrency: 3})
+	srv := httptest.NewServer(d.Handler())
+	t.Cleanup(srv.Close)
+	client := &http.Client{Timeout: cancelGrace + 5*time.Second}
+	sibling := beginTask(t, client, srv.URL, "pending")
+	dec := beginTask(t, client, srv.URL, "hang")
+	cancelTask(t, client, srv.URL, "hang")
+	expectStreamEnd(t, dec, "cancelled")
+	expectStreamEnd(t, sibling, "crashed")
+
+	select {
+	case <-currentWorker(d).done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the runtime did not exit")
+	}
+	if status := healthStatus(t, client, srv.URL); status != http.StatusServiceUnavailable {
+		t.Fatalf("healthz status = %d after the runtime was killed, want 503", status)
+	}
+	if event := runTask(t, client, srv.URL, "late"); event.Type != "error" || event.Code != "crashed" {
+		t.Fatalf("task after the runtime was killed = %+v, want crashed", event)
+	}
+}
+
+func TestCancelUnknownTask(t *testing.T) {
+	d := testDaemon(t, Config{})
+	w := httptest.NewRecorder()
+	d.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/tasks/unknown", nil))
+	var body taskRejection
+	if err := json.NewDecoder(w.Body).Decode(&body); err != nil || w.Code != http.StatusNotFound || body.Code != "not_found" {
+		t.Fatalf("status = %d, body = %+v, %v", w.Code, body, err)
+	}
+}
