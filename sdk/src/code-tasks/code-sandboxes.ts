@@ -26,8 +26,10 @@ export async function createCodeSandbox(
   http: HttpClient,
   options: CreateCodeSandboxOptions,
 ): Promise<CodeSandbox> {
+  const { signal, ...settings } = options;
   return http.requestJson<CodeSandbox>("POST", "/code/sandboxes", {
-    data: options,
+    data: settings,
+    signal,
     // Idempotent on the name: a repeated create returns the same sandbox.
     retry: "always",
   });

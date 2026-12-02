@@ -24,6 +24,8 @@ export interface CreateCodeSandboxOptions {
   memoryMb: number;
   idleTimeoutMs?: number;
   maxAgeMs?: number;
+  /** Aborts the create and its retries. Not sent to the service. */
+  signal?: AbortSignal;
 }
 
 /** A code sandbox, as returned by `createCodeSandbox`. */
