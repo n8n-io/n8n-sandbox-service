@@ -1,0 +1,34 @@
+sdk/README.md
+  s_fe8c32ae4c0950::t_09f04f5f38f0ee 98
+sdk/src/code-tasks/code-sandboxes.ts
+  s_fe8c32ae4c0950::t_7d0772d2a2cfb0 29,31-32
+sdk/src/code-tasks/types.ts
+  s_fe8c32ae4c0950::t_7d0772d2a2cfb0 27-28
+sdk/test/code-tasks/code-sandboxes.test.ts
+  s_47b4a3e489eb02::t_c277a3f7177eae 7,138-139
+  s_fe8c32ae4c0950::t_c3e91ad4508bb5 116-122,131-137,140-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "1c643e0f319cf4c50f244e0e886b2cae2035882d",
+  "prompts": {},
+  "sessions": {
+    "s_47b4a3e489eb02": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5b752a2b-d741-4641-b854-2941d9ad0431",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    },
+    "s_fe8c32ae4c0950": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a31e06aa-ed8c-43e2-80bc-2c4e1ad00359",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
