@@ -1,0 +1,25 @@
+sdk/test/http.test.ts
+  s_3147e4635f56c3::t_941b21c8f9d8f2 527,530
+  s_3147e4635f56c3::t_7ab9a75e778e00 2-3,514-526,528-529,531-589,604,613,625-638
+  s_3147e4635f56c3::t_169c2ba3b47c0b 1,590-603,605-612,614-624
+  s_3147e4635f56c3::t_a2c9424e21dc9a 639-655
+sdk/src/http.ts
+  s_3147e4635f56c3::t_7ab9a75e778e00 3,196-219
+  s_3147e4635f56c3::t_e6be1e8e759bcb 55-61,193-195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "895b7f0e0877e59ad426019a38edbb92d6f1f576",
+  "prompts": {},
+  "sessions": {
+    "s_3147e4635f56c3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d6bd591b-d428-48a4-9844-3661cf43f6a6",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
