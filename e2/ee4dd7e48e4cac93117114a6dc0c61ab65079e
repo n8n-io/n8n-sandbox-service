@@ -1,0 +1,9 @@
+sdk/src/code-tasks/code-sandboxes.ts
+  ai_agent 146-148,150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e2ee4dd7e48e4cac93117114a6dc0c61ab65079e",
+  "prompts": {}
+}

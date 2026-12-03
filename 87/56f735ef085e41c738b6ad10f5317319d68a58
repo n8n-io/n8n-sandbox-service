@@ -1,0 +1,19 @@
+sdk/README.md
+  s_280a0c6deb70ad::t_d4006712c4d442 133-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8756f735ef085e41c738b6ad10f5317319d68a58",
+  "prompts": {},
+  "sessions": {
+    "s_280a0c6deb70ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2cc84ec6-87e7-4efd-ad7a-dcf9181b2c9a",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+internal/codedaemon/outputs.go
+  s_5f4b53819b5bf2::t_598f7d31579928 155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3a76103f58dc14482f87ff021e3c1a4d5ea59f5a",
+  "prompts": {},
+  "sessions": {
+    "s_5f4b53819b5bf2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6b91412c-0367-41fc-8372-1cf14e302ce8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

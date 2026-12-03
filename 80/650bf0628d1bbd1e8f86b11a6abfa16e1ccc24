@@ -1,0 +1,9 @@
+e2e/tests/code-sandbox.spec.ts
+  ai_agent 130-133,146-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "80650bf0628d1bbd1e8f86b11a6abfa16e1ccc24",
+  "prompts": {}
+}
