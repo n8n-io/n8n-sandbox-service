@@ -200,6 +200,15 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
     expect(requests).toEqual([{ method: "DELETE", url: "/code/sandboxes/names/wf%3A1" }]);
   });
 
+  it("sends an uppercase sandbox ID in lowercase", async () => {
+    const http = await client(204);
+
+    await deleteCodeSandbox(http, sandbox.id.replace(/1/g, "A"));
+    expect(requests).toEqual([
+      { method: "DELETE", url: `/code/sandboxes/${sandbox.id.replace(/1/g, "a")}` },
+    ]);
+  });
+
   it.each(["", "..", "not-a-uuid"])("rejects sandbox ID %j without a request", async (id) => {
     const http = await client(404);
 

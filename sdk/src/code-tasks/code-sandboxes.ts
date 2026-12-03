@@ -216,7 +216,8 @@ function codeSandboxPath(sandboxId: string): string {
   if (!SANDBOX_ID_PATTERN.test(sandboxId)) {
     throw new Error("Invalid sandbox ID");
   }
-  return `/code/sandboxes/${sandboxId}`;
+  // The service accepts lowercase UUIDs only.
+  return `/code/sandboxes/${sandboxId.toLowerCase()}`;
 }
 
 /** Returns the request path of a task. Throws when an ID is not valid. */
