@@ -190,7 +190,7 @@ function destroyOnAbort(stream: Readable, signal: AbortSignal | undefined): void
   const destroy = () => stream.destroy(new SandboxServiceError("Request aborted", 0));
   if (signal?.aborted) {
     destroy();
-  } else if (signal) {
+  } else if (signal && !stream.destroyed) {
     signal.addEventListener("abort", destroy, { once: true });
     stream.once("close", () => signal.removeEventListener("abort", destroy));
   }

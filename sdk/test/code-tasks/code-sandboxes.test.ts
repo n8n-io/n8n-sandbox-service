@@ -493,6 +493,21 @@ describe("downloadCodeTaskOutput", () => {
     expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
   });
 
+  it("adds no abort listener when the stream is already closed", async () => {
+    const stream = Readable.from([]);
+    stream.destroy();
+    await once(stream, "close");
+    const http = {
+      requestStream: async () => ({ stream, status: 200 }),
+    } as unknown as HttpClient;
+    const controller = new AbortController();
+
+    await downloadCodeTaskOutput(http, sandbox.id, "t_1", "result.json", {
+      signal: controller.signal,
+    });
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+  });
+
   it("fails the stream with a Node.js error when the connection drops, without a retry", async () => {
     let hits = 0;
     server = await startTestServer((_req, res) => {
