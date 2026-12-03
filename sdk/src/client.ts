@@ -1,3 +1,4 @@
+import type { Readable } from "node:stream";
 import { exec, resumeExecution, deleteExecution } from "./exec";
 import {
   readFile,
@@ -16,6 +17,8 @@ import {
   createCodeSandbox,
   deleteCodeSandbox,
   deleteCodeSandboxByName,
+  deleteCodeTaskOutputs,
+  downloadCodeTaskOutput,
   runCodeTask,
 } from "./code-tasks/code-sandboxes";
 import type {
@@ -127,6 +130,28 @@ export class SandboxClient {
    */
   async cancelCodeTask(sandboxId: string, taskId: string): Promise<void> {
     return cancelCodeTask(this.http, sandboxId, taskId);
+  }
+
+  /**
+   * Downloads an output file of a finished task in a code sandbox. Resolves
+   * when the response starts, with the file content as it arrives. Fails with
+   * status 404 when the task has no such output file.
+   */
+  async downloadCodeTaskOutput(
+    sandboxId: string,
+    taskId: string,
+    path: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<Readable> {
+    return downloadCodeTaskOutput(this.http, sandboxId, taskId, path, options);
+  }
+
+  /**
+   * Deletes the output files of a task in a code sandbox, and cancels the task
+   * if it still runs. A 404 (no such task) is treated as success.
+   */
+  async deleteCodeTaskOutputs(sandboxId: string, taskId: string): Promise<void> {
+    return deleteCodeTaskOutputs(this.http, sandboxId, taskId);
   }
 
   // #endregion

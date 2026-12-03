@@ -51,6 +51,9 @@ function toRequestTimeoutMs(requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): numb
   return requestTimeoutMs;
 }
 
+/** The most of an error body that a streamed request reads. */
+const MAX_ERROR_BODY_BYTES = 64 * 1024; // 64 KiB
+
 export class HttpClient {
   private readonly instance: AxiosInstance;
   private readonly retry: NormalizedRetryOptions;
@@ -307,10 +310,18 @@ export class HttpClient {
     });
   }
 
+  /** Returns at most MAX_ERROR_BODY_BYTES of `stream`, then destroys it. */
   private async drainStream(stream: Readable): Promise<string> {
     const chunks: Buffer[] = [];
+    let size = 0;
     for await (const chunk of stream) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      chunks.push(buffer.subarray(0, MAX_ERROR_BODY_BYTES - size));
+      size += buffer.length;
+      if (size >= MAX_ERROR_BODY_BYTES) {
+        stream.destroy();
+        break;
+      }
     }
     return Buffer.concat(chunks).toString("utf-8");
   }
