@@ -19,6 +19,17 @@ export class SandboxServiceError extends Error {
 }
 
 /**
+ * Error thrown when a request got no complete response within the `requestTimeoutMs`
+ * of the client. `status` is 0, so it is retried like a transport error.
+ */
+export class RequestTimeoutError extends SandboxServiceError {
+  constructor(readonly timeoutMs: number) {
+    super("Sandbox service request timed out", 0);
+    this.name = "RequestTimeoutError";
+  }
+}
+
+/**
  * Error thrown when the sandbox's guest crashed while the request was in flight and
  * the service restarted it (HTTP 409 `sandbox_restarted`).
  *

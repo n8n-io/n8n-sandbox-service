@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { SandboxServiceError } from "../src/errors.js";
+import { RequestTimeoutError, SandboxServiceError } from "../src/errors.js";
 import { HttpClient } from "../src/http.js";
 import { startTestServer, type TestServer } from "./helpers.js";
 
@@ -358,6 +358,127 @@ describe("HttpClient", () => {
         random.mockRestore();
       }
     });
+  });
+
+  describe("request timeout", () => {
+    let hits = 0;
+    let stalledServer: TestServer;
+
+    beforeAll(async () => {
+      stalledServer = await startTestServer((req, res) => {
+        hits += 1;
+        if (req.url === "/stalled-body") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.write('{"ok":');
+          return;
+        }
+        if (req.url === "/slow-stream") {
+          res.writeHead(200, { "Content-Type": "text/plain" });
+          setTimeout(() => res.end("late"), 100);
+          return;
+        }
+        if (req.url === "/slow") {
+          setTimeout(() => {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: true }));
+          }, 100);
+        }
+        // Any other request gets no response.
+      });
+    });
+
+    afterAll(async () => {
+      stalledServer.server.closeAllConnections();
+      await stalledServer.close();
+    });
+
+    const stalledClient = (requestTimeoutMs: number, attempts = 0) =>
+      new HttpClient(
+        stalledServer.baseUrl,
+        undefined,
+        { attempts, baseDelayMs: 0 },
+        requestTimeoutMs,
+      );
+
+    it.each([
+      ["requestJson", (client: HttpClient) => client.requestJson("POST", "/no-response")],
+      ["requestVoid", (client: HttpClient) => client.requestVoid("POST", "/no-response")],
+      ["requestBuffer", (client: HttpClient) => client.requestBuffer("GET", "/no-response")],
+    ])("fails a %s that gets no response", async (_name, send) => {
+      const request = send(stalledClient(30));
+
+      await expect(request).rejects.toBeInstanceOf(RequestTimeoutError);
+      await expect(request).rejects.toMatchObject({
+        message: "Sandbox service request timed out",
+        status: 0,
+        timeoutMs: 30,
+      });
+    });
+
+    it("fails a request whose response body does not end", async () => {
+      await expect(stalledClient(30).requestJson("GET", "/stalled-body")).rejects.toBeInstanceOf(
+        RequestTimeoutError,
+      );
+    });
+
+    it("applies to each attempt, and a timeout is retried like a transport error", async () => {
+      hits = 0;
+      await expect(
+        stalledClient(30, 2).requestVoid("DELETE", "/no-response"),
+      ).rejects.toBeInstanceOf(RequestTimeoutError);
+      expect(hits).toBe(3);
+    });
+
+    it("does not retry a timeout of a non-idempotent POST", async () => {
+      hits = 0;
+      await expect(stalledClient(30, 2).requestVoid("POST", "/no-response")).rejects.toBeInstanceOf(
+        RequestTimeoutError,
+      );
+      expect(hits).toBe(1);
+    });
+
+    it("reports an abort by the caller as an abort, without a retry", async () => {
+      hits = 0;
+      const controller = new AbortController();
+      const request = stalledClient(60_000, 2).requestVoid("DELETE", "/no-response", {
+        signal: controller.signal,
+      });
+      await vi.waitFor(() => expect(hits).toBe(1));
+      controller.abort();
+
+      const error: unknown = await request.catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(SandboxServiceError);
+      expect(error).not.toBeInstanceOf(RequestTimeoutError);
+      expect(error).toMatchObject({ status: 0 });
+      expect(hits).toBe(1);
+    });
+
+    it("does not limit a stream response", async () => {
+      const { stream } = await stalledClient(30).requestStream("GET", "/slow-stream");
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) chunks.push(chunk as Buffer);
+
+      expect(Buffer.concat(chunks).toString()).toBe("late");
+    });
+
+    it("sets no limit on a request that opts out", async () => {
+      await expect(
+        stalledClient(30).requestJson("GET", "/slow", { withoutRequestTimeout: true }),
+      ).resolves.toEqual({ ok: true });
+    });
+
+    it("sets no limit when requestTimeoutMs is 0", async () => {
+      await expect(stalledClient(0).requestJson("GET", "/slow")).resolves.toEqual({ ok: true });
+    });
+
+    it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648])(
+      "refuses requestTimeoutMs %s",
+      (requestTimeoutMs) => {
+        expect(
+          () => new HttpClient("http://localhost", undefined, undefined, requestTimeoutMs),
+        ).toThrow("requestTimeoutMs must be an integer from 0 to 2147483647");
+      },
+    );
   });
 
   it("never follows a redirect, so the API key never reaches another origin", async () => {

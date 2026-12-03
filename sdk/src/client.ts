@@ -51,7 +51,12 @@ export class SandboxClient {
    * Creates a sandbox service client.
    */
   constructor(options: SandboxClientOptions) {
-    this.http = new HttpClient(options.baseUrl ?? "", options.apiKey, options.retry);
+    this.http = new HttpClient(
+      options.baseUrl ?? "",
+      options.apiKey,
+      options.retry,
+      options.requestTimeoutMs,
+    );
   }
 
   // #region Sandbox lifecycle
