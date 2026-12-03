@@ -152,7 +152,7 @@ func (o *retainedOutputs) cleanup() {
 
 func (d *Daemon) handleOutput(w http.ResponseWriter, r *http.Request) {
 	id, path := r.PathValue("taskId"), r.PathValue("path")
-	if !codetask.ValidTaskID(id) || !validFilePath(path) {
+	if !codetask.ValidTaskID(id) || !codetask.ValidFilePath(path) {
 		http.NotFound(w, r)
 		return
 	}
