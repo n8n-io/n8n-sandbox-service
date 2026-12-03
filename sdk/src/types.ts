@@ -99,6 +99,67 @@ export interface LeftOutSandboxVolume {
 /** A volume requested for a sandbox at creation and whether it was attached. */
 export type SandboxVolume = AttachedSandboxVolume | LeftOutSandboxVolume;
 
+/** Tar summary reported on a shared volume. */
+export interface SharedVolumeTar {
+  /** Number of tar entries, including parent directories not listed in the tar. */
+  entries: number;
+  /** Total size in bytes of regular files in the tar. */
+  contentBytes: number;
+  /** Length of the tar in bytes after decompression. */
+  decompressedBytes: number;
+}
+
+/** Ext4 image built from a shared volume's tar. */
+export interface SharedVolumeImage {
+  /** Image size in bytes. */
+  bytes: number;
+  /** `sha256:` digest of the image. */
+  digest: string;
+}
+
+/** A shared volume ready to be attached to sandboxes. */
+export interface SharedVolume {
+  /** `sha256:` digest of the published tar bytes. */
+  digest: string;
+  /** Volume name, omitted when the volume has none. */
+  name?: string;
+  /** Size in bytes of the tar as published. */
+  bytes: number;
+  tar: SharedVolumeTar;
+  /** Ext4 image built by a runner, omitted when the volume has none. */
+  image?: SharedVolumeImage;
+  /** Unix timestamp (seconds) when the volume became ready. */
+  publishedAt: number;
+}
+
+/** Options for publishing a shared volume. */
+export interface PublishSharedVolumeOptions {
+  /** Tar or gzip-compressed tar bytes. The service hashes these bytes as sent. Do not mutate until the call settles. */
+  body: Buffer | Uint8Array;
+  /**
+   * Expected `sha256:<64 lowercase hex>` digest of `body`. Computed from `body`
+   * when omitted; verified against `body` when provided.
+   */
+  digest?: string;
+  /** Optional volume name (1 to 128 chars of `a-z`, `0-9`, `.`, `_`, `-`). */
+  name?: string;
+  /** Signal to abort the upload or retry wait. */
+  signal?: AbortSignal;
+}
+
+/** Result of publishing a shared volume. */
+export interface PublishSharedVolumeResult {
+  volume: SharedVolume;
+  /** True when the volume was created (`201`), false when it already existed (`200`). */
+  created: boolean;
+}
+
+/** Options for listing shared volumes. */
+export interface ListSharedVolumesOptions {
+  /** Return only the ready volume with this name (at most one), or `[]`. */
+  name?: string;
+}
+
 /** Metadata for a sandbox instance. */
 export interface SandboxRecord {
   id: string;
@@ -223,6 +284,22 @@ export type SandboxVolumeWire = {
   optional: boolean;
   attached: boolean;
   reason?: string;
+};
+
+export type SharedVolumeWire = {
+  digest: string;
+  name?: string;
+  bytes: number;
+  tar: {
+    entries: number;
+    content_bytes: number;
+    decompressed_bytes: number;
+  };
+  image?: {
+    bytes: number;
+    digest: string;
+  };
+  published_at: number;
 };
 
 export type SandboxWireResponse = {

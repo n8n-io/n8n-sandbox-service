@@ -79,6 +79,27 @@ const info = await client.getSandbox(sandbox.id);
 await client.deleteSandbox(sandbox.id);
 ```
 
+### Shared volumes
+
+Shared volume routes require an admin or volume publisher key (tenant keys receive `403`). `publishSharedVolume` uploads a tar or gzip-compressed tar as bytes; the service hashes the bytes as sent, so for a `.tar.gz` the digest is the `sha256:` of the gzip file. When `digest` is omitted it is computed from `body`; when provided it is checked against `body` before sending. Publishes retry on `409 publish_in_progress`, `429`, `503` (`no_capacity`, `publish_interrupted`) and transport errors, honouring `Retry-After` up to 60 s within the client's `retry.attempts` limit.
+
+```ts
+import { readFileSync } from 'node:fs';
+
+// Publish a shared volume (201 created, or 200 if the digest is already published)
+const { volume, created } = await client.publishSharedVolume({
+  body: readFileSync('bundle.tar.gz'),
+  name: 'n8n-assistant-2.45.5',
+});
+
+// Look up by digest or by name
+const fetched = await client.getSharedVolume(volume.digest);
+const [byName] = await client.listSharedVolumes({ name: 'n8n-assistant-2.45.5' });
+
+// Delete (404 is treated as success)
+await client.deleteSharedVolume(volume.digest);
+```
+
 ### Code sandboxes
 
 `createCodeSandbox` returns the current code sandbox of a name, or creates one. It is idempotent on the name, so it is retried like any idempotent method. A name whose sandbox has other settings fails with a `SandboxServiceError` with `status` `409` and `reason` `sandbox_settings_mismatch`.

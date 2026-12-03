@@ -12,6 +12,7 @@ export class SandboxServiceError extends Error {
     readonly status: number,
     readonly code?: number,
     readonly reason?: string,
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = "SandboxServiceError";
@@ -98,7 +99,26 @@ export function createErrorFromResponse(
     return new SandboxCrashedError(message, code, reason);
   }
 
-  return new SandboxServiceError(message, status, code, reason);
+  return new SandboxServiceError(
+    message,
+    status,
+    code,
+    reason,
+    parseRetryAfterMs(headerValue(headers, "retry-after")),
+  );
+}
+
+/** Parses an HTTP `Retry-After` header (delay-seconds or HTTP-date) into milliseconds. */
+function parseRetryAfterMs(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const delayMs = Number(trimmed) * 1000;
+    return Number.isFinite(delayMs) ? delayMs : undefined;
+  }
+  const timestampMs = Date.parse(trimmed);
+  if (Number.isNaN(timestampMs)) return undefined;
+  return Math.max(0, timestampMs - Date.now());
 }
 
 /**
