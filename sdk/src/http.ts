@@ -8,7 +8,7 @@ import type { RetryOptions } from "./types";
  * When to retry a failed request:
  * - `idempotent`: only for idempotent methods, and for any method on a `429`.
  * - `always`: also for other methods, such as a POST that is safe to repeat.
- * - `never`: send the request once, such as for a stream body.
+ * - `never`: send the request once, such as for a stream body that cannot be opened again.
  */
 export type RetryMode = "never" | "idempotent" | "always";
 

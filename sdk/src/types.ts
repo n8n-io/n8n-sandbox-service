@@ -14,7 +14,8 @@ export interface SandboxClientOptions {
    * complete. Defaults to 300000 (5 minutes); set to 0 for no limit. Must be an
    * integer, at most 2147483647.
    * Does not apply to `exec`, `resumeExecution` and `runCodeTask`, whose responses are
-   * streams, nor to `writeFiles`, whose upload time depends on its size.
+   * streams, nor to `writeFiles` and the upload of `publishSharedVolume`, whose upload
+   * time depends on its size.
    */
   requestTimeoutMs?: number;
 }
