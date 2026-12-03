@@ -197,6 +197,13 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
     expect(requests).toEqual([{ method: "DELETE", url: "/code/sandboxes/names/wf%3A1" }]);
   });
 
+  it.each(["", "..", "not-a-uuid"])("rejects sandbox ID %j without a request", async (id) => {
+    const http = await client(404);
+
+    await expect(deleteCodeSandbox(http, id)).rejects.toThrow("Invalid sandbox ID");
+    expect(requests).toEqual([]);
+  });
+
   it("treats 404 as success", async () => {
     const http = await client(404);
 
@@ -405,6 +412,30 @@ describe("runCodeTask", () => {
     expect(err).toMatchObject({ status, reason: "sandbox_full" });
     expect(requests).toHaveLength(1);
   });
+
+  it.each(["", "..", "not-a-uuid", `${id}/..`])(
+    "rejects sandbox ID %j without a request and destroys the stream inputs",
+    async (sandboxId) => {
+      let requested = false;
+      server = await startTestServer((_req, res) => {
+        requested = true;
+        res.writeHead(200);
+        res.end();
+      });
+      const http = new HttpClient(server.baseUrl, "key");
+      const input = new PassThrough();
+
+      await expect(
+        runCodeTask(http, sandboxId, {
+          spec: { taskId: "t_1", timeoutMs: 1000 },
+          taskInput: "{}",
+          inputs: [{ path: "bin/0", content: input }],
+        }),
+      ).rejects.toThrow("Invalid sandbox ID");
+      expect(input.destroyed).toBe(true);
+      expect(requested).toBe(false);
+    },
+  );
 
   it("destroys the stream inputs of a refused task", async () => {
     server = await startTestServer((_req, res) => {

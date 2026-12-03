@@ -40,7 +40,7 @@ export async function createCodeSandbox(
  * after a dropped 204 stay idempotent.
  */
 export async function deleteCodeSandbox(http: HttpClient, id: string): Promise<void> {
-  await deleteIgnoringNotFound(http, `/code/sandboxes/${encodeURIComponent(id)}`);
+  await deleteIgnoringNotFound(http, codeSandboxPath(id));
 }
 
 /**
@@ -72,7 +72,9 @@ export async function runCodeTask(
 ): Promise<AsyncGenerator<CodeTaskEvent, void, undefined>> {
   const inputs = options.inputs ?? [];
   let spec: string;
+  let tasksPath: string;
   try {
+    tasksPath = `${codeSandboxPath(sandboxId)}/tasks`;
     if (inputs.some((input) => input.path === TASK_INPUT_PATH)) {
       throw new Error(`Pass the ${TASK_INPUT_PATH} content as taskInput, not in inputs`);
     }
@@ -100,7 +102,7 @@ export async function runCodeTask(
 
   let stream: Readable;
   try {
-    ({ stream } = await http.requestStream("POST", `/code/sandboxes/${sandboxId}/tasks`, {
+    ({ stream } = await http.requestStream("POST", tasksPath, {
       data: body,
       headers: { "Content-Type": contentType },
       signal: options.signal,
@@ -137,16 +139,33 @@ export async function cancelCodeTask(
   sandboxId: string,
   taskId: string,
 ): Promise<void> {
-  // An ID such as ".." would change the request path, for example into a
-  // sandbox delete.
-  if (!TASK_ID_PATTERN.test(taskId)) throw new Error(`Invalid task ID: ${JSON.stringify(taskId)}`);
-  await http.requestVoid(
-    "DELETE",
-    `/code/sandboxes/${encodeURIComponent(sandboxId)}/tasks/${encodeURIComponent(taskId)}`,
-  );
+  await http.requestVoid("DELETE", taskPath(sandboxId, taskId));
+}
+
+/**
+ * Returns the request path of a code sandbox. Throws when `sandboxId` is not a
+ * UUID. An ID such as ".." would change the request path.
+ */
+function codeSandboxPath(sandboxId: string): string {
+  if (!SANDBOX_ID_PATTERN.test(sandboxId)) {
+    throw new Error("Invalid sandbox ID");
+  }
+  return `/code/sandboxes/${sandboxId}`;
+}
+
+/** Returns the request path of a task. Throws when an ID is not valid. */
+function taskPath(sandboxId: string, taskId: string): string {
+  const sandboxPath = codeSandboxPath(sandboxId);
+  if (!TASK_ID_PATTERN.test(taskId)) {
+    throw new Error(`Invalid task ID: ${JSON.stringify(taskId)}`);
+  }
+  return `${sandboxPath}/tasks/${taskId}`;
 }
 
 const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+
+const SANDBOX_ID_PATTERN =
+  /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 /**
  * Wraps events so that return() and throw() call release, also before the
