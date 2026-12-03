@@ -91,7 +91,7 @@ A `RequestTimeoutError` is a `SandboxServiceError` with `status` `0`, so it is r
 
 The timeout covers the transfer of the body, so it also applies to file reads and writes. Set a higher value or `0` on a client that makes slow transfers.
 
-The timeout does not apply to `exec`, `resumeExecution` and `runCodeTask`, because their responses are streams. For `exec` and `runCodeTask`, use their abort signal. It also does not apply to `writeFiles`, because the time of its upload depends on its size.
+The timeout does not apply to `exec`, `resumeExecution` and `runCodeTask`, because their responses are streams. For `exec` and `runCodeTask`, use their abort signal. It also does not apply to `writeFiles` and to the upload of `publishSharedVolume`, because the time of an upload depends on its size.
 
 ### Code sandboxes
 
@@ -138,6 +138,22 @@ await client.cancelCodeTask(code.id, 't_1');
 await client.deleteCodeSandbox(code.id);
 await client.deleteCodeSandboxByName('scope-1');
 ```
+
+### Shared volumes
+
+`publishSharedVolume` publishes a tar file, plain or gzip-compressed, as a [shared volume](https://github.com/n8n-io/n8n-sandbox-service/blob/main/docs/API.md#shared-volumes). It needs an admin or volume publisher key. `digest` is `sha256:` and the SHA-256 of the file in lowercase hex.
+
+```ts
+const { created, volume } = await client.publishSharedVolume({
+  digest: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+  name: 'n8n-assistant-2.45.5',
+  tarPath: '/path/to/bundle.tar',
+});
+```
+
+It first asks the service for the digest. When the service has the digest, it does not upload if the volume has the same name or if no `name` is given, and `created` is then `false`. If not, it streams the file from disk. A publish that the service refuses fails with a `SandboxServiceError` that has the `reason` of the service, such as `volume_store_disabled`, `name_taken` or `name_mismatch`. An invalid `digest` throws an `Error`, and a missing file fails with the error of the file system.
+
+The upload is retried like any idempotent method, and each retry sends the file again. A retry after a broken connection can fail with `publish_in_progress` while the first upload still finishes on the service. Call `publishSharedVolume` again later: it does not upload when the volume is ready. The request timeout does not apply to the upload. Aborting `signal` stops the requests and their retries.
 
 ### Execute commands
 
