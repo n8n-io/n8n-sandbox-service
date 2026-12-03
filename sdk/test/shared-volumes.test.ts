@@ -117,6 +117,19 @@ describe("publishSharedVolume", () => {
     expect(requests[1].method).toBe("PUT");
   });
 
+  it("fails without an upload when the published volume has another name", async () => {
+    const nameMismatch = {
+      status: 409,
+      body: { error: "another name", code: 409, reason: "name_mismatch" },
+    };
+    const http = await client({ status: 200, body: wireVolume }, nameMismatch);
+
+    await expect(
+      publishSharedVolume(http, { digest, name: "another-name", tarPath }),
+    ).rejects.toMatchObject({ status: 409, code: 409, reason: "name_mismatch" });
+    expect(requests).toHaveLength(1);
+  });
+
   it("publishes without a name", async () => {
     const http = await client(notFound, { status: 201, body: wireVolume });
 

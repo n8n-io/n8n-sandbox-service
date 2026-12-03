@@ -11,10 +11,15 @@ import type {
 
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 
+/** The message of the service for the reason `name_mismatch`. */
+const NAME_MISMATCH_MESSAGE =
+  "this shared volume has another name; delete it to publish it under a new one";
+
 /**
  * Publishes the tar at `options.tarPath` as a shared volume, unless the service
  * already has the digest under `options.name`.
  * @throws {Error} when the digest is not `sha256:` and 64 lowercase hex digits
+ * @throws {SandboxServiceError} with reason `name_mismatch` when the service has the digest under another name
  */
 export async function publishSharedVolume(
   http: HttpClient,
@@ -26,6 +31,9 @@ export async function publishSharedVolume(
   // The service answers a publish of a known digest without reading the body.
   // So ask first, and do not start an upload that it would drop.
   const published = await findSharedVolume(http, digest, signal);
+  if (published && hasOtherName(published, name)) {
+    throw new SandboxServiceError(NAME_MISMATCH_MESSAGE, 409, 409, "name_mismatch");
+  }
   if (published && hasRequestedName(published, name)) {
     return { created: false, volume: published };
   }
@@ -66,6 +74,11 @@ async function findSharedVolume(
 /** True when a publish under `name` would not change the name of `volume`. */
 function hasRequestedName(volume: SharedVolume, name: string | undefined): boolean {
   return name === undefined || volume.name === name;
+}
+
+/** True when `volume` has a name and a publish under `name` would change it. */
+function hasOtherName(volume: SharedVolume, name: string | undefined): boolean {
+  return name !== undefined && volume.name !== undefined && volume.name !== name;
 }
 
 /** Streams the tar to the service. `created` is false when the service had the digest. */
