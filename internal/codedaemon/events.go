@@ -50,6 +50,8 @@ type doneEvent struct {
 	TaskID  string          `json:"taskId"`
 	Result  json.RawMessage `json:"result"`  // Inline result.json, or JSON null when not inlined.
 	Outputs []outputEntry   `json:"outputs"` // Manifest of published output files; [] when there are none.
+
+	OutputExpiresAt *time.Time `json:"outputExpiresAt,omitempty"` // Present only when outputs were published.
 }
 
 func newDoneEvent(taskID string, result json.RawMessage, outputs []outputEntry) doneEvent {
@@ -63,7 +65,8 @@ type errorEvent struct {
 	Code      string          `json:"code"`
 	Message   string          `json:"message"`
 	UserError json.RawMessage `json:"userError,omitempty"`
-	// Result is the inline result.json of a user_error task, when it has a
+	// Result is the inline result.json of a task that ended with user_error,
+	// or that finished but whose outputs could not be kept, when it has a
 	// valid one within the inline limit.
 	Result json.RawMessage `json:"result,omitempty"`
 }

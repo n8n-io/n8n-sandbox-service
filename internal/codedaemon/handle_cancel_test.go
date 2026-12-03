@@ -144,3 +144,36 @@ func TestCancelUnknownTask(t *testing.T) {
 		t.Fatalf("status = %d, body = %+v, %v", w.Code, body, err)
 	}
 }
+
+func TestCancelFinishedTaskRemovesOutputsAfterPublication(t *testing.T) {
+	d := testDaemon(t, Config{})
+	h := d.Handler()
+	deleteStatus := func(id string) int {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/tasks/"+id, nil))
+		return w.Code
+	}
+	if code := deleteStatus("unknown"); code != http.StatusNotFound {
+		t.Fatalf("unknown task status = %d", code)
+	}
+	if err := d.reserveTask("publishing"); err != nil {
+		t.Fatal(err)
+	}
+	if code := deleteStatus("publishing"); code != http.StatusNotFound {
+		t.Fatalf("undispatched task status = %d", code)
+	}
+	d.markDispatched("publishing")
+	// The handler has not published the outputs yet, so it must remove them.
+	if code := deleteStatus("publishing"); code != http.StatusAccepted {
+		t.Fatalf("publishing task status = %d", code)
+	}
+	if !d.releaseTask("publishing") {
+		t.Fatal("the handler was not told to remove the outputs")
+	}
+	if d.releaseTask("publishing") {
+		t.Fatal("a second release asked again to remove the outputs")
+	}
+	if code := deleteStatus("publishing"); code != http.StatusNoContent {
+		t.Fatalf("finished task status = %d", code)
+	}
+}

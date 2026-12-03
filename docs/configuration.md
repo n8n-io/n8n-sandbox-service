@@ -239,6 +239,8 @@ The `code-daemon` runs inside a code sandbox and is reached only by the runner. 
 | `CODE_DAEMON_RUNTIMES_FILE` | `/etc/code-runtime/runtimes.json` | Runtime registry, shipped in the sandbox image |
 | `CODE_DAEMON_RUNTIME` | `n8n-js` | Registry entry to run |
 | `CODE_DAEMON_MAX_TASK_TIMEOUT` | `1m` | Upper bound of a task's execution timeout (`1ms`–`15m`, Go [`time.ParseDuration`](https://pkg.go.dev/time#ParseDuration) syntax). Each task must set `spec.timeoutMs`. A larger value is lowered to this bound. Upload and runtime startup have separate deadlines. Keep the API's `SANDBOX_API_MAX_RESPONSE_ACTIVITY` at least this long |
+| `CODE_DAEMON_OUTPUT_TTL` | `5m` | How long the daemon keeps the output files of a finished task (`1ms`–`24h`) |
+| `CODE_DAEMON_MAX_RETAINED_OUTPUT_BYTES` | `536870912` | Max total bytes of kept output files across all tasks (512 MiB; `1`–`1099511627776`) |
 | `CODE_DAEMON_RUNTIME_LOG_WRITES` | `16` | Writes sampled from each of the runtime's stdout and stderr into the daemon log, at most 1 KiB each (up to `10000`). Later output is dropped. A sampled write is also dropped when the log queue is full |
 | `CODE_DAEMON_MAX_INPUT_BYTES` | `67108864` | Max total bytes of a task's input files, including task.json and binary files (64 MiB; up to 1 GiB) |
 | `CODE_DAEMON_MAX_OUTPUT_BYTES` | `67108864` | Max total bytes of the output files a task returns (64 MiB; up to 1 GiB) |

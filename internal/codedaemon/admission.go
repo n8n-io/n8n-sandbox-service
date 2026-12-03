@@ -106,31 +106,66 @@ func validateTaskSpec(spec taskSpec) error {
 	return nil
 }
 
+// taskState tracks a task ID from admission. Dispatched IDs are never reused.
+type taskState int
+
+const (
+	taskReserved        taskState = iota // admitted; dispatch not attempted yet
+	taskDispatched                       // dispatch attempted; the handler still runs
+	taskDeleteRequested                  // like taskDispatched, and a DELETE asked to remove the outputs
+	taskFinished                         // the handler has published or discarded the outputs
+)
+
 // reserveTask rejects task IDs that are already reserved or have been dispatched.
 func (d *Daemon) reserveTask(id string) error {
 	d.tasksMu.Lock()
 	defer d.tasksMu.Unlock()
-	if _, exists := d.dispatchedByTaskID[id]; exists {
+	if _, exists := d.taskStateByID[id]; exists {
 		return errDuplicateTask
 	}
-	d.dispatchedByTaskID[id] = false
+	d.taskStateByID[id] = taskReserved
 	return nil
 }
 
 // releaseTask lets an ID be retried only if dispatch was never attempted.
-func (d *Daemon) releaseTask(id string) {
+// Otherwise it marks the task finished. It returns true if a DELETE asked to
+// remove the task's outputs before then.
+func (d *Daemon) releaseTask(id string) (deleteRequested bool) {
 	d.tasksMu.Lock()
 	defer d.tasksMu.Unlock()
-	if !d.dispatchedByTaskID[id] {
-		delete(d.dispatchedByTaskID, id)
+	switch d.taskStateByID[id] {
+	case taskReserved:
+		delete(d.taskStateByID, id)
+	case taskDeleteRequested:
+		deleteRequested = true
+		d.taskStateByID[id] = taskFinished
+	default:
+		d.taskStateByID[id] = taskFinished
 	}
+	return deleteRequested
 }
 
 // markDispatched keeps the ID reserved even if sending the start message fails.
 func (d *Daemon) markDispatched(id string) {
 	d.tasksMu.Lock()
 	defer d.tasksMu.Unlock()
-	d.dispatchedByTaskID[id] = true
+	d.taskStateByID[id] = taskDispatched
+}
+
+// requestOutputDeletion returns the state of a task for which dispatch was
+// attempted. If the handler has not finished, it records that the outputs
+// must be removed. ok is false for an unknown or undispatched ID.
+func (d *Daemon) requestOutputDeletion(id string) (state taskState, ok bool) {
+	d.tasksMu.Lock()
+	defer d.tasksMu.Unlock()
+	state, ok = d.taskStateByID[id]
+	switch {
+	case !ok || state == taskReserved:
+		return state, false
+	case state == taskDispatched:
+		d.taskStateByID[id] = taskDeleteRequested
+	}
+	return state, true
 }
 
 // rejectAdmission writes the error without waiting for an unfinished HTTP/1 upload.

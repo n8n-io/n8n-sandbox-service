@@ -1,5 +1,5 @@
 // This file handles POST /tasks: it admits and stages the upload, dispatches
-// the task, and streams its events until the task ends.
+// the task, streams its events until the task ends, and retains its outputs.
 
 package codedaemon
 
@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -37,13 +36,29 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	defer os.RemoveAll(dir)
-	root, err := os.OpenRoot(filepath.Join(dir, "out"))
+	// The handler cleans up unless ownership passes to the output store.
+	retained := false
+	defer func() {
+		if !retained {
+			_ = os.RemoveAll(dir) //nolint:gosec // stageInputs creates dir with os.MkdirTemp; the task does not set it.
+		}
+	}()
+	taskRoot, err := os.OpenRoot(dir)
+	if err != nil {
+		writeTaskRejection(w, http.StatusServiceUnavailable, "crashed", "could not open task directory")
+		return
+	}
+	defer taskRoot.Close()
+	root, err := taskRoot.OpenRoot("out")
 	if err != nil {
 		writeTaskRejection(w, http.StatusServiceUnavailable, "crashed", "could not open output directory")
 		return
 	}
-	defer root.Close()
+	defer func() {
+		if !retained {
+			_ = root.Close()
+		}
+	}()
 	stream := newTaskStream(w)
 	x, err := d.supervisor.dispatch(r.Context(), spec.TaskID, dir, d.cfg.taskTimeout(spec.TimeoutMs), d.markDispatched)
 	if err != nil {
@@ -51,9 +66,46 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 		_ = stream.emit(newErrorEvent(spec.TaskID, "crashed", "runtime unavailable"))
 		return
 	}
-	if event, ok := d.runTask(r.Context(), spec, stream, x, root); ok {
-		_ = stream.emit(event)
+	event, ok := d.runTask(r.Context(), spec, stream, x, root)
+	if !ok {
+		return
 	}
+	if done, isDone := event.(doneEvent); isDone && len(done.Outputs) > 0 {
+		event, retained = d.retainOutputs(dir, taskRoot, root, done)
+	}
+	// Mark the task finished before the client sees the terminal event, so a
+	// DELETE that follows it removes the outputs.
+	if d.releaseTask(spec.TaskID) {
+		d.outputs.remove(spec.TaskID)
+		if done, isDone := event.(doneEvent); isDone {
+			done.Outputs, done.OutputExpiresAt = []outputEntry{}, nil
+			event = done
+		}
+	}
+	_ = stream.emit(event)
+}
+
+// retainOutputs passes the task directory and root to the output store. It
+// returns the terminal event and whether the store took ownership.
+func (d *Daemon) retainOutputs(dir string, taskRoot, root *os.Root, done doneEvent) (taskEvent, bool) {
+	// Retain the task directory only after its staged inputs are removed.
+	if err := taskRoot.RemoveAll("in"); err != nil {
+		e := newErrorEvent(done.TaskID, "crashed", "could not clean up task inputs")
+		e.Result = inlinedResult(done.Result)
+		return e, false
+	}
+	expiresAt, err := d.outputs.add(done.TaskID, dir, root, done.Outputs, d.cfg.OutputTTL)
+	if err == nil {
+		done.OutputExpiresAt = &expiresAt
+		return done, true
+	}
+	code := "crashed"
+	if errors.Is(err, errOutputRetentionLimit) {
+		code = "output_limit"
+	}
+	e := newErrorEvent(done.TaskID, code, err.Error())
+	e.Result = inlinedResult(done.Result)
+	return e, false
 }
 
 // runTask streams updates while the execution watcher runs. It releases the
