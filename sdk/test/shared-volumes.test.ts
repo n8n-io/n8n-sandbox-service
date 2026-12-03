@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -202,6 +202,22 @@ describe("publishSharedVolume", () => {
     ).rejects.toMatchObject({ code: "ENOENT" });
     expect(requests).toHaveLength(1);
   });
+
+  // The root user can read a file of mode 000.
+  it.skipIf(process.getuid?.() === 0)(
+    "fails once with the file system error when the tar file is not readable",
+    async () => {
+      const unreadableTarPath = join(dir, "unreadable.tar");
+      writeFileSync(unreadableTarPath, content);
+      chmodSync(unreadableTarPath, 0o000);
+      const http = await client(notFound);
+
+      await expect(
+        publishSharedVolume(http, { digest, tarPath: unreadableTarPath }),
+      ).rejects.toMatchObject({ code: "EACCES" });
+      expect(requests).toHaveLength(1);
+    },
+  );
 
   it("stops when the signal is aborted", async () => {
     const http = await client(notFound);

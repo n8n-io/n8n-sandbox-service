@@ -1,5 +1,5 @@
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { access, stat } from "node:fs/promises";
 import { SandboxServiceError } from "./errors";
 import type { HttpClient } from "./http";
 import type {
@@ -86,7 +86,7 @@ async function uploadSharedVolume(
   http: HttpClient,
   { digest, name, tarPath, signal }: PublishSharedVolumeOptions,
 ): Promise<PublishedSharedVolume> {
-  const { size } = await stat(tarPath);
+  const size = await readableFileSize(tarPath);
   const { data, status } = await http.uploadStream<SharedVolumeWireResponse>(
     "PUT",
     `/shared-volumes/${digest}`,
@@ -98,6 +98,16 @@ async function uploadSharedVolume(
     },
   );
   return { created: status === 201, volume: mapSharedVolume(data) };
+}
+
+/**
+ * Returns the size in bytes of the file at `path`.
+ * @throws {Error} the file system error, when the file is missing or not readable
+ */
+async function readableFileSize(path: string): Promise<number> {
+  await access(path, constants.R_OK);
+  const { size } = await stat(path);
+  return size;
 }
 
 function mapSharedVolume(wire: SharedVolumeWireResponse): SharedVolume {

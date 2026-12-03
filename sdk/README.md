@@ -151,7 +151,7 @@ const { created, volume } = await client.publishSharedVolume({
 });
 ```
 
-It first asks the service for the digest. When the service has the digest, it does not upload if the volume has the same name or if no `name` is given, and `created` is then `false`. If not, it streams the file from disk. A publish that the service refuses fails with a `SandboxServiceError` that has the `reason` of the service, such as `volume_store_disabled`, `name_taken` or `name_mismatch`. An invalid `digest` throws an `Error`, and when an upload is needed, a missing file fails with the error of the file system.
+It first asks the service for the digest. When the service has the digest, it does not upload if the volume has the same name or if no `name` is given, and `created` is then `false`. If not, it streams the file from disk. A publish that the service refuses fails with a `SandboxServiceError` that has the `reason` of the service, such as `volume_store_disabled`, `name_taken` or `name_mismatch`. An invalid `digest` throws an `Error`, and when an upload is needed, a file that is missing or not readable fails with the error of the file system.
 
 The upload is retried like any idempotent method, and each retry sends the file again. A retry after a broken connection can fail with `publish_in_progress` while the first upload still finishes on the service. Call `publishSharedVolume` again later: it does not upload when the volume is ready. The request timeout does not apply to the upload. Aborting `signal` stops the requests and their retries.
 
