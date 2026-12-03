@@ -143,6 +143,72 @@ export async function cancelCodeTask(
 }
 
 /**
+ * Downloads output file `path` of task `taskId` in code sandbox `sandboxId`.
+ * Resolves when the response starts. Fails with status 404 when the task has
+ * no such output file. Aborting `signal` destroys the stream. Retries stop
+ * when the response starts. A connection that fails later fails the stream
+ * with a Node.js error.
+ */
+export async function downloadCodeTaskOutput(
+  http: HttpClient,
+  sandboxId: string,
+  taskId: string,
+  path: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<Readable> {
+  const requestPath = outputFilePath(sandboxId, taskId, path);
+  const { stream } = await withSignalUntilSettled(options.signal, (signal) =>
+    http.requestStream("GET", requestPath, { signal }),
+  );
+  destroyOnAbort(stream, options.signal);
+  return stream;
+}
+
+/**
+ * Runs `request` with a signal that follows `signal` until `request` settles.
+ * Axios ends a response stream without an error when its own signal aborts.
+ */
+async function withSignalUntilSettled<T>(
+  signal: AbortSignal | undefined,
+  request: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) {
+    abort();
+  }
+  try {
+    return await request(controller.signal);
+  } finally {
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
+/** Destroys `stream` with a status 0 error when `signal` aborts or has aborted. */
+function destroyOnAbort(stream: Readable, signal: AbortSignal | undefined): void {
+  const destroy = () => stream.destroy(new SandboxServiceError("Request aborted", 0));
+  if (signal?.aborted) {
+    destroy();
+  } else if (signal) {
+    signal.addEventListener("abort", destroy, { once: true });
+    stream.once("close", () => signal.removeEventListener("abort", destroy));
+  }
+}
+
+/**
+ * Deletes the output files of task `taskId` in code sandbox `sandboxId`.
+ * Cancels the task if it still runs. Treats 404 as success.
+ */
+export async function deleteCodeTaskOutputs(
+  http: HttpClient,
+  sandboxId: string,
+  taskId: string,
+): Promise<void> {
+  await deleteIgnoringNotFound(http, taskPath(sandboxId, taskId));
+}
+
+/**
  * Returns the request path of a code sandbox. Throws when `sandboxId` is not a
  * UUID. An ID such as ".." would change the request path.
  */
@@ -162,10 +228,33 @@ function taskPath(sandboxId: string, taskId: string): string {
   return `${sandboxPath}/tasks/${taskId}`;
 }
 
+/** Returns the request path of a task output file. Throws when an ID or `path` is not valid. */
+function outputFilePath(sandboxId: string, taskId: string, path: string): string {
+  if (!isValidOutputPath(path)) {
+    throw new Error("Invalid output path");
+  }
+  return `${taskPath(sandboxId, taskId)}/outputs/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
 const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 
 const SANDBOX_ID_PATTERN =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+const MAX_OUTPUT_PATH_BYTES = 1024;
+
+/**
+ * Reports whether the service accepts `path` as an output path: at most 1024
+ * bytes, with no empty, `.` or `..` element, and no `\` or NUL.
+ */
+function isValidOutputPath(path: string): boolean {
+  return (
+    Buffer.byteLength(path) <= MAX_OUTPUT_PATH_BYTES &&
+    !path.includes("\\") &&
+    !path.includes("\u0000") &&
+    path.split("/").every((element) => element !== "" && element !== "." && element !== "..")
+  );
+}
 
 /**
  * Wraps events so that return() and throw() call release, also before the

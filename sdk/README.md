@@ -132,6 +132,20 @@ for await (const event of events) {
 await client.cancelCodeTask(code.id, 't_1');
 ```
 
+`downloadCodeTaskOutput` downloads one output file of a finished task as a stream. Its `path` comes from the `outputs` of the task's `done` event. A file that the task no longer has, for example after `outputExpiresAt`, fails with `status` `404`. Aborting `signal` destroys the stream with `status` `0`. Retries stop when the response starts. A connection that fails later fails the stream with a Node.js error such as `ECONNRESET`, not a `SandboxServiceError`.
+
+`deleteCodeTaskOutputs` deletes the output files of a task before they expire. It also cancels a task that still runs, and treats a 404 as success.
+
+```ts
+import { pipeline } from 'node:stream/promises';
+
+const file = await client.downloadCodeTaskOutput(code.id, 't_1', 'result.json');
+await pipeline(file, fs.createWriteStream('result.json'));
+await client.deleteCodeTaskOutputs(code.id, 't_1');
+```
+
+A sandbox ID that is not a UUID, or an output path that the service does not accept, fails before any request.
+
 `deleteCodeSandbox` deletes a code sandbox by id. `deleteCodeSandboxByName` deletes all code sandboxes of a name, draining ones too. Both stop all tasks of the deleted sandboxes, and both treat a 404 as success.
 
 ```ts
