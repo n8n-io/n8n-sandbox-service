@@ -1,0 +1,26 @@
+sdk/README.md
+  s_280a0c6deb70ad::t_a5bfc7b2fa9b46 123,132-133
+  s_280a0c6deb70ad::t_d4006712c4d442 122,124-131,134
+sdk/src/code-tasks/code-sandboxes.ts
+  ai_agent 144-208,229-236,242-255
+sdk/src/client.ts
+  ai_agent 1,20-21,130-149
+sdk/test/code-tasks/code-sandboxes.test.ts
+  ai_agent 7-8,14-15,212-524
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "60bf3d59037857be77636c8d46343cc339524ec9",
+  "prompts": {},
+  "sessions": {
+    "s_280a0c6deb70ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2cc84ec6-87e7-4efd-ad7a-dcf9181b2c9a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
