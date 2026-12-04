@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cancelCodeTask,
   createCodeSandbox,
@@ -12,7 +12,11 @@ import {
   deleteCodeSandboxByName,
   runCodeTask,
 } from "../../src/code-tasks/code-sandboxes.js";
-import { InvalidStreamEventError, SandboxServiceError } from "../../src/errors.js";
+import {
+  InvalidStreamEventError,
+  RequestTimeoutError,
+  SandboxServiceError,
+} from "../../src/errors.js";
 import { HttpClient } from "../../src/http.js";
 import type { CreateCodeSandboxOptions } from "../../src/code-tasks/types.js";
 import { startTestServer, type TestServer } from "../helpers.js";
@@ -33,6 +37,22 @@ const sandbox = {
 };
 
 type Answer = { status: number; body: unknown };
+
+/** A server that counts its requests and never answers them. */
+async function startSilentServer(): Promise<TestServer & { hits: () => number }> {
+  let hits = 0;
+  const silent = await startTestServer(() => {
+    hits += 1;
+  });
+  return {
+    ...silent,
+    hits: () => hits,
+    close: async () => {
+      silent.server.closeAllConnections();
+      await silent.close();
+    },
+  };
+}
 
 describe("createCodeSandbox", () => {
   let server: TestServer | undefined;
@@ -93,6 +113,49 @@ describe("createCodeSandbox", () => {
     });
     expect(requests).toHaveLength(1);
   });
+
+  it("does not send the signal to the service", async () => {
+    const http = await client(() => ({ status: 201, body: sandbox }));
+
+    await createCodeSandbox(http, { ...options, signal: new AbortController().signal });
+    expect(requests).toEqual([{ method: "POST", url: "/code/sandboxes", body: options }]);
+  });
+
+  it("fails after the request timeout when the service does not answer", async () => {
+    const silent = await startSilentServer();
+    server = silent;
+    const http = new HttpClient(silent.baseUrl, "key", { attempts: 1, baseDelayMs: 0 }, 30);
+
+    await expect(createCodeSandbox(http, options)).rejects.toBeInstanceOf(RequestTimeoutError);
+    expect(silent.hits()).toBe(2);
+  });
+
+  it("stops the wait and the retries when the signal aborts", async () => {
+    const silent = await startSilentServer();
+    server = silent;
+    const http = new HttpClient(silent.baseUrl, "key", { baseDelayMs: 0 }, 60_000);
+    const controller = new AbortController();
+    const create = createCodeSandbox(http, { ...options, signal: controller.signal });
+    await vi.waitFor(() => expect(silent.hits()).toBe(1));
+    controller.abort();
+
+    const error: unknown = await create.catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SandboxServiceError);
+    expect(error).not.toBeInstanceOf(RequestTimeoutError);
+    expect(error).toMatchObject({ status: 0 });
+    expect(silent.hits()).toBe(1);
+  });
+
+  it("sends no request when the signal is already aborted", async () => {
+    const silent = await startSilentServer();
+    server = silent;
+    const http = new HttpClient(silent.baseUrl, "key", { baseDelayMs: 0 });
+
+    await expect(
+      createCodeSandbox(http, { ...options, signal: AbortSignal.abort() }),
+    ).rejects.toMatchObject({ status: 0 });
+    expect(silent.hits()).toBe(0);
+  });
 });
 
 describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
@@ -146,6 +209,21 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
 
     await expect(deleteCodeSandbox(http, sandbox.id)).rejects.toMatchObject({ status: 502 });
     await expect(deleteCodeSandboxByName(http, "scope-1")).rejects.toMatchObject({ status: 502 });
+  });
+
+  it.each([
+    ["deleteCodeSandbox", async (http: HttpClient) => deleteCodeSandbox(http, sandbox.id)],
+    [
+      "deleteCodeSandboxByName",
+      async (http: HttpClient) => deleteCodeSandboxByName(http, "scope-1"),
+    ],
+  ])("%s fails after the request timeout when the service does not answer", async (_name, del) => {
+    const silent = await startSilentServer();
+    server = silent;
+    const http = new HttpClient(silent.baseUrl, "key", { attempts: 0 }, 30);
+
+    await expect(del(http)).rejects.toBeInstanceOf(RequestTimeoutError);
+    expect(silent.hits()).toBe(1);
   });
 });
 

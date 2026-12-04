@@ -26,6 +26,7 @@ import type {
 } from "./code-tasks/types";
 import { HttpClient } from "./http";
 import { createSandbox, getSandbox, deleteSandbox } from "./sandboxes";
+import { publishSharedVolume } from "./shared-volumes";
 import type {
   CopyFileRequest,
   CreateSandboxOptions,
@@ -37,6 +38,8 @@ import type {
   FileStat,
   ListFilesOptions,
   MoveFileRequest,
+  PublishSharedVolumeOptions,
+  PublishedSharedVolume,
   SandboxClientOptions,
   SandboxRecord,
 } from "./types";
@@ -51,7 +54,12 @@ export class SandboxClient {
    * Creates a sandbox service client.
    */
   constructor(options: SandboxClientOptions) {
-    this.http = new HttpClient(options.baseUrl ?? "", options.apiKey, options.retry);
+    this.http = new HttpClient(
+      options.baseUrl ?? "",
+      options.apiKey,
+      options.retry,
+      options.requestTimeoutMs,
+    );
   }
 
   // #region Sandbox lifecycle
@@ -121,6 +129,14 @@ export class SandboxClient {
    */
   async cancelCodeTask(sandboxId: string, taskId: string): Promise<void> {
     return cancelCodeTask(this.http, sandboxId, taskId);
+  }
+
+  // #endregion
+  // #region Shared volumes
+
+  /** Publishes a tar file as a shared volume. Needs an admin or volume publisher key. */
+  async publishSharedVolume(options: PublishSharedVolumeOptions): Promise<PublishedSharedVolume> {
+    return publishSharedVolume(this.http, options);
   }
 
   // #endregion

@@ -50,6 +50,7 @@ export async function writeFiles(
     headers: { "Content-Type": "application/gzip" },
     data: archive,
     retry: "always",
+    withoutRequestTimeout: true,
   });
 }
 

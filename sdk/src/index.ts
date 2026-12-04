@@ -1,6 +1,7 @@
 export { SandboxClient } from "./client";
 export {
   SandboxServiceError,
+  RequestTimeoutError,
   SandboxCrashedError,
   EgressMismatchError,
   InvalidStreamEventError,
@@ -31,6 +32,9 @@ export type {
   LeftOutSandboxVolume,
   SandboxVolume,
   SandboxVolumeRequest,
+  SharedVolume,
+  PublishSharedVolumeOptions,
+  PublishedSharedVolume,
   FileEntry,
   FileStat,
   ExecEvent,

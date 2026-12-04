@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { SandboxServiceError } from "../src/errors.js";
+import { createServer, type AddressInfo } from "node:net";
+import { PassThrough, Readable } from "node:stream";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { RequestTimeoutError, SandboxServiceError } from "../src/errors.js";
 import { HttpClient } from "../src/http.js";
 import { startTestServer, type TestServer } from "./helpers.js";
 
@@ -360,6 +362,127 @@ describe("HttpClient", () => {
     });
   });
 
+  describe("request timeout", () => {
+    let hits = 0;
+    let stalledServer: TestServer;
+
+    beforeAll(async () => {
+      stalledServer = await startTestServer((req, res) => {
+        hits += 1;
+        if (req.url === "/stalled-body") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.write('{"ok":');
+          return;
+        }
+        if (req.url === "/slow-stream") {
+          res.writeHead(200, { "Content-Type": "text/plain" });
+          setTimeout(() => res.end("late"), 100);
+          return;
+        }
+        if (req.url === "/slow") {
+          setTimeout(() => {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: true }));
+          }, 100);
+        }
+        // Any other request gets no response.
+      });
+    });
+
+    afterAll(async () => {
+      stalledServer.server.closeAllConnections();
+      await stalledServer.close();
+    });
+
+    const stalledClient = (requestTimeoutMs: number, attempts = 0) =>
+      new HttpClient(
+        stalledServer.baseUrl,
+        undefined,
+        { attempts, baseDelayMs: 0 },
+        requestTimeoutMs,
+      );
+
+    it.each([
+      ["requestJson", (client: HttpClient) => client.requestJson("POST", "/no-response")],
+      ["requestVoid", (client: HttpClient) => client.requestVoid("POST", "/no-response")],
+      ["requestBuffer", (client: HttpClient) => client.requestBuffer("GET", "/no-response")],
+    ])("fails a %s that gets no response", async (_name, send) => {
+      const request = send(stalledClient(30));
+
+      await expect(request).rejects.toBeInstanceOf(RequestTimeoutError);
+      await expect(request).rejects.toMatchObject({
+        message: "Sandbox service request timed out",
+        status: 0,
+        timeoutMs: 30,
+      });
+    });
+
+    it("fails a request whose response body does not end", async () => {
+      await expect(stalledClient(30).requestJson("GET", "/stalled-body")).rejects.toBeInstanceOf(
+        RequestTimeoutError,
+      );
+    });
+
+    it("applies to each attempt, and a timeout is retried like a transport error", async () => {
+      hits = 0;
+      await expect(
+        stalledClient(30, 2).requestVoid("DELETE", "/no-response"),
+      ).rejects.toBeInstanceOf(RequestTimeoutError);
+      expect(hits).toBe(3);
+    });
+
+    it("does not retry a timeout of a non-idempotent POST", async () => {
+      hits = 0;
+      await expect(stalledClient(30, 2).requestVoid("POST", "/no-response")).rejects.toBeInstanceOf(
+        RequestTimeoutError,
+      );
+      expect(hits).toBe(1);
+    });
+
+    it("reports an abort by the caller as an abort, without a retry", async () => {
+      hits = 0;
+      const controller = new AbortController();
+      const request = stalledClient(60_000, 2).requestVoid("DELETE", "/no-response", {
+        signal: controller.signal,
+      });
+      await vi.waitFor(() => expect(hits).toBe(1));
+      controller.abort();
+
+      const error: unknown = await request.catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(SandboxServiceError);
+      expect(error).not.toBeInstanceOf(RequestTimeoutError);
+      expect(error).toMatchObject({ status: 0 });
+      expect(hits).toBe(1);
+    });
+
+    it("does not limit a stream response", async () => {
+      const { stream } = await stalledClient(30).requestStream("GET", "/slow-stream");
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) chunks.push(chunk as Buffer);
+
+      expect(Buffer.concat(chunks).toString()).toBe("late");
+    });
+
+    it("sets no limit on a request that opts out", async () => {
+      await expect(
+        stalledClient(30).requestJson("GET", "/slow", { withoutRequestTimeout: true }),
+      ).resolves.toEqual({ ok: true });
+    });
+
+    it("sets no limit when requestTimeoutMs is 0", async () => {
+      await expect(stalledClient(0).requestJson("GET", "/slow")).resolves.toEqual({ ok: true });
+    });
+
+    it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648])(
+      "refuses requestTimeoutMs %s",
+      (requestTimeoutMs) => {
+        expect(
+          () => new HttpClient("http://localhost", undefined, undefined, requestTimeoutMs),
+        ).toThrow("requestTimeoutMs must be an integer from 0 to 2147483647");
+      },
+    );
+  });
+
   it("never follows a redirect, so the API key never reaches another origin", async () => {
     let targetHits = 0;
     const target = await startTestServer((_req, res) => {
@@ -387,5 +510,148 @@ describe("HttpClient", () => {
       await redirecting.close();
       await target.close();
     }
+  });
+
+  describe("uploadStream", () => {
+    const content = Buffer.alloc(8 * 1024 * 1024, 1);
+    let uploadServer: TestServer | undefined;
+
+    afterEach(async () => {
+      uploadServer?.server.closeAllConnections();
+      await uploadServer?.close();
+      uploadServer = undefined;
+    });
+
+    async function uploadClient(
+      handler: Parameters<typeof startTestServer>[0],
+      requestTimeoutMs?: number,
+    ): Promise<HttpClient> {
+      uploadServer = await startTestServer(handler);
+      return new HttpClient(uploadServer.baseUrl, undefined, { baseDelayMs: 0 }, requestTimeoutMs);
+    }
+
+    it("does not open the body when the signal is aborted", async () => {
+      const client = await uploadClient((_req, res) => res.end());
+      const openBody = vi.fn(() => Readable.from([content]));
+      const abort = new AbortController();
+      abort.abort();
+
+      await expect(
+        client.uploadStream("PUT", "/upload", openBody, { signal: abort.signal }),
+      ).rejects.toMatchObject({ status: 0 });
+      expect(openBody).not.toHaveBeenCalled();
+    });
+
+    it("ignores an error of the body after the attempt ends", async () => {
+      const client = await uploadClient((_req, res) => res.end());
+      const body = new PassThrough();
+      const abort = new AbortController();
+      const openBody = () => {
+        abort.abort();
+        return body;
+      };
+
+      await expect(
+        client.uploadStream("PUT", "/upload", openBody, { signal: abort.signal }),
+      ).rejects.toBeInstanceOf(SandboxServiceError);
+      expect(body.destroyed).toBe(true);
+      // Without a listener, this error would be unhandled and fail the run.
+      body.emit("error", new Error("late"));
+    });
+
+    it("gives each attempt a new body and destroys it", async () => {
+      const received: number[] = [];
+      const client = await uploadClient((req, res) => {
+        let bytes = 0;
+        req.on("data", (chunk: Buffer) => {
+          bytes += chunk.length;
+        });
+        req.on("end", () => {
+          received.push(bytes);
+          res.writeHead(received.length === 1 ? 503 : 201, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true }));
+        });
+      });
+      const bodies: Readable[] = [];
+      const openBody = () => {
+        bodies.push(Readable.from([content]));
+        return bodies[bodies.length - 1];
+      };
+
+      await expect(client.uploadStream("PUT", "/upload", openBody)).resolves.toEqual({
+        data: { ok: true },
+        status: 201,
+      });
+      expect(received).toEqual([content.length, content.length]);
+      expect(bodies.map((body) => body.destroyed)).toEqual([true, true]);
+    });
+
+    it("fails with an answer that the service sends before it reads the body", async () => {
+      const refusal = JSON.stringify({ error: "name is taken", code: 409, reason: "name_taken" });
+      let connections = 0;
+      // Like the service, it answers, does not read the body, and closes 500 ms later.
+      const early = createServer((socket) => {
+        connections += 1;
+        socket.on("error", () => {});
+        socket.once("data", () => {
+          socket.pause();
+          socket.end(
+            "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n" +
+              `Content-Length: ${refusal.length}\r\n\r\n${refusal}`,
+          );
+          setTimeout(() => socket.resetAndDestroy(), 500);
+        });
+      });
+      await new Promise<void>((resolve) => early.listen(0, "127.0.0.1", resolve));
+      const { port } = early.address() as AddressInfo;
+      const client = new HttpClient(`http://127.0.0.1:${port}`, undefined, { baseDelayMs: 0 });
+      const bodies: Readable[] = [];
+      const openBody = () => {
+        bodies.push(Readable.from([content, content, content, content]));
+        return bodies[bodies.length - 1];
+      };
+
+      try {
+        await expect(
+          client.uploadStream("PUT", "/upload", openBody, {
+            headers: { "Content-Length": String(4 * content.length) },
+          }),
+        ).rejects.toMatchObject({ status: 409, reason: "name_taken" });
+        expect(connections).toBe(1);
+        expect(bodies.map((body) => body.destroyed)).toEqual([true]);
+      } finally {
+        await new Promise((resolve) => early.close(resolve));
+      }
+    });
+
+    it("destroys the body when the signal is aborted during the upload", async () => {
+      const abort = new AbortController();
+      // The request gets no response.
+      const client = await uploadClient(() => abort.abort());
+      const body = new PassThrough();
+      body.write(content);
+
+      await expect(
+        client.uploadStream("PUT", "/upload", () => body, { signal: abort.signal }),
+      ).rejects.toMatchObject({ status: 0 });
+      expect(body.destroyed).toBe(true);
+    });
+
+    it("does not apply the request timeout to the upload", async () => {
+      const requestTimeoutMs = 20;
+      const client = await uploadClient((req, res) => {
+        req.resume();
+        req.on("end", () => {
+          setTimeout(() => {
+            res.writeHead(201, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: true }));
+          }, 5 * requestTimeoutMs);
+        });
+      }, requestTimeoutMs);
+
+      await expect(
+        client.uploadStream("PUT", "/upload", () => Readable.from([content])),
+      ).resolves.toEqual({ data: { ok: true }, status: 201 });
+    });
   });
 });
