@@ -48,9 +48,17 @@ type fakeSandboxControl struct {
 	cordonIDs   []string
 	// Returned by every SetCordon RPC when set, after recording it.
 	cordonErr error
+	// Run at the start of every SetCordon RPC, when set.
+	cordonHook func(cordoned bool)
 }
 
 func (f *fakeSandboxControl) SetCordon(ctx context.Context, req *pb.SetCordonRequest) (*pb.SetCordonResponse, error) {
+	f.mu.Lock()
+	hook := f.cordonHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook(req.GetCordoned())
+	}
 	key := ""
 	if md, ok := metadata.FromIncomingContext(ctx); ok && len(md.Get("x-api-key")) > 0 {
 		key = md.Get("x-api-key")[0]

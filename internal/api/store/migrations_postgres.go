@@ -98,7 +98,13 @@ COMMENT ON COLUMN sandboxes.volumes IS 'JSON array of the volumes the create ask
 const postgresSandboxCodeNameIndex = `CREATE UNIQUE INDEX IF NOT EXISTS ` + codeNameIndex + `
 	ON sandboxes (tenant_id, name) WHERE kind = 'code' AND draining_since = 0`
 
-const postgresAddRunnerCordonedCol = `ALTER TABLE runners ADD COLUMN IF NOT EXISTS cordoned BOOLEAN NOT NULL DEFAULT false`
+// One statement, so the ACCESS EXCLUSIVE lock is taken once per startup.
+// cordoned_by and cordoned_at: who cordoned the runner through the API (admin
+// or scaler), and when. Empty and NULL when unknown or not cordoned.
+const postgresAddRunnerCordonCols = `ALTER TABLE runners
+	ADD COLUMN IF NOT EXISTS cordoned BOOLEAN NOT NULL DEFAULT false,
+	ADD COLUMN IF NOT EXISTS cordoned_by TEXT NOT NULL DEFAULT '',
+	ADD COLUMN IF NOT EXISTS cordoned_at TIMESTAMPTZ`
 
 // Backfill legacy empty tenant_id to the admin sentinel.
 const postgresBackfillAdminTenantID = `UPDATE sandboxes SET tenant_id = '__admin__' WHERE tenant_id = ''`

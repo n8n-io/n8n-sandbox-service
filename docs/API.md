@@ -1255,7 +1255,7 @@ Deletes the volume (`204`). It is hidden and its name is free at once. Sandboxes
 
 Admin or scaler. Lists every registered runner, ordered by `id`, with the capacity it last reported. Runners that stopped heartbeating stay in the list: the in-memory registry drops a runner when it disconnects, the Postgres registry never does. Filter on `healthy` and `last_seen` to keep the live ones. Runner addresses are not returned.
 
-`cordoned` is `true` while the runner is [cordoned](#put-adminrunnersidcordon--delete-adminrunnersidcordon).
+`cordoned` is `true` while the runner is [cordoned](#put-adminrunnersidcordon--delete-adminrunnersidcordon). `cordoned_by` names the cordon's owner, `admin` or `scaler`, and `cordoned_at` is the Unix time in seconds it took the cordon. They are `""` and `0` when the runner isn't cordoned or the owner is unknown, such as for a cordon set on the runner directly.
 
 **Response:** `200 OK`
 
@@ -1265,7 +1265,9 @@ Admin or scaler. Lists every registered runner, ordered by `id`, with the capaci
     {
       "id": "runner-1",
       "healthy": true,
-      "cordoned": false,
+      "cordoned": true,
+      "cordoned_by": "scaler",
+      "cordoned_at": 1699999900,
       "capacity_total": 20,
       "capacity_used": 7,
       "capacity_stopped": 2,
@@ -1287,15 +1289,17 @@ curl http://localhost:8080/admin/runners -H "X-Api-Key: SCALER_KEY"
 
 ### PUT /admin/runners/{id}/cordon · DELETE /admin/runners/{id}/cordon
 
-Admin or scaler. `PUT` cordons the runner: it gets no new sandboxes and keeps serving its running ones. A request that would wake one of its sandboxes whose `status` is `stopped` deletes the sandbox and gets `404 sandbox not found` instead, so the client creates it again on another runner. If the runner can't be reached, the API removes only its own record and still answers `404`; a runner that is in fact still up keeps the sandbox until it restarts. A runner that has sent no heartbeat within `SANDBOX_API_RUNNER_HEARTBEAT_GRACE` gets 5 s to answer. The in-memory registry forgets a runner's cordon when the runner disconnects. If the runner answers but the delete fails, the request gets `503` and the sandbox stays, so a retry tries again. A stopped sandbox that gets no such request stays until the idle sweeper deletes it or the runner is reimaged or removed. `DELETE` uncordons the runner, which restores wakes. Both are idempotent. A runner restart clears the cordon.
+Admin or scaler. `PUT` cordons the runner: it gets no new sandboxes and keeps serving its running ones. A request that would wake one of its sandboxes whose `status` is `stopped` deletes the sandbox and gets `404 sandbox not found` instead, so the client creates it again on another runner. If the runner can't be reached, the API removes only its own record and still answers `404`; a runner that is in fact still up keeps the sandbox until it restarts. A runner that has sent no heartbeat within `SANDBOX_API_RUNNER_HEARTBEAT_GRACE` gets 5 s to answer. The in-memory registry forgets a runner's cordon and its owner when the runner disconnects. If the runner answers but the delete fails, the request gets `503` and the sandbox stays, so a retry tries again. A stopped sandbox that gets no such request stays until the idle sweeper deletes it or the runner is reimaged or removed. `DELETE` uncordons the runner, which restores wakes. Both are idempotent. A runner restart clears the cordon.
+
+The key's role owns the cordon (`cordoned_by` in `GET /admin/runners`). An admin key may cordon and uncordon any runner, and its `PUT` takes the cordon over. A scaler key may cordon a runner that isn't cordoned, and change only the cordons it owns: on any other cordon, including one whose owner is unknown, it gets `409 runner cordoned by someone else` and the runner isn't asked. If an admin key takes the cordon over while a scaler key's `DELETE` is under way, the API cordons the runner again and the `DELETE` gets that `409`. A repeated `PUT` by the owner keeps `cordoned_at`. `DELETE` and a runner restart clear the owner. The API records the owner before it asks the runner. If the runner doesn't apply the cordon, the owner stays recorded for up to 30 s, so a scaler key can't cordon a runner an admin key just tried to.
 
 **Response:** `200 OK`
 
 ```json
-{"id": "runner-1", "cordoned": true}
+{"id": "runner-1", "cordoned": true, "cordoned_by": "scaler"}
 ```
 
-**Errors:** `403` provisioner or tenant key, `404` unknown runner, `409` another runner now has its address, `502` the runner did not apply it, `503` the runner is unreachable or has stopped heartbeating
+**Errors:** `403` provisioner or tenant key, `404` unknown runner, `409` another runner now has its address, or a scaler key and someone else's cordon, `500` the owner could not be recorded, `502` the runner did not apply it, `503` the runner is unreachable or has stopped heartbeating
 
 **Example:**
 
