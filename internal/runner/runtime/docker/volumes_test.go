@@ -88,7 +88,7 @@ func newVolumeRuntime(t *testing.T) volumeRuntime {
 	events := &[]string{}
 	backend := &fakeDockerBackend{events: events, containerID: "container-1", ip: "172.18.0.2"}
 	cache := &fakeVolumeCache{record: backend.record, errs: map[string]error{}, block: map[string]bool{}}
-	runtime := newRuntime(&config.Config{VolumeCacheDir: "/cache"}, Config{}, backend)
+	runtime := newRuntime(&config.Config{SandboxKinds: generalKind, VolumeCacheDir: "/cache"}, Config{}, backend)
 	runtime.imagesReady.Store(true)
 	runtime.applyPolicy = func(string, string, string, string, int, bool) error { return nil }
 	runtime.teardownRules = func(string) error { return nil }
@@ -117,7 +117,7 @@ func (v volumeRuntime) create(volumes ...runnerruntime.Volume) (*runnerruntime.S
 
 func TestSetVolumeCachePreparesTheCacheDir(t *testing.T) {
 	events := &[]string{}
-	runtime := newRuntime(&config.Config{VolumeCacheDir: "/cache"}, Config{}, &fakeDockerBackend{events: events})
+	runtime := newRuntime(&config.Config{SandboxKinds: generalKind, VolumeCacheDir: "/cache"}, Config{}, &fakeDockerBackend{events: events})
 	runtime.setNoSuidNoDev = func(dir string) error {
 		*events = append(*events, "flags "+dir)
 		return errors.New("not yet")
@@ -601,7 +601,7 @@ func TestRemoveVolumeContainersLeft(t *testing.T) {
 				filters = append(filters, given)
 				return tt.survivors
 			}
-			runtime := newRuntime(&config.Config{}, Config{}, backend)
+			runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, backend)
 			runtime.teardownRules = func(string) error { return nil }
 
 			err := runtime.removeVolumeContainersLeft(context.Background())

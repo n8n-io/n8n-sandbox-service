@@ -59,7 +59,8 @@ func toGRPCError(err error) error {
 	if errors.Is(err, runnerruntime.ErrCapacityExhausted) {
 		return runnerctl.CapacityRefusal(err.Error())
 	}
-	if errors.Is(err, runnerruntime.ErrVolumesUnsupported) || errors.Is(err, runnerruntime.ErrCodeSandboxesUnsupported) {
+	if errors.Is(err, runnerruntime.ErrVolumesUnsupported) || errors.Is(err, runnerruntime.ErrCodeSandboxesUnsupported) ||
+		errors.Is(err, runnerruntime.ErrGeneralSandboxesUnsupported) {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
 	return status.Errorf(codes.Internal, "%v", err)
@@ -120,7 +121,7 @@ func (s *SandboxControlGRPC) CreateSandbox(ctx context.Context, req *pb.CreateSa
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "invalid create options: "+err.Error())
 	}
-	if err := s.checkCodeOptions(opts.CodeOpts); err != nil {
+	if err := s.checkKind(opts); err != nil {
 		return nil, err
 	}
 	ctx = withTrace(ctx)
@@ -143,14 +144,19 @@ func (s *SandboxControlGRPC) CreateSandbox(ctx context.Context, req *pb.CreateSa
 	return &pb.CreateSandboxResponse{SandboxId: sandboxID, ContainerIp: info.IP, AppliedCreateOptionsJson: string(applied)}, nil
 }
 
-// checkCodeOptions refuses a code sandbox when code sandboxes are disabled or
-// it asks for more memory than the runner allows.
-func (s *SandboxControlGRPC) checkCodeOptions(options *runnerruntime.CodeOptions) error {
+// checkKind refuses a sandbox of a kind the runner does not create, and a
+// code sandbox that asks for more memory than the runner allows.
+func (s *SandboxControlGRPC) checkKind(opts *runnerruntime.CreateOptions) error {
+	kind := opts.Kind()
+	if !s.Cfg.SandboxKinds.Has(kind) {
+		if kind == runnerruntime.KindCode {
+			return status.Error(codes.FailedPrecondition, runnerruntime.ErrCodeSandboxesUnsupported.Error())
+		}
+		return status.Error(codes.FailedPrecondition, runnerruntime.ErrGeneralSandboxesUnsupported.Error())
+	}
+	options := opts.CodeOpts
 	if options == nil {
 		return nil
-	}
-	if !s.Cfg.CodeSandboxesEnabled {
-		return status.Error(codes.FailedPrecondition, runnerruntime.ErrCodeSandboxesUnsupported.Error())
 	}
 	if options.MemoryMB > s.Cfg.CodeMaxMemoryMB {
 		return status.Errorf(codes.InvalidArgument, "invalid create options: code_options: memory_mb %d is over the runner maximum of %d", options.MemoryMB, s.Cfg.CodeMaxMemoryMB)
