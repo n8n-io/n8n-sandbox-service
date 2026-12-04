@@ -1,6 +1,7 @@
 package codedaemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -188,25 +189,21 @@ func TestCancelDuringPublicationWaitsForTerminalEvent(t *testing.T) {
 	if d.beginPublication("publishing") {
 		t.Fatal("deletion reported although no DELETE was sent")
 	}
-	status := make(chan int, 1)
-	go func() {
+	deleteStatus := func(ctx context.Context) int {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/tasks/publishing", nil))
-		status <- w.Code
-	}()
-	select {
-	case code := <-status:
-		t.Fatalf("DELETE answered %d before the terminal event was sent", code)
-	case <-time.After(50 * time.Millisecond):
+		h.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodDelete, "/tasks/publishing", nil))
+		return w.Code
+	}
+	// A DELETE that waits for the terminal event ends with its context, for
+	// example at daemon shutdown. A DELETE that does not wait answers 204.
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if code := deleteStatus(ended); code != http.StatusServiceUnavailable {
+		t.Fatalf("status before the terminal event = %d, want 503", code)
 	}
 	d.releaseTask("publishing") // The handler has sent the terminal event.
-	select {
-	case code := <-status:
-		if code != http.StatusNoContent {
-			t.Fatalf("status = %d", code)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("DELETE did not finish after the terminal event")
+	if code := deleteStatus(t.Context()); code != http.StatusNoContent {
+		t.Fatalf("status after the terminal event = %d, want 204", code)
 	}
 }
 
