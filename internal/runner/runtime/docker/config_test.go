@@ -101,12 +101,6 @@ func TestLoadConfigAcceptsZeroDefaultDiskQuotaMB(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRequiresSandboxImage(t *testing.T) {
-	if _, err := LoadConfig(); err == nil {
-		t.Fatal("expected LoadConfig to require SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE")
-	}
-}
-
 func TestLoadConfigRejectsNegativeDefaultDiskQuotaMB(t *testing.T) {
 	t.Setenv("SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE", "test-image")
 	t.Setenv("SANDBOX_RUNNER_DEFAULT_DISK_QUOTA_MB", "-1")

@@ -62,8 +62,10 @@ containers direct access to the host Docker daemon.
   ([Volumes](#volumes)).
 - Detects guests that died on their own and reports the restart to the client.
 - Attaches read-only volumes on create ([Volumes](#volumes)).
+- Pulls the image of each kind in `SANDBOX_RUNNER_SANDBOX_KINDS`, and refuses
+  sandboxes of other kinds.
 - Starts code sandboxes from `SANDBOX_RUNNER_DOCKER_CODE_IMAGE` when
-  `SANDBOX_RUNNER_CODE_SANDBOXES_ENABLED` is `true`. A code sandbox gets the
+  `SANDBOX_RUNNER_SANDBOX_KINDS` has `code`. A code sandbox gets the
   memory limit of its create and the CPU limit
   `SANDBOX_RUNNER_CODE_CPU_PERCENT`, with the same security and network policy
   as other sandboxes. Each container has a `sandbox-service.kind` label,

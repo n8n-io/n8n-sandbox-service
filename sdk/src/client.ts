@@ -12,6 +12,7 @@ import {
   stat,
 } from "./files";
 import {
+  cancelCodeTask,
   createCodeSandbox,
   deleteCodeSandbox,
   deleteCodeSandboxByName,
@@ -44,7 +45,7 @@ import type {
   ListSharedVolumesOptions,
   MoveFileRequest,
   PublishSharedVolumeOptions,
-  PublishSharedVolumeResult,
+  PublishedSharedVolume,
   SandboxClientOptions,
   SandboxRecord,
   SharedVolume,
@@ -60,7 +61,12 @@ export class SandboxClient {
    * Creates a sandbox service client.
    */
   constructor(options: SandboxClientOptions) {
-    this.http = new HttpClient(options.baseUrl ?? "", options.apiKey, options.retry);
+    this.http = new HttpClient(
+      options.baseUrl ?? "",
+      options.apiKey,
+      options.retry,
+      options.requestTimeoutMs,
+    );
   }
 
   // #region Sandbox lifecycle
@@ -84,45 +90,6 @@ export class SandboxClient {
    */
   async deleteSandbox(id: string): Promise<void> {
     return deleteSandbox(this.http, id);
-  }
-
-  // #endregion
-  // #region Shared volumes
-
-  /**
-   * Publishes a shared volume (a tar or gzip-compressed tar). Requires an admin
-   * or volume publisher key. Computes the `sha256:` digest of `body` as sent,
-   * or verifies `options.digest` matches it.
-   */
-  async publishSharedVolume(
-    options: PublishSharedVolumeOptions,
-  ): Promise<PublishSharedVolumeResult> {
-    return publishSharedVolume(this.http, options);
-  }
-
-  /**
-   * Fetches a ready shared volume by its `sha256:` digest. Requires an admin
-   * or volume publisher key.
-   */
-  async getSharedVolume(digest: string): Promise<SharedVolume> {
-    return getSharedVolume(this.http, digest);
-  }
-
-  /**
-   * Lists ready shared volumes, newest first. Requires an admin or volume
-   * publisher key. Pass `{ name }` to look up a volume by name (returns a
-   * single-element array or `[]`), or filter the returned list by `volume.name`.
-   */
-  async listSharedVolumes(options?: ListSharedVolumesOptions): Promise<SharedVolume[]> {
-    return listSharedVolumes(this.http, options);
-  }
-
-  /**
-   * Deletes a shared volume by its `sha256:` digest. Requires an admin or
-   * volume publisher key. A 404 (already gone) is treated as success.
-   */
-  async deleteSharedVolume(digest: string): Promise<void> {
-    return deleteSharedVolume(this.http, digest);
   }
 
   // #endregion
@@ -160,6 +127,51 @@ export class SandboxClient {
    */
   async deleteCodeSandboxByName(name: string): Promise<void> {
     return deleteCodeSandboxByName(this.http, name);
+  }
+
+  /**
+   * Cancels a running task in a code sandbox. Its stream then ends with an
+   * `error` event with code `cancelled`. Fails with status 404 when the task
+   * is not running.
+   */
+  async cancelCodeTask(sandboxId: string, taskId: string): Promise<void> {
+    return cancelCodeTask(this.http, sandboxId, taskId);
+  }
+
+  // #endregion
+  // #region Shared volumes
+
+  /**
+   * Publishes a tar file or in-memory bytes as a shared volume. Requires an
+   * admin or volume publisher key.
+   */
+  async publishSharedVolume(options: PublishSharedVolumeOptions): Promise<PublishedSharedVolume> {
+    return publishSharedVolume(this.http, options);
+  }
+
+  /**
+   * Fetches a ready shared volume by its `sha256:` digest. Requires an admin
+   * or volume publisher key.
+   */
+  async getSharedVolume(digest: string): Promise<SharedVolume> {
+    return getSharedVolume(this.http, digest);
+  }
+
+  /**
+   * Lists ready shared volumes, newest first. Requires an admin or volume
+   * publisher key. Pass `{ name }` to look up a volume by name (returns a
+   * single-element array or `[]`), or filter the returned list by `volume.name`.
+   */
+  async listSharedVolumes(options?: ListSharedVolumesOptions): Promise<SharedVolume[]> {
+    return listSharedVolumes(this.http, options);
+  }
+
+  /**
+   * Deletes a shared volume by its `sha256:` digest. Requires an admin or
+   * volume publisher key. A 404 (already gone) is treated as success.
+   */
+  async deleteSharedVolume(digest: string): Promise<void> {
+    return deleteSharedVolume(this.http, digest);
   }
 
   // #endregion

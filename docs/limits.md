@@ -57,8 +57,10 @@ Output arrives in pieces of at most 64 KiB; there is no limit on total output.
 
 | Limit | Default | Set by | When reached |
 | --- | --- | --- | --- |
-| Run time of a task | required, no default | `spec.timeoutMs` | the runtime is stopped; the stream ends with `error` code `timeout`. Later tasks in the sandbox fail |
+| Run time of a task | required, no default | `spec.timeoutMs` | the task is cancelled; the stream ends with `error` code `timeout` |
 | Largest run time | 1 min, at most 15 min | `CODE_DAEMON_MAX_TASK_TIMEOUT` | a larger `spec.timeoutMs` is lowered to it |
+| Stopping a task after a timeout, a cancel or a closed stream | 5 s | fixed | the runtime is stopped at once, and its other tasks end with `error` code `crashed`. Later tasks in the sandbox fail |
+| Cancelling with `DELETE` | 10 s | fixed | `503` |
 
 ## Sizes
 

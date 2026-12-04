@@ -1,13 +1,14 @@
-import axios, { type AxiosInstance, type Method, isAxiosError } from "axios";
+import axios, { type AxiosInstance, type Method, isAxiosError, isCancel } from "axios";
 import type { Readable } from "node:stream";
-import { SandboxServiceError, createErrorFromResponse } from "./errors";
+import { destroyStreams } from "./code-tasks/multipart";
+import { RequestTimeoutError, SandboxServiceError, createErrorFromResponse } from "./errors";
 import type { RetryOptions } from "./types";
 
 /**
  * When to retry a failed request:
  * - `idempotent`: only for idempotent methods, and for any method on a `429`.
  * - `always`: also for other methods, such as a POST that is safe to repeat.
- * - `never`: send the request once, such as for a stream body.
+ * - `never`: send the request once, such as for a stream body that cannot be opened again.
  */
 export type RetryMode = "never" | "idempotent" | "always";
 
@@ -18,6 +19,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Default `idempotent`. */
   retry?: RetryMode;
+  /** Sets no request timeout, such as for an upload whose duration depends on its size. */
+  withoutRequestTimeout?: boolean;
 }
 
 interface NormalizedRetryOptions {
@@ -28,11 +31,40 @@ interface NormalizedRetryOptions {
   jitter: boolean;
 }
 
+/** Longer than the 4 minutes the service waits for a sandbox create. */
+const DEFAULT_REQUEST_TIMEOUT_MS = 300_000;
+
+/** The longest delay of a Node.js timer: a longer one fires after 1 ms. */
+const MAX_REQUEST_TIMEOUT_MS = 2_147_483_647;
+
+/**
+ * Returns a valid request timeout in milliseconds. 0 means no limit.
+ * @throws {Error} when the value is not an integer from 0 to 2147483647
+ */
+function toRequestTimeoutMs(requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): number {
+  const isValid =
+    Number.isInteger(requestTimeoutMs) &&
+    requestTimeoutMs >= 0 &&
+    requestTimeoutMs <= MAX_REQUEST_TIMEOUT_MS;
+  if (!isValid) {
+    throw new Error("requestTimeoutMs must be an integer from 0 to 2147483647");
+  }
+  return requestTimeoutMs;
+}
+
+/** @throws {SandboxServiceError} when the signal is aborted */
+function failIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw new SandboxServiceError("Request aborted", 0);
+  }
+}
+
 export class HttpClient {
   private readonly instance: AxiosInstance;
   private readonly retry: NormalizedRetryOptions;
+  private readonly requestTimeoutMs: number;
 
-  constructor(baseUrl: string, apiKey?: string, retry?: RetryOptions) {
+  constructor(baseUrl: string, apiKey?: string, retry?: RetryOptions, requestTimeoutMs?: number) {
     const normalizedBase = baseUrl.replace(/\/+$/, "");
     if (!normalizedBase) {
       throw new Error("Sandbox service URL is not configured");
@@ -50,6 +82,7 @@ export class HttpClient {
       retryOnStatuses: new Set(retry?.retryOnStatuses ?? [429, 503]),
       jitter: retry?.jitter ?? true,
     };
+    this.requestTimeoutMs = toRequestTimeoutMs(requestTimeoutMs);
   }
 
   async requestJson<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
@@ -63,17 +96,18 @@ export class HttpClient {
     options: RequestOptions = {},
   ): Promise<{ data: T; status: number }> {
     return this.withRetry(
-      async () => {
-        const response = await this.instance.request<T>({
-          method,
-          url: path,
-          data: options.data,
-          params: options.params,
-          headers: options.headers,
-          signal: options.signal,
-        });
-        return { data: response.data, status: response.status };
-      },
+      async () =>
+        this.withinRequestTimeout(options, async (signal) => {
+          const response = await this.instance.request<T>({
+            method,
+            url: path,
+            data: options.data,
+            params: options.params,
+            headers: options.headers,
+            signal,
+          });
+          return { data: response.data, status: response.status };
+        }),
       method,
       options.signal,
       options.retry,
@@ -117,28 +151,29 @@ export class HttpClient {
     options: Omit<RequestOptions, "data"> = {},
   ): Promise<Buffer> {
     return this.withRetry(
-      async () => {
-        const response = await this.instance.request<ArrayBuffer>({
-          method,
-          url: path,
-          params: options.params,
-          headers: options.headers,
-          signal: options.signal,
-          responseType: "arraybuffer",
-          validateStatus: () => true,
-        });
+      async () =>
+        this.withinRequestTimeout(options, async (signal) => {
+          const response = await this.instance.request<ArrayBuffer>({
+            method,
+            url: path,
+            params: options.params,
+            headers: options.headers,
+            signal,
+            responseType: "arraybuffer",
+            validateStatus: () => true,
+          });
 
-        const body = Buffer.from(response.data);
-        if (response.status >= 300) {
-          throw createErrorFromResponse(
-            response.status,
-            this.tryParseJson(body.toString("utf-8")),
-            response.headers,
-          );
-        }
+          const body = Buffer.from(response.data);
+          if (response.status >= 300) {
+            throw createErrorFromResponse(
+              response.status,
+              this.tryParseJson(body.toString("utf-8")),
+              response.headers,
+            );
+          }
 
-        return body;
-      },
+          return body;
+        }),
       method,
       options.signal,
       options.retry,
@@ -147,20 +182,81 @@ export class HttpClient {
 
   async requestVoid(method: Method, path: string, options: RequestOptions = {}): Promise<void> {
     return this.withRetry(
+      async () =>
+        this.withinRequestTimeout(options, async (signal) => {
+          await this.instance.request({
+            method,
+            url: path,
+            data: options.data,
+            params: options.params,
+            headers: options.headers,
+            signal,
+          });
+        }),
+      method,
+      options.signal,
+      options.retry,
+    );
+  }
+
+  /**
+   * Sends a new stream from `openBody` as the request body of each attempt, and
+   * destroys it when the attempt ends. No request timeout applies.
+   * @throws {SandboxServiceError} before `openBody` is called, when the signal is aborted
+   */
+  async uploadStream<T>(
+    method: Method,
+    path: string,
+    openBody: () => Readable,
+    options: Omit<RequestOptions, "data" | "withoutRequestTimeout"> = {},
+  ): Promise<{ data: T; status: number }> {
+    return this.withRetry(
       async () => {
-        await this.instance.request({
-          method,
-          url: path,
-          data: options.data,
-          params: options.params,
-          headers: options.headers,
-          signal: options.signal,
-        });
+        failIfAborted(options.signal);
+        const body = openBody();
+        try {
+          const response = await this.instance.request<T>({
+            method,
+            url: path,
+            data: body,
+            params: options.params,
+            headers: options.headers,
+            signal: options.signal,
+          });
+          return { data: response.data, status: response.status };
+        } finally {
+          destroyStreams([body]);
+        }
       },
       method,
       options.signal,
       options.retry,
     );
+  }
+
+  /**
+   * Runs one attempt of a request with a signal that also aborts at the request
+   * timeout, unless the request opts out. The timeout covers the whole response, so
+   * it is not for stream responses.
+   * @throws {RequestTimeoutError} when the timeout aborted the attempt
+   */
+  private async withinRequestTimeout<T>(
+    { signal, withoutRequestTimeout }: Pick<RequestOptions, "signal" | "withoutRequestTimeout">,
+    send: (signal: AbortSignal | undefined) => Promise<T>,
+  ): Promise<T> {
+    if (withoutRequestTimeout || this.requestTimeoutMs === 0) return send(signal);
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), this.requestTimeoutMs);
+    try {
+      return await send(signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal);
+    } catch (error) {
+      if (isCancel(error) && timeout.signal.aborted && !signal?.aborted) {
+        throw new RequestTimeoutError(this.requestTimeoutMs);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private toServiceError(error: unknown): SandboxServiceError {

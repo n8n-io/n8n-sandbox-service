@@ -79,30 +79,23 @@ const info = await client.getSandbox(sandbox.id);
 await client.deleteSandbox(sandbox.id);
 ```
 
-### Shared volumes
+### Request timeout (`requestTimeoutMs` option)
 
-Shared volume routes require an admin or volume publisher key (tenant keys receive `403`). `publishSharedVolume` uploads a tar or gzip-compressed tar as bytes; the service hashes the bytes as sent, so for a `.tar.gz` the digest is the `sha256:` of the gzip file. When `digest` is omitted it is computed from `body`; when provided it is checked against `body` before sending. Publishes retry on `409 publish_in_progress`, `429`, `503` (`no_capacity`, `publish_interrupted`) and transport errors, honouring `Retry-After` up to 60 s within the client's `retry.attempts` limit.
+Each attempt of a request fails with a `RequestTimeoutError` when its response is not complete after `requestTimeoutMs`. The default is 5 minutes, which is longer than the 4 minutes the service waits for a sandbox create. Set `0` for no limit. The value must be an integer from `0` to `2147483647`.
 
 ```ts
-import { readFileSync } from 'node:fs';
-
-// Publish a shared volume (201 created, or 200 if the digest is already published)
-const { volume, created } = await client.publishSharedVolume({
-  body: readFileSync('bundle.tar.gz'),
-  name: 'n8n-assistant-2.45.5',
-});
-
-// Look up by digest or by name
-const fetched = await client.getSharedVolume(volume.digest);
-const [byName] = await client.listSharedVolumes({ name: 'n8n-assistant-2.45.5' });
-
-// Delete (404 is treated as success)
-await client.deleteSharedVolume(volume.digest);
+const client = new SandboxClient({ baseUrl, apiKey, requestTimeoutMs: 30_000 });
 ```
+
+A `RequestTimeoutError` is a `SandboxServiceError` with `status` `0`, so it is retried like a transport error. With the default retries, a request that is retried on transport errors (see [Retries](#retries-retry-option)) fails after four timeouts plus the backoff when the service does not answer. Other requests, such as `appendFile` or `createSandbox` without an `id`, fail at the first timeout. The service can complete a request that timed out.
+
+The timeout covers the transfer of the body, so it also applies to file reads and writes. Set a higher value or `0` on a client that makes slow transfers.
+
+The timeout does not apply to `exec`, `resumeExecution` and `runCodeTask`, because their responses are streams. For `exec` and `runCodeTask`, use their abort signal. It also does not apply to `writeFiles` and to the upload of `publishSharedVolume`, because the time of an upload depends on its size.
 
 ### Code sandboxes
 
-`createCodeSandbox` returns the current code sandbox of a name, or creates one. It is idempotent on the name, so it is retried like any idempotent method. A name whose sandbox has other settings fails with a `SandboxServiceError` with `status` `409` and `reason` `sandbox_settings_mismatch`.
+`createCodeSandbox` returns the current code sandbox of a name, or creates one. It is idempotent on the name, so it is retried like any idempotent method. Aborting `signal` stops the request and its retries, and the create fails with a `SandboxServiceError` with `status` `0`. The service can still create the sandbox. A name whose sandbox has other settings fails with a `SandboxServiceError` with `status` `409` and `reason` `sandbox_settings_mismatch`.
 
 ```ts
 const code = await client.createCodeSandbox({
@@ -133,12 +126,43 @@ for await (const event of events) {
 
 `runCodeTask` is never retried, also not on a `429`, because a stream input cannot be sent twice. A refused task fails with a `SandboxServiceError` before any event. A refused task, or a task with invalid options, destroys its stream inputs. Open them again before you retry it. Ending the iteration early, or calling `return()` or `throw()` on the events, closes the event stream and stops the upload. Aborting `signal` does the same, and the next read fails with a `SandboxServiceError` with `status` `0`. A line that is not a JSON object with a known `type` fails the iteration with an `InvalidStreamEventError`.
 
+`cancelCodeTask` cancels a running task. The task's stream then ends with an `error` event with code `cancelled`. A task that is not running fails with a `SandboxServiceError` with `status` `404`. A task ID that is not 1 to 128 letters, digits, `_` or `-` fails before any request. Closing the stream also cancels the task. A task that finishes before it stops sends its result instead. If the task does not stop within 5 seconds, the shared runtime of the sandbox is stopped at once. Its other tasks then end with an `error` event with code `crashed`, and later tasks in the sandbox fail.
+
+```ts
+await client.cancelCodeTask(code.id, 't_1');
+```
+
 `deleteCodeSandbox` deletes a code sandbox by id. `deleteCodeSandboxByName` deletes all code sandboxes of a name, draining ones too. Both stop all tasks of the deleted sandboxes, and both treat a 404 as success.
 
 ```ts
 await client.deleteCodeSandbox(code.id);
 await client.deleteCodeSandboxByName('scope-1');
 ```
+
+### Shared volumes
+
+Shared volume routes require an admin or volume publisher key (tenant keys receive `403`). `publishSharedVolume` publishes a tar, plain or gzip-compressed, as a [shared volume](https://github.com/n8n-io/n8n-sandbox-service/blob/main/docs/API.md#shared-volumes). Pass either `tarPath` with its `digest` (streams from disk) or in-memory `body` bytes (the service hashes the bytes as sent; `digest` is computed when omitted and verified when provided).
+
+```ts
+// Publish from disk (streams the file)
+const { created, volume } = await client.publishSharedVolume({
+  digest: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+  name: 'n8n-assistant-2.45.5',
+  tarPath: '/path/to/bundle.tar',
+});
+
+// Or publish bytes in memory (digest computed automatically)
+await client.publishSharedVolume({ body: tarBytes, name: 'n8n-assistant-2.45.5' });
+
+// Look up by digest or by name, and delete (404 treated as success)
+const fetched = await client.getSharedVolume(volume.digest);
+const [byName] = await client.listSharedVolumes({ name: 'n8n-assistant-2.45.5' });
+await client.deleteSharedVolume(volume.digest);
+```
+
+`publishSharedVolume` first asks the service for the digest. When the service already has it with the same name (or no `name` is given), it skips the upload and returns `created: false`; if it has another name, it fails with `name_mismatch` without uploading. Otherwise it uploads with no request timeout.
+
+Uploads retry on `409 publish_in_progress`, `429`, `503` (`no_capacity`, `publish_interrupted`) and transport errors, honouring `Retry-After` up to 60 s within `retry.attempts`. The `429` and `503` retries follow `retry.retryOnStatuses` (which defaults to `[429, 503]`). Aborting `signal` stops the requests and their retries.
 
 ### Execute commands
 

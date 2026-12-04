@@ -39,7 +39,7 @@
       "overrideDatasource": "custom.n8n-stable-types-node"
     },
     {
-      "description": "Keep the npm in Dockerfile.sandbox on the major its Node.js line bundles (npm 11 for Node 24), so it only takes npm's fixes.",
+      "description": "Keep the npm in Dockerfile.sandbox on the major its Node.js line bundles (npm 11 for Node 26), so it only takes npm's fixes.",
       "matchFileNames": ["Dockerfile.sandbox"],
       "matchPackageNames": ["npm"],
       "allowedVersions": "<12"

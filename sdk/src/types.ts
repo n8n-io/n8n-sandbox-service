@@ -9,6 +9,15 @@ export interface SandboxClientOptions {
    * Omit to use defaults; set `{ attempts: 0 }` to disable retries entirely.
    */
   retry?: RetryOptions;
+  /**
+   * Time limit in milliseconds for one attempt of a request, until its response is
+   * complete. Defaults to 300000 (5 minutes); set to 0 for no limit. Must be an
+   * integer, at most 2147483647.
+   * Does not apply to `exec`, `resumeExecution` and `runCodeTask`, whose responses are
+   * streams, nor to `writeFiles` and the upload of `publishSharedVolume`, whose upload
+   * time depends on its size.
+   */
+  requestTimeoutMs?: number;
 }
 
 /**
@@ -99,59 +108,61 @@ export interface LeftOutSandboxVolume {
 /** A volume requested for a sandbox at creation and whether it was attached. */
 export type SandboxVolume = AttachedSandboxVolume | LeftOutSandboxVolume;
 
-/** Tar summary reported on a shared volume. */
-export interface SharedVolumeTar {
-  /** Number of tar entries, including parent directories not listed in the tar. */
-  entries: number;
-  /** Total size in bytes of regular files in the tar. */
-  contentBytes: number;
-  /** Length of the tar in bytes after decompression. */
-  decompressedBytes: number;
-}
-
-/** Ext4 image built from a shared volume's tar. */
-export interface SharedVolumeImage {
-  /** Image size in bytes. */
-  bytes: number;
-  /** `sha256:` digest of the image. */
-  digest: string;
-}
-
-/** A shared volume ready to be attached to sandboxes. */
+/** A tar of published content. */
 export interface SharedVolume {
-  /** `sha256:` digest of the published tar bytes. */
+  /** `sha256:` digest of the tar as published. */
   digest: string;
-  /** Volume name, omitted when the volume has none. */
+  /** Omitted for a volume without a name. */
   name?: string;
-  /** Size in bytes of the tar as published. */
+  /** Size of the tar as published. */
   bytes: number;
-  tar: SharedVolumeTar;
-  /** Ext4 image built by a runner, omitted when the volume has none. */
-  image?: SharedVolumeImage;
+  tar: {
+    /** Entries of the tar, plus each parent directory it does not list. */
+    entries: number;
+    /** Total size of the regular files. */
+    contentBytes: number;
+    /** Length of the tar after decompression. */
+    decompressedBytes: number;
+  };
+  /** The ext4 image a runner built of the tar. Omitted when the volume has none. */
+  image?: { bytes: number; digest: string };
   /** Unix timestamp (seconds) when the volume became ready. */
   publishedAt: number;
 }
 
-/** Options for publishing a shared volume. */
-export interface PublishSharedVolumeOptions {
-  /** Tar or gzip-compressed tar bytes. The service hashes these bytes as sent. Do not mutate until the call settles. */
-  body: Buffer | Uint8Array;
+/** Options for publishing a shared volume, from a file on disk or bytes in memory. */
+export type PublishSharedVolumeOptions = (
+  | {
+      /** `sha256:` and the 64 lowercase hex digits of the SHA-256 of the file at `tarPath`. */
+      digest: string;
+      /** Path of the tar, plain or gzip-compressed, to publish. */
+      tarPath: string;
+      body?: never;
+    }
+  | {
+      /** Tar or gzip-compressed tar bytes. The service hashes these bytes as sent. Do not mutate until the call settles. */
+      body: Buffer | Uint8Array;
+      /**
+       * Expected `sha256:<64 lowercase hex>` digest of `body`. Computed from `body`
+       * when omitted; verified against `body` when provided.
+       */
+      digest?: string;
+      tarPath?: never;
+    }
+) & {
   /**
-   * Expected `sha256:<64 lowercase hex>` digest of `body`. Computed from `body`
-   * when omitted; verified against `body` when provided.
+   * Name for the volume (1 to 128 chars of `a-z`, `0-9`, `.`, `_`, `-`, starting
+   * and ending with a letter or digit). A name never moves to another digest.
    */
-  digest?: string;
-  /** Optional volume name (1 to 128 chars of `a-z`, `0-9`, `.`, `_`, `-`). */
   name?: string;
-  /** Signal to abort the upload or retry wait. */
+  /** Aborts the requests and their retries. */
   signal?: AbortSignal;
-}
+};
 
-/** Result of publishing a shared volume. */
-export interface PublishSharedVolumeResult {
-  volume: SharedVolume;
-  /** True when the volume was created (`201`), false when it already existed (`200`). */
+export interface PublishedSharedVolume {
+  /** False when the service already had the digest. */
   created: boolean;
+  volume: SharedVolume;
 }
 
 /** Options for listing shared volumes. */
@@ -286,22 +297,6 @@ export type SandboxVolumeWire = {
   reason?: string;
 };
 
-export type SharedVolumeWire = {
-  digest: string;
-  name?: string;
-  bytes: number;
-  tar: {
-    entries: number;
-    content_bytes: number;
-    decompressed_bytes: number;
-  };
-  image?: {
-    bytes: number;
-    digest: string;
-  };
-  published_at: number;
-};
-
 export type SandboxWireResponse = {
   id: string;
   status: string;
@@ -315,6 +310,15 @@ export type SandboxWireResponse = {
   tenant_id?: string;
   /** Absent when the sandbox has no volumes or the service predates them. */
   volumes?: SandboxVolumeWire[];
+};
+
+export type SharedVolumeWireResponse = {
+  digest: string;
+  name?: string;
+  bytes: number;
+  tar: { entries: number; content_bytes: number; decompressed_bytes: number };
+  image?: { bytes: number; digest: string };
+  published_at: number;
 };
 
 export type FileEntryWireResponse = {

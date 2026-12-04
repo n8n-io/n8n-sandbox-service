@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
 func setRequiredEnv(t *testing.T) {
@@ -359,6 +361,40 @@ func TestLoadRecordsWhetherCapacityWasSet(t *testing.T) {
 	}
 }
 
+func TestLoadSandboxKinds(t *testing.T) {
+	for _, tc := range []struct {
+		value   string
+		want    string
+		wantErr bool
+	}{
+		{value: "", want: "general"},
+		{value: "general", want: "general"},
+		{value: "code", want: "code"},
+		{value: " code , general ", want: "code,general"},
+		{value: "general,general", want: "general"},
+		{value: ",", wantErr: true},
+		{value: "general,other", wantErr: true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("SANDBOX_RUNNER_SANDBOX_KINDS", tc.value)
+			cfg, err := Load()
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("Load() accepted SANDBOX_RUNNER_SANDBOX_KINDS=%q", tc.value)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() failed: %v", err)
+			}
+			if got := cfg.SandboxKinds.String(); got != tc.want {
+				t.Fatalf("SandboxKinds = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadCodeSandboxes(t *testing.T) {
 	setRequiredEnv(t)
 
@@ -368,11 +404,11 @@ func TestLoadCodeSandboxes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() failed: %v", err)
 	}
-	if cfg.CodeSandboxesEnabled || cfg.CodeCPUPercent != 0 || cfg.CodeMaxMemoryMB != 0 {
-		t.Fatalf("code settings = %v, %d, %d; want disabled and unset", cfg.CodeSandboxesEnabled, cfg.CodeCPUPercent, cfg.CodeMaxMemoryMB)
+	if cfg.SandboxKinds.Has(runnerruntime.KindCode) || cfg.CodeCPUPercent != 0 || cfg.CodeMaxMemoryMB != 0 {
+		t.Fatalf("code settings = %q, %d, %d; want disabled and unset", cfg.SandboxKinds, cfg.CodeCPUPercent, cfg.CodeMaxMemoryMB)
 	}
 
-	t.Setenv("SANDBOX_RUNNER_CODE_SANDBOXES_ENABLED", "true")
+	t.Setenv("SANDBOX_RUNNER_SANDBOX_KINDS", "code")
 	if _, err := Load(); err == nil {
 		t.Fatal("Load() accepted an invalid SANDBOX_RUNNER_CODE_CPU_PERCENT")
 	}

@@ -110,8 +110,8 @@ var _ runnerruntime.Runtime = (*Runtime)(nil)
 // New creates a new Docker runtime. It reconciles any previous containers and ensures
 // the runner networks exist.
 func New(runnerConfig *config.Config, cfg Config) (*Runtime, error) {
-	if runnerConfig.CodeSandboxesEnabled && cfg.CodeImage == "" {
-		return nil, fmt.Errorf("SANDBOX_RUNNER_DOCKER_CODE_IMAGE must be set when SANDBOX_RUNNER_CODE_SANDBOXES_ENABLED is true")
+	if err := checkImages(runnerConfig.SandboxKinds, cfg); err != nil {
+		return nil, err
 	}
 	api, err := newDockerAPI(cfg.Host)
 	if err != nil {
@@ -205,10 +205,24 @@ func (m *Runtime) SetMetricsRecorder(rec *metrics.RunnerRecorder) {
 	m.metrics = rec
 }
 
+// checkImages requires the image of each enabled kind, and only those.
+func checkImages(kinds runnerruntime.Kinds, cfg Config) error {
+	if kinds.Has(runnerruntime.KindGeneral) && cfg.SandboxImage == "" {
+		return fmt.Errorf("SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE must be set when SANDBOX_RUNNER_SANDBOX_KINDS has general")
+	}
+	if kinds.Has(runnerruntime.KindCode) && cfg.CodeImage == "" {
+		return fmt.Errorf("SANDBOX_RUNNER_DOCKER_CODE_IMAGE must be set when SANDBOX_RUNNER_SANDBOX_KINDS has code")
+	}
+	return nil
+}
+
 // images returns the image of every sandbox kind the runner serves.
 func (m *Runtime) images() []string {
-	images := []string{m.config.SandboxImage}
-	if m.runnerConfig.CodeSandboxesEnabled {
+	var images []string
+	if m.runnerConfig.SandboxKinds.Has(runnerruntime.KindGeneral) {
+		images = append(images, m.config.SandboxImage)
+	}
+	if m.runnerConfig.SandboxKinds.Has(runnerruntime.KindCode) {
 		images = append(images, m.config.CodeImage)
 	}
 	return images
@@ -355,13 +369,19 @@ func (m *Runtime) CreateContainer(ctx context.Context, sandboxID string, opts *C
 
 // checkCreate refuses a create before anything is acquired or created.
 func (m *Runtime) checkCreate(sandboxID string, opts *CreateOptions) error {
+	// A kind the runner does not serve gets the same refusal before and after
+	// the images are ready.
+	switch kind := opts.Kind(); {
+	case m.runnerConfig.SandboxKinds.Has(kind):
+	case kind == runnerruntime.KindCode:
+		return runnerruntime.ErrCodeSandboxesUnsupported
+	default:
+		return runnerruntime.ErrGeneralSandboxesUnsupported
+	}
 	// The gRPC create checks Ready first. This check keeps other callers to
 	// the same rule.
 	if !m.imagesReady.Load() {
 		return errImagesNotReady
-	}
-	if opts != nil && opts.CodeOpts != nil && !m.runnerConfig.CodeSandboxesEnabled {
-		return runnerruntime.ErrCodeSandboxesUnsupported
 	}
 	// Validate sandboxID length before slicing to prevent panic
 	if len(sandboxID) < 12 {
