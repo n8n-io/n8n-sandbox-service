@@ -108,7 +108,7 @@ export interface LeftOutSandboxVolume {
 /** A volume requested for a sandbox at creation and whether it was attached. */
 export type SandboxVolume = AttachedSandboxVolume | LeftOutSandboxVolume;
 
-/** A tar of content published for all tenants. */
+/** A tar of published content. */
 export interface SharedVolume {
   /** `sha256:` digest of the tar as published. */
   digest: string;
