@@ -168,6 +168,14 @@ func (d *Daemon) requestOutputDeletion(id string) (state taskState, ok bool) {
 	return state, true
 }
 
+// outputDeletionRequested reports whether a DELETE asked to remove the
+// outputs of a task whose handler still runs.
+func (d *Daemon) outputDeletionRequested(id string) bool {
+	d.tasksMu.Lock()
+	defer d.tasksMu.Unlock()
+	return d.taskStateByID[id] == taskDeleteRequested
+}
+
 // rejectAdmission writes the error without waiting for an unfinished HTTP/1 upload.
 func rejectAdmission(w http.ResponseWriter, r *http.Request, message string, status int) {
 	stopUnreadUpload(w, r)
