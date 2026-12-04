@@ -56,6 +56,11 @@ test.describe('Runner cordon', () => {
         expect(Math.abs(Date.now() / 1000 - runner.cordoned_at)).toBeLessThan(60);
       }
 
+      for (const runner of ids) expect(await setCordon(runner, false)).toBe(false);
+      await waitForAdminCordoned(false, 5_000);
+      for (const runner of ids) expect(await setCordon(runner, true)).toBe(true);
+      await waitForAdminCordoned(true, 5_000);
+
       for (const runner of ids) expect(await setCordon(runner, true, ADMIN_API_KEY)).toBe(true);
       for (const runner of await liveRunners()) expect(runner.cordoned_by).toBe('admin');
       for (const runner of ids) {

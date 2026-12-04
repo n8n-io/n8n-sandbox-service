@@ -48,7 +48,8 @@ type RunnerRegistry interface {
 	// held the cordon.
 	ClaimCordon(id, owner string, takeOver bool) (bool, error)
 	// ReleaseCordon forgets who cordoned the runner. Without takeOver it
-	// keeps an owner other than owner, and reports false.
+	// keeps an owner other than owner, and reports false. It reports true for
+	// an unknown runner.
 	ReleaseCordon(id, owner string, takeOver bool) (bool, error)
 	Remove(id string)
 	Get(id string) (*Runner, bool)

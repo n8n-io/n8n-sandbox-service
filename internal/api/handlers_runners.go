@@ -102,7 +102,8 @@ func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, c
 
 		// The owner is recorded before the runner is asked, so checking and
 		// claiming it is one step. If the runner then doesn't apply the
-		// cordon, its heartbeats clear the owner within about 30 s.
+		// cordon, its heartbeats clear the owner within about 30 s, unless
+		// the runner is cordoned already: then the new owner stays.
 		if cordoned {
 			claimed, err := reg.ClaimCordon(id, owner, caller.Role == roleAdmin)
 			if err != nil {

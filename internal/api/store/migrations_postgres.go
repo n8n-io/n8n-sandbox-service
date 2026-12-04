@@ -100,7 +100,8 @@ const postgresSandboxCodeNameIndex = `CREATE UNIQUE INDEX IF NOT EXISTS ` + code
 
 // One statement, so the ACCESS EXCLUSIVE lock is taken once per startup.
 // cordoned_by and cordoned_at: who cordoned the runner through the API (admin
-// or scaler), and when. Empty and NULL when unknown or not cordoned.
+// or scaler), and when. Empty and NULL when unknown or cleared; the registry
+// decides when heartbeats clear them.
 const postgresAddRunnerCordonCols = `ALTER TABLE runners
 	ADD COLUMN IF NOT EXISTS cordoned BOOLEAN NOT NULL DEFAULT false,
 	ADD COLUMN IF NOT EXISTS cordoned_by TEXT NOT NULL DEFAULT '',
