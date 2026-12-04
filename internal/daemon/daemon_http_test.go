@@ -229,19 +229,20 @@ func TestFileEndpointsRejectDirectoryMismatch(t *testing.T) {
 	}
 
 	cases := []struct {
-		name   string
-		method string
-		target string
-		body   []byte
+		name      string
+		method    string
+		target    string
+		body      []byte
+		wantError string
 	}{
-		{"PUT file over directory", http.MethodPut, "/files?path=" + directory, []byte("data")},
-		{"POST append to directory", http.MethodPost, "/files?path=" + directory, []byte("data")},
-		{"GET list regular file", http.MethodGet, "/files?path=" + regularFile, nil},
-		{"GET content under regular file", http.MethodGet, "/files/content?path=" + nestedUnderFile, nil},
-		{"PUT file under regular file", http.MethodPut, "/files?path=" + nestedUnderFile, []byte("data")},
-		{"POST archive into regular file", http.MethodPost, "/files/archive?path=" + regularFile, archiveBody},
-		{"POST copy file over directory", http.MethodPost, "/files/copy", copyFileToDirectory},
-		{"POST move directory over file", http.MethodPost, "/files/move", moveDirectoryToFile},
+		{"PUT file over directory", http.MethodPut, "/files?path=" + directory, []byte("data"), "file_write write " + directory},
+		{"POST append to directory", http.MethodPost, "/files?path=" + directory, []byte("data"), "file_append open " + directory},
+		{"GET list regular file", http.MethodGet, "/files?path=" + regularFile, nil, "file_list readdir " + regularFile},
+		{"GET content under regular file", http.MethodGet, "/files/content?path=" + nestedUnderFile, nil, "file_read open " + nestedUnderFile},
+		{"PUT file under regular file", http.MethodPut, "/files?path=" + nestedUnderFile, []byte("data"), "file_write mkdir " + regularFile},
+		{"POST archive into regular file", http.MethodPost, "/files/archive?path=" + regularFile, archiveBody, "file_archive mkdir " + regularFile},
+		{"POST copy file over directory", http.MethodPost, "/files/copy", copyFileToDirectory, "open " + directory},
+		{"POST move directory over file", http.MethodPost, "/files/move", moveDirectoryToFile, "file_move rename " + directory},
 	}
 
 	for _, testCase := range cases {
@@ -249,8 +250,8 @@ func TestFileEndpointsRejectDirectoryMismatch(t *testing.T) {
 			request := httptest.NewRequest(testCase.method, testCase.target, bytes.NewReader(testCase.body))
 			recorder := httptest.NewRecorder()
 			handler.ServeHTTP(recorder, request)
-			if recorder.Code != http.StatusBadRequest {
-				t.Fatalf("expected 400, got %d: %s", recorder.Code, recorder.Body.String())
+			if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), testCase.wantError) {
+				t.Fatalf("expected 400 containing %q, got %d: %s", testCase.wantError, recorder.Code, recorder.Body.String())
 			}
 		})
 	}

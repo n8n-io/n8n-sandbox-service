@@ -582,7 +582,7 @@ List files in a sandbox directory.
 ]
 ```
 
-**Errors:** `400` invalid id or path is not a directory, `404` directory not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, or `path` is not a directory when `recursive` is not `true`, `404` directory not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -675,7 +675,7 @@ Entries are written in order. The first one that fails stops the request, and th
 {"files": 150, "bytes": 123456}
 ```
 
-**Errors:** `400` invalid id, missing path, unreadable archive or refused entry, `404` sandbox not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing path, path is not a directory, unreadable archive or refused entry, `404` sandbox not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
