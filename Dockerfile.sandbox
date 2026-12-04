@@ -13,15 +13,15 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o /out/daemon ./cmd/daemon
 # =============================================================================
 # Stage 2: Sandbox image
 # =============================================================================
-# Node >=24 is required by @n8n/workflow-sdk → isolated-vm. Debian bookworm's
-# apt nodejs is still 18, so install the official Node 24 binary instead.
+# Node >=26 is required by n8n v3. Debian bookworm's apt nodejs is still 18, so
+# install the official Node 26 binary instead.
 FROM debian:bookworm-slim
 
 ARG TARGETARCH
-ARG NODE_VERSION=24.22.3
+ARG NODE_VERSION=26.14.0
 # From https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt
-ARG NODE_X64_SHA256=4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
-ARG NODE_ARM64_SHA256=6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c
+ARG NODE_X64_SHA256=9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1
+ARG NODE_ARM64_SHA256=99064162db575e6a4cf77a6c34ea278b41d535808078766ec6ebd833915e872b
 
 # build-essential and python3-dev are here because the sandbox has no root, so it
 # cannot apt-get a compiler later. Source builds need one.
@@ -30,7 +30,7 @@ ARG NODE_ARM64_SHA256=6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1c
 # build-essential needs it through dpkg-dev.
 #
 # tar uses --no-same-owner because the Node tarball keeps the uid of its build
-# machine. For x64 24.22.3 that is 1000, the sandbox user, which would make
+# machine. For x64 26.14.0 that is 1000, the sandbox user, which would make
 # /usr/local writable for the sandbox.
 #
 # e2fsprogs is in the base image already. It is listed because the daemon's

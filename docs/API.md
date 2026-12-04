@@ -66,7 +66,7 @@ Retry-After: 1
 {"error":"too many requests in progress for this tenant","code":429,"reason":"tenant_request_limit"}
 ```
 
-`reason` is `tenant_request_limit` or `sandbox_request_limit`; the per-sandbox body has no `code`. A stream counts until it ends, a create until the runner has finished it. Execution `DELETE`s have limits of their own, counted the same way: 16 per tenant and 4 per sandbox, so work can be cancelled while the others are full. Safe to retry after the delay.
+`reason` is `tenant_request_limit` or `sandbox_request_limit`; the per-sandbox body has no `code`. A stream counts until it ends, a create until the runner has finished it. Execution and task `DELETE`s have limits of their own, counted the same way: 16 per tenant and 4 per sandbox, so work can be cancelled while the others are full. Safe to retry after the delay.
 
 ### HTTP 409 `sandbox_restarted` — the sandbox came back without its memory
 
@@ -897,7 +897,7 @@ Return the current code sandbox of a name, or create one. The client picks the n
   "runtime": "n8n-js",
   "runtimeVersion": "2.42.0",
   "maxConcurrency": 2,
-  "memoryMb": 1024,
+  "memoryMb": 512,
   "idleTimeoutMs": 30000,
   "maxAgeMs": 60000
 }
@@ -909,10 +909,12 @@ Return the current code sandbox of a name, or create one. The client picks the n
 - `runtime` (required) — `n8n-js` or `n8n-python`.
 - `runtimeVersion` (required) — up to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `+` and `-`.
 - `maxConcurrency` (required) — number of lanes, greater than `0`. A lane runs one task at a time.
-- `memoryMb` (required) — greater than `0`.
+- `memoryMb` (required) — at least `64`. The memory limit of the sandbox. The runner refuses more than its maximum (`SANDBOX_RUNNER_CODE_MAX_MEMORY_MB`, see [limits](limits.md)) with `400`.
 - `idleTimeoutMs`, `maxAgeMs` (optional) — `0` or more; `0` or left out means not set.
 
-Unknown fields return `400`. The service stores these settings but does not apply them yet. Every code sandbox has egress `none` and is ephemeral (see `POST /sandboxes`).
+Unknown fields return `400`. The service applies `memoryMb`, and stores the other settings but does not apply them yet. The CPU limit comes from the runner configuration. Every code sandbox has egress `none` and is ephemeral (see `POST /sandboxes`).
+
+Runners create code sandboxes only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code` ([configuration](configuration.md#shared-runner-config)).
 
 A create for a name that already has a current sandbox returns that sandbox with `200` if the settings are equal. If any setting differs, it returns `409` with reason `sandbox_settings_mismatch`. Concurrent creates of one name get the same sandbox. If two API replicas create it at the same time, the one saved second is deleted from its runner. A sandbox past its idle window is deleted, and the name gets a new sandbox.
 
@@ -929,7 +931,7 @@ With a tenant key, the sandbox counts toward the tenant's `max_sandboxes` quota.
 }
 ```
 
-**Errors:** `400` invalid request body, `401` missing or unknown API key, `403` provisioner or scaler key, or tenant sandbox quota exceeded, `409` `sandbox_settings_mismatch` or tenant deleted, `429` [too many requests in progress](#http-429--too-many-requests-in-progress), `502` the runner did not confirm egress `none` or deleting a sandbox past its idle window failed, `503` `no_capacity`, or the name moved to another sandbox during the create (retry)
+**Errors:** `400` invalid request body, or `memoryMb` outside the range the runner allows, `401` missing or unknown API key, `403` provisioner or scaler key, or tenant sandbox quota exceeded, `409` `sandbox_settings_mismatch` or tenant deleted, `429` [too many requests in progress](#http-429--too-many-requests-in-progress), `502` the runner does not support code sandboxes, the runner did not confirm egress `none`, or deleting a sandbox past its idle window failed, `503` `no_capacity`, the runner is not ready for code sandboxes (retry), or the name moved to another sandbox during the create (retry)
 
 **Example:**
 
@@ -937,7 +939,7 @@ With a tenant key, the sandbox counts toward the tenant's `max_sandboxes` quota.
 curl -X POST http://localhost:8080/code/sandboxes \
   -H "X-Api-Key: YOUR_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"name":"scope-1","runtime":"n8n-js","runtimeVersion":"2.42.0","maxConcurrency":2,"memoryMb":1024}'
+  -d '{"name":"scope-1","runtime":"n8n-js","runtimeVersion":"2.42.0","maxConcurrency":2,"memoryMb":512}'
 ```
 
 ### POST /code/sandboxes/{id}/tasks
@@ -945,6 +947,8 @@ curl -X POST http://localhost:8080/code/sandboxes \
 Runs a task in a code sandbox. The service sends the request body to the code daemon in the sandbox. It sends the events of the daemon back as an `application/x-ndjson` stream. The daemon defines the format of the body and of the events.
 
 The spec must set `timeoutMs`, the execution timeout of the task in milliseconds. A missing, zero or negative value gets `400`. A value above [`CODE_DAEMON_MAX_TASK_TIMEOUT`](configuration.md#code-daemon) (default 1 min) is lowered to it. A task that runs too long ends with an `error` event with code `timeout`.
+
+Closing the stream before the terminal event cancels the task, like [`DELETE`](#delete-codesandboxesidtaskstaskid). A cancelled task ends with an `error` event with code `cancelled`. A task that finishes before it stops sends its result instead. At a timeout or a cancel, the daemon asks the shared runtime of the sandbox to stop the task. If the runtime confirms it, the other tasks and later tasks run as before. If the runtime does not stop the task in 5 s, the daemon stops the runtime at once, and its other tasks end with code `crashed`. The daemon does not restart the runtime, so all later tasks in the sandbox fail. To run more tasks, delete the sandbox and create a new one.
 
 By default, the input files can be at most 64 MiB in total ([limits](limits.md)). The body must arrive in 30 s ([time limits](limits.md#time-limits-on-requests)). An open request counts toward the [in-progress limits](#http-429--too-many-requests-in-progress) and keeps the sandbox active.
 
@@ -957,6 +961,27 @@ curl -N -X POST http://localhost:8080/code/sandboxes/SANDBOX_ID/tasks \
   -H "X-Api-Key: YOUR_API_KEY" \
   -F 'spec={"taskId":"t_1","timeoutMs":30000};type=application/json' \
   -F 'input=@task.json;filename=task.json'
+```
+
+### DELETE /code/sandboxes/{id}/tasks/{taskId}
+
+Cancels a running task in a code sandbox. The task's stream then ends with an `error` event with code `cancelled`. If the runtime does not confirm the cancel in 5 s, the daemon stops it (see [above](#post-codesandboxesidtasks)).
+
+This route does not wake a stopped sandbox. A stopped sandbox has no running task, so the runner answers `404`. Task `DELETE`s share the [limits of execution `DELETE`s](#http-429--too-many-requests-in-progress).
+
+**Path Parameters:**
+- `id` — Code sandbox UUID
+- `taskId` — The `taskId` of the task spec
+
+**Response:** `202 Accepted` when the cancel is requested. The response does not wait for the task to stop.
+
+**Errors:** `400` invalid id, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, or no running task with this id (body `{"code":"not_found","message":"task not running"}`), `429` too many `DELETE`s in progress, `502` no runner for the sandbox, `503` runner or daemon not available.
+
+**Example:**
+
+```bash
+curl -X DELETE http://localhost:8080/code/sandboxes/SANDBOX_ID/tasks/t_1 \
+  -H "X-Api-Key: YOUR_API_KEY"
 ```
 
 ### DELETE /code/sandboxes/{id}

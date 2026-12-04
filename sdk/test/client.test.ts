@@ -31,7 +31,22 @@ describe("SandboxClient", () => {
   });
 
   it("constructs HttpClient with options", () => {
-    expect(HttpClient).toHaveBeenCalledWith("http://localhost:8080", "test-key", undefined);
+    expect(HttpClient).toHaveBeenCalledWith(
+      "http://localhost:8080",
+      "test-key",
+      undefined,
+      undefined,
+    );
+  });
+
+  it("passes requestTimeoutMs to HttpClient", () => {
+    new SandboxClient({ baseUrl: "http://localhost:8080", requestTimeoutMs: 1500 });
+    expect(HttpClient).toHaveBeenLastCalledWith(
+      "http://localhost:8080",
+      undefined,
+      undefined,
+      1500,
+    );
   });
 
   it("passes retry options to HttpClient", () => {
@@ -44,6 +59,7 @@ describe("SandboxClient", () => {
       "http://localhost:8080",
       "test-key",
       expect.objectContaining({ attempts: 3, baseDelayMs: 50, jitter: false }),
+      undefined,
     );
   });
 
@@ -229,6 +245,139 @@ describe("SandboxClient", () => {
     const result = await client.getSandbox("xyz");
 
     expect(result.tenantId).toBe("0f0e0d0c-0000-4000-8000-000000000001");
+    expect("volumes" in result).toBe(false);
+  });
+
+  it("createSandbox sends volumes and maps attached and left-out volumes back", async () => {
+    const mock = getMockHttp(client);
+    const digest = "sha256:" + "a".repeat(64);
+    mock.requestJson.mockResolvedValue({
+      id: "abc",
+      status: "running",
+      created_at: 1000,
+      last_active_at: 1000,
+      ephemeral: false,
+      egress: "public",
+      volumes: [
+        {
+          name: "assistant",
+          digest,
+          scope: "shared",
+          mount_path: "/mnt/assistant",
+          optional: false,
+          attached: true,
+        },
+        {
+          name: "missing",
+          mount_path: "/mnt/missing",
+          optional: true,
+          attached: false,
+          reason: "not_found",
+        },
+      ],
+    });
+
+    const result = await client.createSandbox({
+      egress: "public",
+      volumes: [
+        { name: "assistant", mountPath: "/mnt/assistant" },
+        { digest, mountPath: "/mnt/missing", optional: true },
+      ],
+    });
+
+    expect(mock.requestJson).toHaveBeenCalledWith("POST", "/sandboxes", {
+      data: {
+        egress: "public",
+        volumes: [
+          { name: "assistant", mount_path: "/mnt/assistant" },
+          { digest, mount_path: "/mnt/missing", optional: true },
+        ],
+      },
+      retry: "idempotent",
+    });
+    expect(result.volumes).toEqual([
+      {
+        name: "assistant",
+        digest,
+        scope: "shared",
+        mountPath: "/mnt/assistant",
+        optional: false,
+        attached: true,
+      },
+      {
+        name: "missing",
+        mountPath: "/mnt/missing",
+        optional: true,
+        attached: false,
+        reason: "not_found",
+      },
+    ]);
+    expect("reason" in result.volumes![0]!).toBe(false);
+    expect("scope" in result.volumes![1]!).toBe(false);
+  });
+
+  it("createSandbox keeps an explicit empty volumes list and getSandbox maps volumes", async () => {
+    const mock = getMockHttp(client);
+    mock.requestJson.mockResolvedValue({
+      id: "abc",
+      status: "running",
+      created_at: 1000,
+      last_active_at: 1000,
+      ephemeral: false,
+      egress: "public",
+    });
+
+    await client.createSandbox({ id: "abc", egress: "public", volumes: [] });
+
+    expect(mock.requestJson).toHaveBeenCalledWith("POST", "/sandboxes", {
+      data: { id: "abc", egress: "public", volumes: [] },
+      retry: "always",
+    });
+
+    const digest = "sha256:" + "b".repeat(64);
+    mock.requestJson.mockResolvedValue({
+      id: "abc",
+      status: "running",
+      created_at: 1000,
+      last_active_at: 1000,
+      ephemeral: false,
+      egress: "public",
+      volumes: [
+        {
+          name: "assistant",
+          digest,
+          scope: "shared",
+          mount_path: "/mnt/assistant",
+          optional: true,
+          attached: true,
+        },
+      ],
+    });
+    const fetched = await client.getSandbox("abc");
+    expect(fetched.volumes).toEqual([
+      {
+        name: "assistant",
+        digest,
+        scope: "shared",
+        mountPath: "/mnt/assistant",
+        optional: true,
+        attached: true,
+      },
+    ]);
+
+    // An attached volume missing digest or scope fails instead of fabricating empty strings.
+    mock.requestJson.mockResolvedValue({
+      id: "abc",
+      status: "running",
+      created_at: 1000,
+      last_active_at: 1000,
+      ephemeral: false,
+      egress: "public",
+      volumes: [
+        { name: "assistant", mount_path: "/mnt/assistant", optional: true, attached: true },
+      ],
+    });
+    await expect(client.getSandbox("abc")).rejects.toThrow("without digest or scope");
   });
 
   it("deleteSandbox sends DELETE /sandboxes/{id}", async () => {
@@ -292,6 +441,7 @@ describe("SandboxClient", () => {
       params: { path: "/" },
       headers: { "Content-Type": "application/gzip" },
       retry: "always",
+      withoutRequestTimeout: true,
     });
     // Each one-byte file takes a 512-byte header and one 512-byte data block.
     const tar = gunzipSync(options.data);

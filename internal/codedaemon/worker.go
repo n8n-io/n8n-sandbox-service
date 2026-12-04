@@ -3,6 +3,7 @@
 package codedaemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -21,13 +22,13 @@ const (
 var errWorkerUnavailable = errors.New("runtime unavailable")
 
 type worker struct {
-	cmd      *exec.Cmd
-	conn     net.Conn
-	ready    chan struct{} // closed when the runtime reports readiness
-	stopped  chan struct{} // closed when shutdown begins; no new executions can register
-	done     chan struct{} // closed after the worker process is reaped
-	stopOnce sync.Once
-	writeMu  sync.Mutex
+	cmd       *exec.Cmd
+	conn      net.Conn
+	ready     chan struct{} // closed when the runtime reports readiness
+	stopped   chan struct{} // closed when shutdown begins; no new executions can register
+	done      chan struct{} // closed after the worker process is reaped
+	stopOnce  sync.Once
+	writeGate chan struct{} // holds one token while a control command is being written
 
 	mu                 sync.Mutex // guards execution registration, delivery, and cleanup; only worker methods lock it
 	executionsByTaskID map[string]*execution
@@ -35,8 +36,13 @@ type worker struct {
 
 func newWorker(cmd *exec.Cmd, conn net.Conn) *worker {
 	return &worker{
-		cmd: cmd, conn: conn, ready: make(chan struct{}), stopped: make(chan struct{}),
-		done: make(chan struct{}), executionsByTaskID: make(map[string]*execution),
+		cmd:                cmd,
+		conn:               conn,
+		ready:              make(chan struct{}),
+		stopped:            make(chan struct{}),
+		done:               make(chan struct{}),
+		writeGate:          make(chan struct{}, 1),
+		executionsByTaskID: make(map[string]*execution),
 	}
 }
 
@@ -158,6 +164,36 @@ func (w *worker) deliver(msg workerMessage) {
 	}
 }
 
+// acknowledgeCancel passes the runtime's cancel reply to the task's receiver,
+// if it is still registered.
+func (w *worker) acknowledgeCancel(id string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if x := w.executionsByTaskID[id]; x != nil {
+		x.acknowledgeCancel()
+	}
+}
+
+// markCancelSent lets the task accept the runtime's cancel reply.
+func (w *worker) markCancelSent(x *execution) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	x.cancelSent = true
+}
+
+// requestCancel signals a running task. It returns false if the task is not
+// registered or has already finished.
+func (w *worker) requestCancel(id string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	x := w.executionsByTaskID[id]
+	if x == nil || x.finished {
+		return false
+	}
+	x.requestCancel()
+	return true
+}
+
 // releaseExecutions ends all registered executions after the worker exits.
 func (w *worker) releaseExecutions() {
 	w.mu.Lock()
@@ -168,11 +204,19 @@ func (w *worker) releaseExecutions() {
 	clear(w.executionsByTaskID)
 }
 
-// send serializes writes so concurrent tasks cannot interleave control messages.
-func (w *worker) send(msg workerMessage) error {
-	w.writeMu.Lock()
-	defer w.writeMu.Unlock()
-	if err := w.conn.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+// send serializes control writes. The deadline covers both waiting and writing.
+func (w *worker) send(msg workerMessage, deadline time.Time) error {
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	select {
+	case w.writeGate <- struct{}{}:
+		defer func() { <-w.writeGate }()
+	case <-timer.C:
+		return context.DeadlineExceeded
+	case <-w.done:
+		return errWorkerUnavailable
+	}
+	if err := w.conn.SetWriteDeadline(deadline); err != nil {
 		return err
 	}
 	return json.NewEncoder(w.conn).Encode(msg)

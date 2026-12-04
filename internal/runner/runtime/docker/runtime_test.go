@@ -28,7 +28,12 @@ type fakeDockerBackend struct {
 	// network the container was created on, and the one inspect reports.
 	network string
 	// mounts the container was created with.
-	mounts    []volumeMount
+	mounts []volumeMount
+	// image, limits and kind the container was created with. Inspect reports
+	// the kind label.
+	image     string
+	limits    *ResourceLimits
+	kind      sandboxKind
 	createErr error
 	removeErr error
 	// created is whether the container exists, as far as create and remove
@@ -57,12 +62,13 @@ func (f *fakeDockerBackend) ping(context.Context) error {
 	return errors.New("unexpected ping")
 }
 
-func (f *fakeDockerBackend) createContainer(_ context.Context, _, _, _, network string, _ *ResourceLimits, _ bool, mounts []volumeMount) (string, error) {
+func (f *fakeDockerBackend) createContainer(_ context.Context, spec containerSpec) (string, error) {
 	f.record("create")
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.network = network
-	f.mounts = mounts
+	f.network = spec.network
+	f.mounts = spec.mounts
+	f.image, f.limits, f.kind = spec.image, spec.limits, spec.kind
 	if f.createErr != nil {
 		return "", f.createErr
 	}
@@ -112,6 +118,9 @@ func (f *fakeDockerBackend) inspectContainer(context.Context, string) (*containe
 		inspect.NetworkSettings.Networks = map[string]struct {
 			IPAddress string `json:"IPAddress"`
 		}{f.network: {}}
+	}
+	if f.kind != "" {
+		inspect.Config.Labels = map[string]string{containerLabelKind: string(f.kind)}
 	}
 	return inspect, nil
 }
@@ -167,7 +176,7 @@ func TestDockerContainerCreateArgs(t *testing.T) {
 		DiskMB:     1024,
 	}
 
-	got := dockerContainerCreateArgs("sandbox-id", "sandbox-name", "sandbox-image", runnerNoEgressNetwork, limits, true, []string{"1.1.1.1", "8.8.8.8"}, false, nil)
+	got := dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerNoEgressNetwork, limits: limits, enableCgroups: true, kind: sandboxKindGeneral}, []string{"1.1.1.1", "8.8.8.8"}, false)
 	want := []string{
 		"container", "create",
 		"--name", "sandbox-name",
@@ -177,6 +186,7 @@ func TestDockerContainerCreateArgs(t *testing.T) {
 		"--network", runnerNoEgressNetwork,
 		"--label", containerLabelManaged + "=" + containerLabelManagedVal,
 		"--label", containerLabelSandboxID + "=sandbox-id",
+		"--label", containerLabelKind + "=general",
 		"--user", "1000:1000",
 		"--env", "HOME=/home/user",
 		"--env", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -214,7 +224,7 @@ func TestDockerContainerCreateArgsSkipIPv6SysctlsOnIPv4OnlyHost(t *testing.T) {
 		return got
 	}
 
-	got := sysctls(dockerContainerCreateArgs("sandbox-id", "sandbox-name", "sandbox-image", runnerBridgeNetwork, nil, false, nil, false, nil))
+	got := sysctls(dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerBridgeNetwork, kind: sandboxKindGeneral}, nil, false))
 	want := []string{
 		"net.ipv6.conf.all.disable_ipv6=1",
 		"net.ipv6.conf.default.disable_ipv6=1",
@@ -224,7 +234,7 @@ func TestDockerContainerCreateArgsSkipIPv6SysctlsOnIPv4OnlyHost(t *testing.T) {
 		t.Fatalf("sysctls by default = %#v, want %#v", got, want)
 	}
 
-	if got := sysctls(dockerContainerCreateArgs("sandbox-id", "sandbox-name", "sandbox-image", runnerBridgeNetwork, nil, false, nil, true, nil)); got != nil {
+	if got := sysctls(dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerBridgeNetwork, kind: sandboxKindGeneral}, nil, true)); got != nil {
 		t.Fatalf("sysctls on IPv4-only host = %#v, want nil", got)
 	}
 }
@@ -296,7 +306,7 @@ func TestDockerContainerCreateArgsAlwaysApplySecurityPolicy(t *testing.T) {
 	}
 
 	for _, enableCgroups := range []bool{false, true} {
-		gotArgs := dockerContainerCreateArgs("sandbox-id", "sandbox-name", "sandbox-image", runnerBridgeNetwork, nil, enableCgroups, nil, false, nil)
+		gotArgs := dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerBridgeNetwork, enableCgroups: enableCgroups, kind: sandboxKindGeneral}, nil, false)
 		var got []string
 		for i := 0; i < len(gotArgs); i++ {
 			if gotArgs[i] != "--cap-drop" && gotArgs[i] != "--cap-add" && gotArgs[i] != "--security-opt" {
@@ -354,7 +364,7 @@ func TestDefaultLimitsAppliesDiskQuotaOnlyWhenActive(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			m := &Runtime{
-				runnerConfig: &config.Config{},
+				runnerConfig: &config.Config{SandboxKinds: generalKind},
 				config: Config{
 					DiskQuotaActive:    tc.active,
 					DefaultDiskQuotaMB: 1024,
@@ -423,7 +433,7 @@ func TestContainerStatePredicates(t *testing.T) {
 // container would be left behind.
 func TestDeleteSandboxCompletesAfterCallerContextCanceled(t *testing.T) {
 	events := []string{}
-	m := newRuntime(&config.Config{}, Config{}, &fakeDockerBackend{events: &events, containerID: "container-1"})
+	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{events: &events, containerID: "container-1"})
 	m.teardownRules = func(string) error { return nil }
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -468,7 +478,7 @@ func TestEnsureSandboxRunningCleansUpStartedContainerOnWakeFailures(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			events := []string{}
 			const containerID = "container-1"
-			m := newRuntime(&config.Config{}, Config{}, &fakeDockerBackend{
+			m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 				events:         &events,
 				containerID:    containerID,
 				ip:             tc.containerIP,
@@ -510,12 +520,12 @@ func TestEnsureSandboxRunningCleansUpStartedContainerOnWakeFailures(t *testing.T
 func TestCreateContainerCleansUpAfterContextCancellation(t *testing.T) {
 	events := []string{}
 	const containerID = "container-1"
-	m := newRuntime(&config.Config{}, Config{}, &fakeDockerBackend{
+	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 		events:      &events,
 		containerID: containerID,
 		ip:          "172.18.0.2",
 	})
-	m.imageReady.Store(true)
+	m.imagesReady.Store(true)
 	m.applyPolicy = func(string, string, string, string, int, bool) error {
 		events = append(events, "applyPolicy")
 		return nil
@@ -571,10 +581,10 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			events := []string{}
 			backend := &fakeDockerBackend{events: &events, containerID: "container-1", ip: "172.18.0.2"}
-			m := newRuntime(&config.Config{}, Config{}, backend)
+			m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, backend)
 			m.publicNetwork.iface, m.publicNetwork.gatewayIP = "runner-bridge", "172.18.0.1"
 			m.noEgressNetwork.iface, m.noEgressNetwork.gatewayIP = runnerNoEgressBridge, "172.19.0.1"
-			m.imageReady.Store(true)
+			m.imagesReady.Store(true)
 			var policies []policyCall
 			m.applyPolicy = func(bridgeIface, _, _, gatewayIP string, _ int, blockEgress bool) error {
 				policies = append(policies, policyCall{bridgeIface, gatewayIP, blockEgress})
@@ -603,7 +613,7 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 func TestEnsureSandboxRunningFailedWakeAfterNetworkDetachStopsContainerAndRemovesRules(t *testing.T) {
 	events := []string{}
 	const containerID = "container-1"
-	m := newRuntime(&config.Config{}, Config{}, &fakeDockerBackend{
+	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 		events:      &events,
 		containerID: containerID,
 		containerIPErr: fmt.Errorf(
@@ -639,7 +649,7 @@ func TestEnsureSandboxRunningFailedWakeAfterNetworkDetachStopsContainerAndRemove
 func TestEnsureSandboxRunningLeavesRulesWhenWakeCleanupCannotStopContainer(t *testing.T) {
 	events := []string{}
 	const containerID = "container-1"
-	m := newRuntime(&config.Config{}, Config{}, &fakeDockerBackend{
+	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 		events:         &events,
 		containerID:    containerID,
 		containerIPErr: errors.New("no container ip"),
@@ -663,7 +673,7 @@ func TestEnsureSandboxRunningLeavesRulesWhenWakeCleanupCannotStopContainer(t *te
 func TestEnsureSandboxRunningDoesNotCleanUpAfterSuccessfulWake(t *testing.T) {
 	events := []string{}
 	const containerID = "container-1"
-	m := newRuntime(&config.Config{}, Config{}, &fakeDockerBackend{
+	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 		events:      &events,
 		containerID: containerID,
 		ip:          "172.18.0.2",

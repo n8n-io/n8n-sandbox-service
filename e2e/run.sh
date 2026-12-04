@@ -15,6 +15,12 @@ REGISTRY_PORT="${REGISTRY_PORT:-5050}"
 REGISTRY_INTERNAL_ADDR="${REGISTRY_NAME}:5000"
 PUSH_SANDBOX_IMAGE="localhost:${REGISTRY_PORT}/n8n-sandbox:e2e-${ARCH}"
 REMOTE_SANDBOX_IMAGE="${REGISTRY_INTERNAL_ADDR}/n8n-sandbox:e2e-${ARCH}"
+CODE_IMAGE="n8n-code-sandbox-e2e:latest-${ARCH}"
+PUSH_CODE_IMAGE="localhost:${REGISTRY_PORT}/n8n-code-sandbox-e2e:e2e-${ARCH}"
+REMOTE_CODE_IMAGE="${REGISTRY_INTERNAL_ADDR}/n8n-code-sandbox-e2e:e2e-${ARCH}"
+# Code sandbox limits on the runner. tests/code-sandbox.spec.ts checks them.
+CODE_CPU_PERCENT=50
+CODE_MAX_MEMORY_MB=1024
 RUNNER_CONTAINER_NAME="sandbox-runner-e2e-$$"
 API_CONTAINER_NAME="sandbox-api-e2e-$$"
 POSTGRES_CONTAINER_NAME="sandbox-postgres-e2e-$$"
@@ -68,7 +74,7 @@ trap cleanup EXIT
 
 if [[ "${E2E_SKIP_BUILD:-}" != "1" ]]; then
 	echo "Building service and sandbox images..."
-	make -C "$PROJECT_DIR" docker-local
+	make -C "$PROJECT_DIR" docker-local "docker-code-sandbox-e2e-${ARCH}"
 fi
 
 e2e_bootstrap_mtls_maybe "$PROJECT_DIR" "$TLS_DIR_OWNED" "$TLS_DIR" "$API_TLS_DNS" "$RUNNER_CONTROL_ALIAS"
@@ -80,6 +86,11 @@ e2e_docker_network_create "$NETWORK_NAME"
 
 API_STORE_ENV=()
 e2e_configure_api_store "$NETWORK_NAME" "$POSTGRES_CONTAINER_NAME"
+# The volume store needs a data dir the API's user can write, with Postgres too.
+if ((${#API_DOCKER_USER[@]})) && ((${#API_DATA_VOLUME_ARGS[@]} == 0)); then
+	mkdir -p "$TLS_DIR/api-data"
+	API_DATA_VOLUME_ARGS=(-v "$TLS_DIR/api-data:/var/lib/n8n-sandbox-api")
+fi
 
 if ! docker ps --format '{{.Names}}' | grep -qx "${REGISTRY_NAME}"; then
 	echo "Starting local registry..."
@@ -102,6 +113,10 @@ fi
 echo "Pushing sandbox image to local registry..."
 docker tag "$SANDBOX_IMAGE" "$PUSH_SANDBOX_IMAGE"
 docker push "$PUSH_SANDBOX_IMAGE"
+
+echo "Pushing code sandbox image to local registry..."
+docker tag "$CODE_IMAGE" "$PUSH_CODE_IMAGE"
+docker push "$PUSH_CODE_IMAGE"
 
 RUNTIME_ARGS=()
 if [[ "${PRIVILEGED:-}" == "1" ]] || [[ "$(uname)" == "Darwin" ]]; then
@@ -135,6 +150,14 @@ API_DOCKER_RUN+=(
 )
 e2e_api_container_env_args "$API_KEY" "$REG_TOKEN" "$RUNNER_INTERNAL_API_KEY" "$TLS_DIR"
 API_DOCKER_RUN+=("${E2E_API_CONTAINER_ENV_ARGS[@]}")
+# Shared volumes are kept in the API's data dir. The runner downloads them from
+# its volume-objects listener, on the host it registers with.
+API_DOCKER_RUN+=(
+	-e "SANDBOX_API_VOLUME_PUBLISHER_KEYS=$E2E_VOLUME_PUBLISHER_API_KEY"
+	-e "SANDBOX_API_VOLUME_STORE=local"
+	-e "SANDBOX_API_VOLUME_LOCAL_URL=https://${API_CONTAINER_NAME}:8443"
+	-e "SANDBOX_API_CODE_SANDBOXES_ENABLED=true"
+)
 API_DOCKER_RUN+=(--name "$API_CONTAINER_NAME" "$API_IMAGE")
 docker run "${API_DOCKER_RUN[@]}"
 
@@ -154,6 +177,10 @@ docker run -d \
 	-e "SANDBOX_RUNNER_API_KEYS=$RUNNER_INTERNAL_API_KEY" \
 	-e "SANDBOX_RUNNER_METRICS_ENABLED=true" \
 	-e "SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE=$REMOTE_SANDBOX_IMAGE" \
+	-e "SANDBOX_RUNNER_SANDBOX_KINDS=general,code" \
+	-e "SANDBOX_RUNNER_DOCKER_CODE_IMAGE=$REMOTE_CODE_IMAGE" \
+	-e "SANDBOX_RUNNER_CODE_CPU_PERCENT=$CODE_CPU_PERCENT" \
+	-e "SANDBOX_RUNNER_CODE_MAX_MEMORY_MB=$CODE_MAX_MEMORY_MB" \
 	-e "SANDBOX_RUNNER_DOCKER_INSECURE_REGISTRIES=$REGISTRY_INTERNAL_ADDR" \
 	-e "SANDBOX_RUNNER_API_GRPC_ADDR=${API_CONTAINER_NAME}:9090" \
 	-e "SANDBOX_RUNNER_REGISTRATION_TOKEN=$REG_TOKEN" \
@@ -208,6 +235,9 @@ export E2E_RUNNER_CONTROL_TLS_SERVER_NAME="$RUNNER_CONTROL_ALIAS"
 # host; specs that exec in a sandbox through e2e-runnerctl pass it on.
 export E2E_RUNNER_PUBLISHED_HTTP_ADDR="127.0.0.1:${RUNNER_HTTP_HOST_PORT}"
 export E2E_TLS_DIR="$TLS_DIR"
+export E2E_CODE_SANDBOXES=1
+export E2E_CODE_CPU_PERCENT="$CODE_CPU_PERCENT"
+export E2E_CODE_MAX_MEMORY_MB="$CODE_MAX_MEMORY_MB"
 
 echo "Running e2e tests (excluding topology-only + resilience; API restart runs last)..."
 MAIN_SPECS=()
@@ -234,6 +264,7 @@ fi
 BASE_URL="http://localhost:$PORT" SANDBOX_API_KEY="$API_KEY" \
 	SANDBOX_API_PROVISIONER_KEY="$E2E_PROVISIONER_API_KEY" \
 	SANDBOX_API_SCALER_KEY="$E2E_SCALER_API_KEY" \
+	SANDBOX_API_VOLUME_PUBLISHER_KEY="$E2E_VOLUME_PUBLISHER_API_KEY" \
 	npx playwright test "${MAIN_SPECS[@]}" --grep-invert "$FIRECRACKER_ONLY_TAG" "$@"
 
 if [[ "${E2E_IDLE_TTL_SUITE:-}" != "1" ]]; then

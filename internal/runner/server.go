@@ -74,6 +74,7 @@ func NewRouter(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Runner
 	mux.HandleFunc("POST /sandboxes/{id}/mkdir", proxy)
 	mux.HandleFunc("GET /sandboxes/{id}/stat", proxy)
 	mux.HandleFunc("POST /sandboxes/{id}/tasks", limitSandbox(TaskProxyHandler(rt, cfg, rec)))
+	mux.HandleFunc("DELETE /sandboxes/{id}/tasks/{task_id}", limitSandboxDeletes(DeleteTaskHandler(rt, cfg, rec)))
 
 	// Apply middleware (outermost first)
 	var handler http.Handler = mux
@@ -91,7 +92,7 @@ func NewRouter(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Runner
 func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(data)
+	_ = json.NewEncoder(w).Encode(data)
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {

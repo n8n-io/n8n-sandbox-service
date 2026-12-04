@@ -26,8 +26,10 @@ export async function createCodeSandbox(
   http: HttpClient,
   options: CreateCodeSandboxOptions,
 ): Promise<CodeSandbox> {
+  const { signal, ...settings } = options;
   return http.requestJson<CodeSandbox>("POST", "/code/sandboxes", {
-    data: options,
+    data: settings,
+    signal,
     // Idempotent on the name: a repeated create returns the same sandbox.
     retry: "always",
   });
@@ -123,6 +125,27 @@ export async function runCodeTask(
   else signal?.addEventListener("abort", release, { once: true });
   return releasingOnClose(readTaskEvents(stream, release, closed, signal), release);
 }
+
+/**
+ * Cancels task `taskId` in code sandbox `sandboxId`. Resolves when the cancel
+ * is requested. The task stream then ends with an `error` event with code
+ * `cancelled`. Fails with status 404 when the task is not running.
+ */
+export async function cancelCodeTask(
+  http: HttpClient,
+  sandboxId: string,
+  taskId: string,
+): Promise<void> {
+  // An ID such as ".." would change the request path, for example into a
+  // sandbox delete.
+  if (!TASK_ID_PATTERN.test(taskId)) throw new Error(`Invalid task ID: ${JSON.stringify(taskId)}`);
+  await http.requestVoid(
+    "DELETE",
+    `/code/sandboxes/${encodeURIComponent(sandboxId)}/tasks/${encodeURIComponent(taskId)}`,
+  );
+}
+
+const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 
 /**
  * Wraps events so that return() and throw() call release, also before the

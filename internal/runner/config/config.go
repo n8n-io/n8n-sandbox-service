@@ -18,6 +18,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/daemon"
 	"github.com/n8n-io/sandbox-service/internal/envvar"
 	"github.com/n8n-io/sandbox-service/internal/logging"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
 const (
@@ -34,6 +35,10 @@ const (
 
 	defaultVolumeCacheMaxBytes = 20 << 30 // 20 GiB
 	defaultVolumeFetchTimeout  = 5 * time.Minute
+
+	defaultSandboxKinds    = string(runnerruntime.KindGeneral)
+	defaultCodeCPUPercent  = 100
+	defaultCodeMaxMemoryMB = 1024
 )
 
 // Config holds shared runner configuration parsed from environment variables.
@@ -126,6 +131,19 @@ type Config struct {
 	// VolumeFetchTimeout bounds one volume object download. Parsed from
 	// SANDBOX_RUNNER_VOLUME_FETCH_TIMEOUT (default 5m).
 	VolumeFetchTimeout time.Duration
+
+	// SandboxKinds are the kinds of sandbox the runner creates. Parsed from
+	// SANDBOX_RUNNER_SANDBOX_KINDS (comma-separated, default general). When
+	// it has no code kind, the Code* fields are not read.
+	SandboxKinds runnerruntime.Kinds
+
+	// CodeCPUPercent is the CPU limit of a code sandbox as a percentage of one
+	// core. Parsed from SANDBOX_RUNNER_CODE_CPU_PERCENT (default 100).
+	CodeCPUPercent int
+
+	// CodeMaxMemoryMB is the largest memory limit a code sandbox can ask for,
+	// in megabytes. Parsed from SANDBOX_RUNNER_CODE_MAX_MEMORY_MB (default 1024).
+	CodeMaxMemoryMB int64
 }
 
 func validateHostPort(v string) error {
@@ -175,6 +193,32 @@ func (c *Config) ResolvedControlGRPCAdvertiseAddr() string {
 		port = p
 	}
 	return net.JoinHostPort(host, port)
+}
+
+func loadSandboxKinds(cfg *Config) error {
+	kinds, err := runnerruntime.ParseKinds(defaultSandboxKinds)
+	if v := envvar.Get("SANDBOX_RUNNER_SANDBOX_KINDS"); v != "" {
+		kinds, err = runnerruntime.ParseKinds(v)
+	}
+	if err != nil {
+		return fmt.Errorf("SANDBOX_RUNNER_SANDBOX_KINDS: %w", err)
+	}
+	cfg.SandboxKinds = kinds
+	return nil
+}
+
+// loadCodeKindConfig reads the code sandbox limits. It does nothing when the
+// code kind is not enabled.
+func loadCodeKindConfig(cfg *Config) error {
+	if !cfg.SandboxKinds.Has(runnerruntime.KindCode) {
+		return nil
+	}
+	cfg.CodeCPUPercent = defaultCodeCPUPercent
+	cfg.CodeMaxMemoryMB = defaultCodeMaxMemoryMB
+	if err := envvar.PositiveInt("SANDBOX_RUNNER_CODE_CPU_PERCENT", &cfg.CodeCPUPercent); err != nil {
+		return err
+	}
+	return envvar.IntBetween("SANDBOX_RUNNER_CODE_MAX_MEMORY_MB", &cfg.CodeMaxMemoryMB, codetask.MinSandboxMemoryMB, math.MaxInt32)
 }
 
 // Load reads configuration from environment variables and returns a Config.
@@ -245,6 +289,13 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	if err := envvar.PositiveDuration("SANDBOX_RUNNER_VOLUME_FETCH_TIMEOUT", &cfg.VolumeFetchTimeout); err != nil {
+		return nil, err
+	}
+
+	if err := loadSandboxKinds(cfg); err != nil {
+		return nil, err
+	}
+	if err := loadCodeKindConfig(cfg); err != nil {
 		return nil, err
 	}
 

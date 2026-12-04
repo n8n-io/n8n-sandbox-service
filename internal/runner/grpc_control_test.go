@@ -49,7 +49,7 @@ func TestSandboxControlGRPCDeleteOutlivesTheCaller(t *testing.T) {
 	rt := &deleteContextRuntime{}
 	srv := &SandboxControlGRPC{
 		Runtime: rt,
-		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}},
+		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}, SandboxKinds: generalKinds},
 		Rec:     metrics.NewRunnerRecorder(false),
 		Cordon:  cordon.New(),
 	}
@@ -104,7 +104,7 @@ func TestSandboxControlGRPCCreateSandboxParsesOptions(t *testing.T) {
 			rt := &createOptsRuntime{}
 			srv := &SandboxControlGRPC{
 				Runtime: rt,
-				Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}},
+				Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}, SandboxKinds: generalKinds},
 				Rec:     metrics.NewRunnerRecorder(true),
 				Cordon:  cordon.New(),
 			}
@@ -159,7 +159,7 @@ func TestSandboxControlGRPCCreateSandboxEchoesVolumes(t *testing.T) {
 	rt := &volumesRuntime{leftOut: map[int]string{1: runnerruntime.VolumeLeftOutMount}}
 	srv := &SandboxControlGRPC{
 		Runtime: rt,
-		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}},
+		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}, SandboxKinds: generalKinds},
 		Rec:     metrics.NewRunnerRecorder(false),
 		Cordon:  cordon.New(),
 	}
@@ -213,11 +213,12 @@ func TestSandboxControlGRPCCreateSandboxErrorCodes(t *testing.T) {
 		{name: "other", err: errors.New("clone sandbox rootfs: no space left on device"), want: codes.Internal},
 		{name: "deadline", err: context.DeadlineExceeded, want: codes.DeadlineExceeded},
 		{name: "volumes unsupported", err: fmt.Errorf("no volume cache: %w", runnerruntime.ErrVolumesUnsupported), want: codes.FailedPrecondition},
+		{name: "code unsupported", err: fmt.Errorf("firecracker: %w", runnerruntime.ErrCodeSandboxesUnsupported), want: codes.FailedPrecondition},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := &SandboxControlGRPC{
 				Runtime: &createErrRuntime{err: tc.err},
-				Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}},
+				Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}, SandboxKinds: generalKinds},
 				Rec:     metrics.NewRunnerRecorder(true),
 				Cordon:  cordon.New(),
 			}
@@ -232,6 +233,65 @@ func TestSandboxControlGRPCCreateSandboxErrorCodes(t *testing.T) {
 	}
 }
 
+var generalKinds = runnerruntime.Kinds{runnerruntime.KindGeneral: {}}
+
+// A sandbox of a disabled kind, or a code sandbox over the memory cap, is
+// refused before the runtime is asked.
+func TestSandboxControlGRPCCreateSandboxChecksKind(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	const generalOptions = `{"egress":"none"}`
+	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("x-api-key", "runner-key"))
+	general := runnerruntime.Kinds{runnerruntime.KindGeneral: {}}
+	code := runnerruntime.Kinds{runnerruntime.KindCode: {}}
+	for _, tc := range []struct {
+		name     string
+		kinds    runnerruntime.Kinds
+		options  string
+		memoryMB int64
+		want     codes.Code
+	}{
+		{name: "code disabled", kinds: general, memoryMB: 512, want: codes.FailedPrecondition},
+		{name: "general disabled", kinds: code, options: generalOptions, want: codes.FailedPrecondition},
+		{name: "general enabled", kinds: general, options: generalOptions, want: codes.OK},
+		{name: "over the memory cap", kinds: code, memoryMB: 1025, want: codes.InvalidArgument},
+		{name: "at the memory cap", kinds: code, memoryMB: 1024, want: codes.OK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			options := tc.options
+			if options == "" {
+				options = fmt.Sprintf(`{"egress":"none","code_options":{"memory_mb":%d}}`, tc.memoryMB)
+			}
+			rt := &createOptsRuntime{}
+			srv := &SandboxControlGRPC{
+				Runtime: rt,
+				Cfg: &config.Config{
+					APIKeys:         map[string]struct{}{"runner-key": {}},
+					SandboxKinds:    tc.kinds,
+					CodeMaxMemoryMB: 1024,
+				},
+				Rec:    metrics.NewRunnerRecorder(true),
+				Cordon: cordon.New(),
+			}
+			resp, err := srv.CreateSandbox(ctx, &pb.CreateSandboxRequest{
+				SandboxId:         id,
+				CreateOptionsJson: options,
+			})
+			if got := status.Code(err); got != tc.want {
+				t.Fatalf("CreateSandbox() code = %v (%v), want %v", got, err, tc.want)
+			}
+			if tc.want != codes.OK {
+				if rt.opts != nil {
+					t.Fatal("runtime was asked to create")
+				}
+				return
+			}
+			if got := resp.GetAppliedCreateOptionsJson(); got != options {
+				t.Fatalf("applied_create_options_json = %q, want %q", got, options)
+			}
+		})
+	}
+}
+
 // A cordoned runner refuses creates as a capacity refusal, before the runtime is
 // asked, so the API retries on another runner; uncordoning lets them through.
 func TestSandboxControlGRPCCreateSandboxRefusedWhileCordoned(t *testing.T) {
@@ -241,7 +301,7 @@ func TestSandboxControlGRPCCreateSandboxRefusedWhileCordoned(t *testing.T) {
 	cd := cordon.New()
 	srv := &SandboxControlGRPC{
 		Runtime: rt,
-		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}},
+		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}, SandboxKinds: generalKinds},
 		Rec:     metrics.NewRunnerRecorder(true),
 		Cordon:  cd,
 	}
@@ -335,7 +395,7 @@ func TestSandboxControlGRPCCordonRequiresAPIKey(t *testing.T) {
 	cd := cordon.New()
 	srv := &SandboxControlGRPC{
 		Runtime: &fakeRuntime{},
-		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}},
+		Cfg:     &config.Config{APIKeys: map[string]struct{}{"runner-key": {}}, SandboxKinds: generalKinds},
 		Rec:     metrics.NewRunnerRecorder(false),
 		Cordon:  cd,
 	}

@@ -9,6 +9,15 @@ export interface SandboxClientOptions {
    * Omit to use defaults; set `{ attempts: 0 }` to disable retries entirely.
    */
   retry?: RetryOptions;
+  /**
+   * Time limit in milliseconds for one attempt of a request, until its response is
+   * complete. Defaults to 300000 (5 minutes); set to 0 for no limit. Must be an
+   * integer, at most 2147483647.
+   * Does not apply to `exec`, `resumeExecution` and `runCodeTask`, whose responses are
+   * streams, nor to `writeFiles` and the upload of `publishSharedVolume`, whose upload
+   * time depends on its size.
+   */
+  requestTimeoutMs?: number;
 }
 
 /**
@@ -17,6 +26,17 @@ export interface SandboxClientOptions {
  * - `none`: no guest-initiated connection leaves the sandbox, DNS included.
  */
 export type EgressMode = "public" | "none";
+
+/** A read-only volume to attach to a sandbox at creation, by name or by digest. */
+export type SandboxVolumeRequest = (
+  | { name: string; digest?: never }
+  | { digest: string; name?: never }
+) & {
+  /** Absolute mount path below `/mnt/`. */
+  mountPath: string;
+  /** When true, a missing or failing volume is left out instead of failing the create. */
+  optional?: boolean;
+};
 
 /** Options for creating a sandbox. */
 export interface CreateSandboxOptions {
@@ -34,6 +54,8 @@ export interface CreateSandboxOptions {
    * Reconnecting to an existing `id` keeps the mode it was created with.
    */
   egress: EgressMode;
+  /** Read-only volumes to attach at creation (at most 8). Fixed for the sandbox's lifetime. */
+  volumes?: SandboxVolumeRequest[];
 }
 
 /** Retry policy for transient HTTP failures. */
@@ -56,6 +78,75 @@ export interface RetryOptions {
   jitter?: boolean;
 }
 
+/** A volume attached to a sandbox at creation. */
+export interface AttachedSandboxVolume {
+  /** Volume name, omitted for an unnamed volume attached by digest. */
+  name?: string;
+  /** `sha256:` digest of the attached volume. */
+  digest: string;
+  /** Volume scope (for example `shared`). */
+  scope: string;
+  mountPath: string;
+  optional: boolean;
+  attached: true;
+}
+
+/** An optional volume requested at creation that was left out. */
+export interface LeftOutSandboxVolume {
+  name?: string;
+  /** Omitted when requested by name and not found. */
+  digest?: string;
+  /** Omitted when the volume was not found. */
+  scope?: string;
+  mountPath: string;
+  optional: true;
+  attached: false;
+  /** Why the volume was left out (for example `not_found`, `too_large`, `timeout`). */
+  reason: string;
+}
+
+/** A volume requested for a sandbox at creation and whether it was attached. */
+export type SandboxVolume = AttachedSandboxVolume | LeftOutSandboxVolume;
+
+/** A tar of published content. */
+export interface SharedVolume {
+  /** `sha256:` digest of the tar as published. */
+  digest: string;
+  /** Omitted for a volume without a name. */
+  name?: string;
+  /** Size of the tar as published. */
+  bytes: number;
+  tar: {
+    /** Entries of the tar, plus each parent directory it does not list. */
+    entries: number;
+    /** Total size of the regular files. */
+    contentBytes: number;
+    /** Length of the tar after decompression. */
+    decompressedBytes: number;
+  };
+  /** The ext4 image a runner built of the tar. Omitted when the volume has none. */
+  image?: { bytes: number; digest: string };
+  /** Unix timestamp (seconds) when the volume became ready. */
+  publishedAt: number;
+}
+
+export interface PublishSharedVolumeOptions {
+  /** `sha256:` and the 64 lowercase hex digits of the SHA-256 of the file at `tarPath`. */
+  digest: string;
+  /** Path of the tar, plain or gzip-compressed, to publish. */
+  tarPath: string;
+  /** Name for the volume. A name never moves to another digest. */
+  name?: string;
+  /** Aborts the requests and their retries. */
+  signal?: AbortSignal;
+}
+
+export interface PublishedSharedVolume {
+  /** False when the service already had the digest. */
+  created: boolean;
+  volume: SharedVolume;
+}
+
 /** Metadata for a sandbox instance. */
 export interface SandboxRecord {
   id: string;
@@ -75,6 +166,8 @@ export interface SandboxRecord {
    * predate the field.
    */
   tenantId?: string;
+  /** Volumes requested at creation, in request order. Omitted for sandboxes without any. */
+  volumes?: SandboxVolume[];
 }
 
 /** Directory entry returned by the file listing API. */
@@ -170,6 +263,16 @@ export interface DeleteFileOptions {
 
 // Wire-format types (snake_case from the API)
 
+export type SandboxVolumeWire = {
+  name?: string;
+  digest?: string;
+  scope?: string;
+  mount_path: string;
+  optional: boolean;
+  attached: boolean;
+  reason?: string;
+};
+
 export type SandboxWireResponse = {
   id: string;
   status: string;
@@ -181,6 +284,17 @@ export type SandboxWireResponse = {
   egress?: EgressMode;
   /** Absent from services that predate sandbox ownership in responses. */
   tenant_id?: string;
+  /** Absent when the sandbox has no volumes or the service predates them. */
+  volumes?: SandboxVolumeWire[];
+};
+
+export type SharedVolumeWireResponse = {
+  digest: string;
+  name?: string;
+  bytes: number;
+  tar: { entries: number; content_bytes: number; decompressed_bytes: number };
+  image?: { bytes: number; digest: string };
+  published_at: number;
 };
 
 export type FileEntryWireResponse = {

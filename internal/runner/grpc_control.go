@@ -59,7 +59,8 @@ func toGRPCError(err error) error {
 	if errors.Is(err, runnerruntime.ErrCapacityExhausted) {
 		return runnerctl.CapacityRefusal(err.Error())
 	}
-	if errors.Is(err, runnerruntime.ErrVolumesUnsupported) {
+	if errors.Is(err, runnerruntime.ErrVolumesUnsupported) || errors.Is(err, runnerruntime.ErrCodeSandboxesUnsupported) ||
+		errors.Is(err, runnerruntime.ErrGeneralSandboxesUnsupported) {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
 	return status.Errorf(codes.Internal, "%v", err)
@@ -120,6 +121,9 @@ func (s *SandboxControlGRPC) CreateSandbox(ctx context.Context, req *pb.CreateSa
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "invalid create options: "+err.Error())
 	}
+	if err := s.checkKind(opts); err != nil {
+		return nil, err
+	}
 	ctx = withTrace(ctx)
 	start := time.Now()
 	info, err := s.Runtime.CreateSandbox(ctx, sandboxID, opts)
@@ -138,6 +142,26 @@ func (s *SandboxControlGRPC) CreateSandbox(ctx context.Context, req *pb.CreateSa
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	return &pb.CreateSandboxResponse{SandboxId: sandboxID, ContainerIp: info.IP, AppliedCreateOptionsJson: string(applied)}, nil
+}
+
+// checkKind refuses a sandbox of a kind the runner does not create, and a
+// code sandbox that asks for more memory than the runner allows.
+func (s *SandboxControlGRPC) checkKind(opts *runnerruntime.CreateOptions) error {
+	kind := opts.Kind()
+	if !s.Cfg.SandboxKinds.Has(kind) {
+		if kind == runnerruntime.KindCode {
+			return status.Error(codes.FailedPrecondition, runnerruntime.ErrCodeSandboxesUnsupported.Error())
+		}
+		return status.Error(codes.FailedPrecondition, runnerruntime.ErrGeneralSandboxesUnsupported.Error())
+	}
+	options := opts.CodeOpts
+	if options == nil {
+		return nil
+	}
+	if options.MemoryMB > s.Cfg.CodeMaxMemoryMB {
+		return status.Errorf(codes.InvalidArgument, "invalid create options: code_options: memory_mb %d is over the runner maximum of %d", options.MemoryMB, s.Cfg.CodeMaxMemoryMB)
+	}
+	return nil
 }
 
 // StopSandbox stops the sandbox without removing it.

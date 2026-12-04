@@ -134,11 +134,6 @@ if ! iptables -n -L DOCKER-USER >/dev/null 2>&1; then
 	done
 fi
 
-if [ -z "${SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE:-}" ]; then
-	echo "SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE must be set" >&2
-	exit 1
-fi
-
 if ! docker network inspect runner-bridge >/dev/null 2>&1; then
 	docker network create \
 		--driver bridge \

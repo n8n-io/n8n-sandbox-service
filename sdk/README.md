@@ -30,7 +30,7 @@ The service answers `429` when a tenant or a sandbox has too many requests in pr
 - Also retry other statuses (only if you accept the risk): `retry: { retryOnStatuses: [429, 502, 503] }`.
 - Idempotent methods (`GET`, `HEAD`, `OPTIONS`, `PUT`, `DELETE`) use this policy automatically.
 - On other statuses and transport errors, `POST` is retried only where the service makes it idempotent, such as `createSandbox` with an explicit `id`. Other `POST`s, such as appending to a file, are retried only on a `429`.
-- `createSandbox` without an `id` is also retried on a `503` whose body has `reason: "no_capacity"`: no runner was eligible or had room, and nothing was created (see [API.md](https://github.com/n8n-io/n8n-sandbox-service/blob/main/docs/API.md#post-sandboxes)). Once the retries run out, it throws a `SandboxServiceError` with that `reason`.
+- `createSandbox` without an `id` is also retried on a `503` whose body has `reason: "no_capacity"` or `"volume_store_unavailable"`: nothing was created (see [API.md](https://github.com/n8n-io/n8n-sandbox-service/blob/main/docs/API.md#post-sandboxes)). Once the retries run out, it throws a `SandboxServiceError` with that `reason`.
 
 `exec` still has its own stream resume loop (`exec_id`, `POST` then `GET` follow): after a `503`, a transport error or a stream that ends early, it posts the same `exec_id` again, or resumes with `GET` once events have arrived. Constructor `retry` applies to each underlying HTTP call: `GET` resume lines benefit from the default policy, and an exec `POST` refused with `429` is re-posted with the same `exec_id`, which starts the command, or follows it if an earlier attempt started it. When those retries run out on a `429` while the command may be running, `exec` cancels it in the background and throws. It does not replace the exec event/state machine.
 
@@ -61,6 +61,17 @@ console.log(scratch.ephemeral); // true
 // Undefined against a service from before the field existed.
 console.log(scratch.tenantId);
 
+// Read-only volumes: attached at creation (by name or sha256 digest), fixed for the sandbox's lifetime.
+// Optional volumes that are missing or fail are left out with `attached: false` and a `reason`.
+const withVolumes = await client.createSandbox({
+  egress: 'public',
+  volumes: [
+    { name: 'n8n-assistant-2.45.5', mountPath: '/mnt/assistant', optional: true },
+    { digest: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08', mountPath: '/mnt/tools' },
+  ],
+});
+console.log(withVolumes.volumes);
+
 // Get sandbox info
 const info = await client.getSandbox(sandbox.id);
 
@@ -68,9 +79,23 @@ const info = await client.getSandbox(sandbox.id);
 await client.deleteSandbox(sandbox.id);
 ```
 
+### Request timeout (`requestTimeoutMs` option)
+
+Each attempt of a request fails with a `RequestTimeoutError` when its response is not complete after `requestTimeoutMs`. The default is 5 minutes, which is longer than the 4 minutes the service waits for a sandbox create. Set `0` for no limit. The value must be an integer from `0` to `2147483647`.
+
+```ts
+const client = new SandboxClient({ baseUrl, apiKey, requestTimeoutMs: 30_000 });
+```
+
+A `RequestTimeoutError` is a `SandboxServiceError` with `status` `0`, so it is retried like a transport error. With the default retries, a request that is retried on transport errors (see [Retries](#retries-retry-option)) fails after four timeouts plus the backoff when the service does not answer. Other requests, such as `appendFile` or `createSandbox` without an `id`, fail at the first timeout. The service can complete a request that timed out.
+
+The timeout covers the transfer of the body, so it also applies to file reads and writes. Set a higher value or `0` on a client that makes slow transfers.
+
+The timeout does not apply to `exec`, `resumeExecution` and `runCodeTask`, because their responses are streams. For `exec` and `runCodeTask`, use their abort signal. It also does not apply to `writeFiles` and to the upload of `publishSharedVolume`, because the time of an upload depends on its size.
+
 ### Code sandboxes
 
-`createCodeSandbox` returns the current code sandbox of a name, or creates one. It is idempotent on the name, so it is retried like any idempotent method. A name whose sandbox has other settings fails with a `SandboxServiceError` with `status` `409` and `reason` `sandbox_settings_mismatch`.
+`createCodeSandbox` returns the current code sandbox of a name, or creates one. It is idempotent on the name, so it is retried like any idempotent method. Aborting `signal` stops the request and its retries, and the create fails with a `SandboxServiceError` with `status` `0`. The service can still create the sandbox. A name whose sandbox has other settings fails with a `SandboxServiceError` with `status` `409` and `reason` `sandbox_settings_mismatch`.
 
 ```ts
 const code = await client.createCodeSandbox({
@@ -78,7 +103,7 @@ const code = await client.createCodeSandbox({
   runtime: 'n8n-js',
   runtimeVersion: '2.42.0',
   maxConcurrency: 2,
-  memoryMb: 1024,
+  memoryMb: 512,
 });
 console.log(code.id, code.created);
 ```
@@ -101,12 +126,34 @@ for await (const event of events) {
 
 `runCodeTask` is never retried, also not on a `429`, because a stream input cannot be sent twice. A refused task fails with a `SandboxServiceError` before any event. A refused task, or a task with invalid options, destroys its stream inputs. Open them again before you retry it. Ending the iteration early, or calling `return()` or `throw()` on the events, closes the event stream and stops the upload. Aborting `signal` does the same, and the next read fails with a `SandboxServiceError` with `status` `0`. A line that is not a JSON object with a known `type` fails the iteration with an `InvalidStreamEventError`.
 
+`cancelCodeTask` cancels a running task. The task's stream then ends with an `error` event with code `cancelled`. A task that is not running fails with a `SandboxServiceError` with `status` `404`. A task ID that is not 1 to 128 letters, digits, `_` or `-` fails before any request. Closing the stream also cancels the task. A task that finishes before it stops sends its result instead. If the task does not stop within 5 seconds, the shared runtime of the sandbox is stopped at once. Its other tasks then end with an `error` event with code `crashed`, and later tasks in the sandbox fail.
+
+```ts
+await client.cancelCodeTask(code.id, 't_1');
+```
+
 `deleteCodeSandbox` deletes a code sandbox by id. `deleteCodeSandboxByName` deletes all code sandboxes of a name, draining ones too. Both stop all tasks of the deleted sandboxes, and both treat a 404 as success.
 
 ```ts
 await client.deleteCodeSandbox(code.id);
 await client.deleteCodeSandboxByName('scope-1');
 ```
+
+### Shared volumes
+
+`publishSharedVolume` publishes a tar file, plain or gzip-compressed, as a [shared volume](https://github.com/n8n-io/n8n-sandbox-service/blob/main/docs/API.md#shared-volumes). It needs an admin or volume publisher key. `digest` is `sha256:` and the SHA-256 of the file in lowercase hex.
+
+```ts
+const { created, volume } = await client.publishSharedVolume({
+  digest: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+  name: 'n8n-assistant-2.45.5',
+  tarPath: '/path/to/bundle.tar',
+});
+```
+
+It first asks the service for the digest. When the service has the digest, it does not upload if the volume has the same name or if no `name` is given, and `created` is then `false`. If not, it streams the file from disk. A publish that the service refuses fails with a `SandboxServiceError` that has the `reason` of the service, such as `volume_store_disabled`, `name_taken` or `name_mismatch`. An invalid `digest` throws an `Error`, and when an upload is needed, a file that is missing or not readable fails with the error of the file system.
+
+The upload is retried like any idempotent method, and each retry sends the file again. A retry after a broken connection can fail with `publish_in_progress` while the first upload still finishes on the service. Call `publishSharedVolume` again later: it does not upload when the volume is ready. The request timeout does not apply to the upload. Aborting `signal` stops the requests and their retries.
 
 ### Execute commands
 

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
 func setRequiredEnv(t *testing.T) {
@@ -356,5 +358,88 @@ func TestLoadRecordsWhetherCapacityWasSet(t *testing.T) {
 	}
 	if !cfg.CapacityTotalSet || cfg.CapacityTotal != 100 {
 		t.Errorf("set: CapacityTotalSet=%v CapacityTotal=%d, want true and 100", cfg.CapacityTotalSet, cfg.CapacityTotal)
+	}
+}
+
+func TestLoadSandboxKinds(t *testing.T) {
+	for _, tc := range []struct {
+		value   string
+		want    string
+		wantErr bool
+	}{
+		{value: "", want: "general"},
+		{value: "general", want: "general"},
+		{value: "code", want: "code"},
+		{value: " code , general ", want: "code,general"},
+		{value: "general,general", want: "general"},
+		{value: ",", wantErr: true},
+		{value: "general,other", wantErr: true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("SANDBOX_RUNNER_SANDBOX_KINDS", tc.value)
+			cfg, err := Load()
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("Load() accepted SANDBOX_RUNNER_SANDBOX_KINDS=%q", tc.value)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() failed: %v", err)
+			}
+			if got := cfg.SandboxKinds.String(); got != tc.want {
+				t.Fatalf("SandboxKinds = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadCodeSandboxes(t *testing.T) {
+	setRequiredEnv(t)
+
+	// Off by default, and then the code limits are not read.
+	t.Setenv("SANDBOX_RUNNER_CODE_CPU_PERCENT", "not-a-number")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if cfg.SandboxKinds.Has(runnerruntime.KindCode) || cfg.CodeCPUPercent != 0 || cfg.CodeMaxMemoryMB != 0 {
+		t.Fatalf("code settings = %q, %d, %d; want disabled and unset", cfg.SandboxKinds, cfg.CodeCPUPercent, cfg.CodeMaxMemoryMB)
+	}
+
+	t.Setenv("SANDBOX_RUNNER_SANDBOX_KINDS", "code")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() accepted an invalid SANDBOX_RUNNER_CODE_CPU_PERCENT")
+	}
+
+	t.Setenv("SANDBOX_RUNNER_CODE_CPU_PERCENT", "")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if cfg.CodeCPUPercent != defaultCodeCPUPercent || cfg.CodeMaxMemoryMB != defaultCodeMaxMemoryMB {
+		t.Fatalf("code limits = %d, %d; want the defaults", cfg.CodeCPUPercent, cfg.CodeMaxMemoryMB)
+	}
+
+	t.Setenv("SANDBOX_RUNNER_CODE_CPU_PERCENT", "50")
+	t.Setenv("SANDBOX_RUNNER_CODE_MAX_MEMORY_MB", "4096")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if cfg.CodeCPUPercent != 50 || cfg.CodeMaxMemoryMB != 4096 {
+		t.Fatalf("code limits = %d, %d; want 50, 4096", cfg.CodeCPUPercent, cfg.CodeMaxMemoryMB)
+	}
+
+	t.Setenv("SANDBOX_RUNNER_CODE_MAX_MEMORY_MB", "64")
+	cfg, err = Load()
+	if err != nil || cfg.CodeMaxMemoryMB != 64 {
+		t.Fatalf("Load() with SANDBOX_RUNNER_CODE_MAX_MEMORY_MB at the code sandbox minimum = %v; want 64 accepted", err)
+	}
+
+	t.Setenv("SANDBOX_RUNNER_CODE_MAX_MEMORY_MB", "63")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() accepted SANDBOX_RUNNER_CODE_MAX_MEMORY_MB below the code sandbox minimum")
 	}
 }
