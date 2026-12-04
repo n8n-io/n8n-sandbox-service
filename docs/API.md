@@ -732,7 +732,7 @@ Delete a file or directory from a sandbox.
 
 **Response:** `204 No Content`
 
-**Errors:** `400` invalid id or missing path, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing path or a parent in `path` is not a directory, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -770,7 +770,7 @@ Copy a file or directory within a sandbox.
 
 **Response:** `200 OK`
 
-**Errors:** `400` invalid id, missing src/dest, `404` source not found, `409` destination exists, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing src/dest, `dest` has a file as a parent or `src` and `dest` are a directory and a file, `404` source not found, `409` destination exists, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -808,7 +808,7 @@ Move (rename) a file or directory within a sandbox.
 
 **Response:** `200 OK`
 
-**Errors:** `400` invalid id, missing src/dest, `404` source not found, `409` destination exists, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing src/dest, `dest` has a file as a parent or `src` and `dest` are a directory and a file, `404` source not found, `409` destination exists, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -834,7 +834,7 @@ Create a directory in a sandbox.
 
 **Response:** `201 Created`
 
-**Errors:** `400` invalid id or missing path, `409` directory already exists, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing path or a parent in `path` is not a directory, `409` directory already exists, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -870,7 +870,7 @@ Get file or directory metadata.
 
 `exists()` can be derived: a `200` means the file exists, a `404` means it doesn't.
 
-**Errors:** `400` invalid id or missing path, `404` file not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing path or a parent in `path` is not a directory, `404` file not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 

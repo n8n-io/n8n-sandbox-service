@@ -239,6 +239,8 @@ func TestFileEndpointsRejectDirectoryMismatch(t *testing.T) {
 		{"POST append to directory", http.MethodPost, "/files?path=" + directory, []byte("data"), "file_append open " + directory},
 		{"GET list regular file", http.MethodGet, "/files?path=" + regularFile, nil, "file_list readdir " + regularFile},
 		{"GET content under regular file", http.MethodGet, "/files/content?path=" + nestedUnderFile, nil, "file_read open " + nestedUnderFile},
+		{"GET stat under regular file", http.MethodGet, "/stat?path=" + nestedUnderFile, nil, "file_stat stat " + nestedUnderFile},
+		{"POST mkdir under regular file", http.MethodPost, "/mkdir?path=" + nestedUnderFile, nil, "file_mkdir mkdir " + nestedUnderFile},
 		{"PUT file under regular file", http.MethodPut, "/files?path=" + nestedUnderFile, []byte("data"), "file_write mkdir " + regularFile},
 		{"POST archive into regular file", http.MethodPost, "/files/archive?path=" + regularFile, archiveBody, "file_archive mkdir " + regularFile},
 		{"POST copy file over directory", http.MethodPost, "/files/copy", copyFileToDirectory, "open " + directory},
