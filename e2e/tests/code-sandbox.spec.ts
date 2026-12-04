@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { SandboxServiceError, type CodeTaskEvent } from '@n8n/sandbox-client';
-import { adminClient } from './helpers';
+import { ADMIN_API_KEY, BASE_URL, adminClient } from './helpers';
 import { DOCKER_ONLY } from './tags';
 
 // Runs against the e2e-only code image (e2e/code-runtime). Its runtime runs
@@ -45,6 +45,13 @@ async function runTask(sandboxId: string, code: string): Promise<CodeTaskEvent> 
     }
   }
   throw new Error('task stream ended without a terminal event');
+}
+
+// The SDK cannot download task outputs yet, so this calls the route directly.
+function getTaskOutput(sandboxId: string, taskId: string, path: string): Promise<Response> {
+  return fetch(`${BASE_URL}/code/sandboxes/${sandboxId}/tasks/${taskId}/outputs/${path}`, {
+    headers: { 'X-Api-Key': ADMIN_API_KEY },
+  });
 }
 
 // Reads the sandbox's cgroup limits, on cgroup v2 or v1.
@@ -124,6 +131,21 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
 
     // A runtime the daemon had to stop fails all later tasks.
     expect(await runTask(id, 'return 1;')).toMatchObject({ type: 'done', result: { result: 1 } });
+  });
+
+  test('deletes the output files of a finished task', async () => {
+    const id = await createCodeSandbox();
+
+    const event = await runTask(id, 'return 42;');
+    expect(event).toMatchObject({ type: 'done', outputs: [{ path: 'result.json' }] });
+    const before = await getTaskOutput(id, event.taskId, 'result.json');
+    expect(before.status).toBe(200);
+    expect(await before.json()).toMatchObject({ result: 42 });
+
+    await client.cancelCodeTask(id, event.taskId);
+    expect((await getTaskOutput(id, event.taskId, 'result.json')).status).toBe(404);
+    // A second DELETE of a finished task also succeeds.
+    await client.cancelCodeTask(id, event.taskId);
   });
 
   for (const memoryMb of [63, MAX_MEMORY_MB + 1]) {
