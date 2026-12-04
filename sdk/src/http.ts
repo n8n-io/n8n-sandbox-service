@@ -1,5 +1,6 @@
 import axios, { type AxiosInstance, type Method, isAxiosError, isCancel } from "axios";
 import type { Readable } from "node:stream";
+import { destroyStreams } from "./code-tasks/multipart";
 import { RequestTimeoutError, SandboxServiceError, createErrorFromResponse } from "./errors";
 import type { RetryOptions } from "./types";
 
@@ -7,7 +8,7 @@ import type { RetryOptions } from "./types";
  * When to retry a failed request:
  * - `idempotent`: only for idempotent methods, and for any method on a `429`.
  * - `always`: also for other methods, such as a POST that is safe to repeat.
- * - `never`: send the request once, such as for a stream body.
+ * - `never`: send the request once, such as for a stream body that cannot be opened again.
  */
 export type RetryMode = "never" | "idempotent" | "always";
 
@@ -49,6 +50,13 @@ function toRequestTimeoutMs(requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): numb
     throw new Error("requestTimeoutMs must be an integer from 0 to 2147483647");
   }
   return requestTimeoutMs;
+}
+
+/** @throws {SandboxServiceError} when the signal is aborted */
+function failIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw new SandboxServiceError("Request aborted", 0);
+  }
 }
 
 export class HttpClient {
@@ -176,6 +184,41 @@ export class HttpClient {
             signal,
           });
         }),
+      method,
+      options.signal,
+      options.retry,
+    );
+  }
+
+  /**
+   * Sends a new stream from `openBody` as the request body of each attempt, and
+   * destroys it when the attempt ends. No request timeout applies.
+   * @throws {SandboxServiceError} before `openBody` is called, when the signal is aborted
+   */
+  async uploadStream<T>(
+    method: Method,
+    path: string,
+    openBody: () => Readable,
+    options: Omit<RequestOptions, "data" | "withoutRequestTimeout"> = {},
+  ): Promise<{ data: T; status: number }> {
+    return this.withRetry(
+      async () => {
+        failIfAborted(options.signal);
+        const body = openBody();
+        try {
+          const response = await this.instance.request<T>({
+            method,
+            url: path,
+            data: body,
+            params: options.params,
+            headers: options.headers,
+            signal: options.signal,
+          });
+          return { data: response.data, status: response.status };
+        } finally {
+          destroyStreams([body]);
+        }
+      },
       method,
       options.signal,
       options.retry,
