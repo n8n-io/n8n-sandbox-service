@@ -18,9 +18,12 @@ import (
 const runnerCordonTimeout = 10 * time.Second
 
 type runnerResponse struct {
-	ID              string `json:"id"`
-	Healthy         bool   `json:"healthy"`
-	Cordoned        bool   `json:"cordoned"`
+	ID       string `json:"id"`
+	Healthy  bool   `json:"healthy"`
+	Cordoned bool   `json:"cordoned"`
+	// Empty and 0 unless cordoned and the owner is known.
+	CordonedBy      string `json:"cordoned_by"`
+	CordonedAt      int64  `json:"cordoned_at"`
 	CapacityTotal   int32  `json:"capacity_total"`
 	CapacityUsed    int32  `json:"capacity_used"`
 	CapacityStopped int32  `json:"capacity_stopped"`
@@ -44,7 +47,7 @@ func handleListRunners(reg registry.RunnerRegistry) http.HandlerFunc {
 		}
 		out := listRunnersResponse{Runners: make([]runnerResponse, 0, len(runners))}
 		for _, run := range runners {
-			out.Runners = append(out.Runners, runnerResponse{
+			resp := runnerResponse{
 				ID:              run.ID,
 				Healthy:         run.Healthy,
 				Cordoned:        run.Cordoned,
@@ -52,25 +55,36 @@ func handleListRunners(reg registry.RunnerRegistry) http.HandlerFunc {
 				CapacityUsed:    run.CapacityUsed,
 				CapacityStopped: run.CapacityStopped,
 				LastSeen:        run.LastSeen.Unix(),
-			})
+			}
+			// An owner without a cordon is one the runner hasn't reported yet,
+			// or no longer has.
+			if run.Cordoned && run.CordonedBy != "" {
+				resp.CordonedBy, resp.CordonedAt = run.CordonedBy, run.CordonedAt.Unix()
+			}
+			out.Runners = append(out.Runners, resp)
 		}
 		writeJSON(w, http.StatusOK, out)
 	}
 }
 
 type runnerCordonResponse struct {
-	ID       string `json:"id"`
-	Cordoned bool   `json:"cordoned"`
+	ID         string `json:"id"`
+	Cordoned   bool   `json:"cordoned"`
+	CordonedBy string `json:"cordoned_by"`
 }
 
 // handleSetRunnerCordon serves PUT (cordoned) and DELETE (not cordoned)
 // /admin/runners/{id}/cordon. The runner holds the state; the registry learns
-// it from the heartbeat the runner sends on the change.
+// it from the heartbeat the runner sends on the change. The cordon's owner is
+// the caller's role: an admin takes any cordon over, a scaler only changes its
+// own.
 func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, cordoned bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !requireAdminOrScaler(w, r) {
 			return
 		}
+		caller, _ := authFromContext(r.Context())
+		owner := string(caller.Role)
 		id := r.PathValue("id")
 		run, ok := reg.Get(id)
 		if !ok {
@@ -79,12 +93,30 @@ func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, c
 		}
 		fields := obs.FieldsFrom(r.Context())
 		fields.Add("runner_id", id)
-		if caller, ok := authFromContext(r.Context()); ok {
-			fields.Add("auth_role", string(caller.Role))
-		}
+		fields.Add("auth_role", owner)
 		// The Postgres registry keeps rows for runners that are long gone.
 		if time.Since(run.LastSeen) > cfg.HeartbeatGrace {
 			writeError(w, http.StatusServiceUnavailable, "runner unavailable")
+			return
+		}
+
+		// The owner is recorded before the runner is asked, so checking and
+		// claiming it is one step. If the runner then doesn't apply the
+		// cordon, its heartbeats clear the owner within about 30 s, unless
+		// the runner is cordoned already: then the new owner stays.
+		if cordoned {
+			claimed, err := reg.ClaimCordon(id, owner, caller.Role == roleAdmin)
+			if err != nil {
+				slog.ErrorContext(r.Context(), "claim runner cordon", "runner_id", id, "error", err)
+				writeError(w, http.StatusInternalServerError, "failed to record the cordon owner")
+				return
+			}
+			if !claimed {
+				writeError(w, http.StatusConflict, "runner cordoned by someone else")
+				return
+			}
+		} else if caller.Role != roleAdmin && cordonHeldByOther(run, owner) {
+			writeError(w, http.StatusConflict, "runner cordoned by someone else")
 			return
 		}
 
@@ -103,7 +135,37 @@ func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, c
 			}
 			return
 		}
+		if !cordoned {
+			released, err := reg.ReleaseCordon(id, owner, caller.Role == roleAdmin)
+			switch {
+			case err != nil:
+				// The heartbeats that report the uncordon clear the owner too.
+				slog.WarnContext(r.Context(), "release runner cordon", "runner_id", id, "error", err)
+			case !released:
+				// An admin took the cordon over after the check above, and the
+				// uncordon may have undone theirs.
+				slog.WarnContext(r.Context(), "runner cordon taken over during an uncordon, cordoning it again", "runner_id", id)
+				if _, err := runnerctl.SetCordon(ctx, run.ControlGRPCAddr, cfg.RunnerAPIKey, runnerControlTLS(cfg), id, true); err != nil {
+					slog.ErrorContext(r.Context(), "cordon runner again", "runner_id", id, "error", err)
+				}
+				writeError(w, http.StatusConflict, "runner cordoned by someone else")
+				return
+			}
+		}
 		fields.Add("cordoned", got)
-		writeJSON(w, http.StatusOK, runnerCordonResponse{ID: id, Cordoned: got})
+		resp := runnerCordonResponse{ID: id, Cordoned: got}
+		if got {
+			resp.CordonedBy = owner
+		}
+		writeJSON(w, http.StatusOK, resp)
 	}
+}
+
+// cordonHeldByOther reports whether the runner's cordon, or the claim on it,
+// belongs to someone other than owner. A cordon whose owner is unknown does.
+func cordonHeldByOther(run *registry.Runner, owner string) bool {
+	if run.CordonedBy == "" {
+		return run.Cordoned
+	}
+	return run.CordonedBy != owner
 }

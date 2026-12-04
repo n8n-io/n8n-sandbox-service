@@ -79,9 +79,9 @@ func NewPostgres(cfg config.PostgresConfig) (*PostgresStore, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: run runners schema: %w", err)
 	}
-	if _, err := db.Exec(postgresAddRunnerCordonedCol); err != nil {
+	if _, err := db.Exec(postgresAddRunnerCordonCols); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("store: add runners cordoned column: %w", err)
+		return nil, fmt.Errorf("store: add runners cordon columns: %w", err)
 	}
 	if _, err := db.Exec(postgresTenantsSchema); err != nil {
 		_ = db.Close()
