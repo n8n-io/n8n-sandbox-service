@@ -75,7 +75,7 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 }
 
 // publishOutcome retains the outputs of a done task unless a DELETE asked to
-// remove them, and marks the task finished. It returns the terminal event and
+// remove them, and marks them final. It returns the terminal event and
 // whether the output store took ownership of dir and root.
 func (d *Daemon) publishOutcome(id, dir string, taskRoot, root *os.Root, event taskEvent) (taskEvent, bool) {
 	done, isDone := event.(doneEvent)
@@ -83,9 +83,9 @@ func (d *Daemon) publishOutcome(id, dir string, taskRoot, root *os.Root, event t
 	if isDone && len(done.Outputs) > 0 && !d.outputDeletionRequested(id) {
 		event, retained = d.retainOutputs(dir, taskRoot, root, done)
 	}
-	// Mark the task finished before the client sees the terminal event, so a
-	// DELETE that follows it removes the outputs.
-	if d.releaseTask(id) {
+	// A DELETE from now on waits until the terminal event is sent and then
+	// removes the outputs, so the event never lists files that are gone.
+	if d.beginPublication(id) {
 		d.outputs.remove(id)
 		if isDone {
 			// The outputs are discarded, so a retention failure does not apply.
