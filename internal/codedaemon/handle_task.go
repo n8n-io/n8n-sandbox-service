@@ -70,19 +70,30 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if done, isDone := event.(doneEvent); isDone && len(done.Outputs) > 0 {
+	event, retained = d.publishOutcome(spec.TaskID, dir, taskRoot, root, event)
+	_ = stream.emit(event)
+}
+
+// publishOutcome retains the outputs of a done task unless a DELETE asked to
+// remove them, and marks the task finished. It returns the terminal event and
+// whether the output store took ownership of dir and root.
+func (d *Daemon) publishOutcome(id, dir string, taskRoot, root *os.Root, event taskEvent) (taskEvent, bool) {
+	done, isDone := event.(doneEvent)
+	retained := false
+	if isDone && len(done.Outputs) > 0 && !d.outputDeletionRequested(id) {
 		event, retained = d.retainOutputs(dir, taskRoot, root, done)
 	}
 	// Mark the task finished before the client sees the terminal event, so a
 	// DELETE that follows it removes the outputs.
-	if d.releaseTask(spec.TaskID) {
-		d.outputs.remove(spec.TaskID)
-		if done, isDone := event.(doneEvent); isDone {
+	if d.releaseTask(id) {
+		d.outputs.remove(id)
+		if isDone {
+			// The outputs are discarded, so a retention failure does not apply.
 			done.Outputs, done.OutputExpiresAt = []outputEntry{}, nil
 			event = done
 		}
 	}
-	_ = stream.emit(event)
+	return event, retained
 }
 
 // retainOutputs passes the task directory and root to the output store. It
