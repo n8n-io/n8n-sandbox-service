@@ -169,14 +169,44 @@ func TestCancelFinishedTaskRemovesOutputsAfterPublication(t *testing.T) {
 	if code := deleteStatus("publishing"); code != http.StatusAccepted {
 		t.Fatalf("publishing task status = %d", code)
 	}
-	if !d.releaseTask("publishing") {
+	if !d.beginPublication("publishing") {
 		t.Fatal("the handler was not told to remove the outputs")
 	}
-	if d.releaseTask("publishing") {
-		t.Fatal("a second release asked again to remove the outputs")
-	}
+	d.releaseTask("publishing")
 	if code := deleteStatus("publishing"); code != http.StatusNoContent {
 		t.Fatalf("finished task status = %d", code)
+	}
+}
+
+func TestCancelDuringPublicationWaitsForTerminalEvent(t *testing.T) {
+	d := testDaemon(t, Config{})
+	h := d.Handler()
+	if err := d.reserveTask("publishing"); err != nil {
+		t.Fatal(err)
+	}
+	d.markDispatched("publishing")
+	if d.beginPublication("publishing") {
+		t.Fatal("deletion reported although no DELETE was sent")
+	}
+	status := make(chan int, 1)
+	go func() {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/tasks/publishing", nil))
+		status <- w.Code
+	}()
+	select {
+	case code := <-status:
+		t.Fatalf("DELETE answered %d before the terminal event was sent", code)
+	case <-time.After(50 * time.Millisecond):
+	}
+	d.releaseTask("publishing") // The handler has sent the terminal event.
+	select {
+	case code := <-status:
+		if code != http.StatusNoContent {
+			t.Fatalf("status = %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("DELETE did not finish after the terminal event")
 	}
 }
 
