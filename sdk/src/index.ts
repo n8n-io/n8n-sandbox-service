@@ -35,6 +35,7 @@ export type {
   SharedVolume,
   PublishSharedVolumeOptions,
   PublishedSharedVolume,
+  ListSharedVolumesOptions,
   FileEntry,
   FileStat,
   ExecEvent,
