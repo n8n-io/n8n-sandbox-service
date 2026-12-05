@@ -20,7 +20,7 @@ All services are configured via environment variables. In the variables the API,
 | `SANDBOX_API_SCALER_KEYS` | *(empty)* | Comma-separated scaler API keys: `GET /admin/runners` and `PUT`/`DELETE /admin/runners/{id}/cordon` only ([security-model.md](security-model.md#scaler-keys)). Startup fails if a key is also in `SANDBOX_API_KEYS` or `SANDBOX_API_PROVISIONER_KEYS`. |
 | `SANDBOX_API_VOLUME_PUBLISHER_KEYS` | *(empty)* | Comma-separated volume publisher API keys: the `/shared-volumes` routes only ([security-model.md](security-model.md#volume-publisher-keys)). Startup fails if a key is also in `SANDBOX_API_KEYS`, `SANDBOX_API_PROVISIONER_KEYS` or `SANDBOX_API_SCALER_KEYS`. Without `SANDBOX_API_VOLUME_STORE` the routes answer these keys `501`, and startup logs a warning. |
 | `SANDBOX_API_RUNNER_REGISTRATION_TOKEN` | *(required)* | Shared secret; runners authenticate to the private gRPC registration service with `Authorization: Bearer …` |
-| `SANDBOX_API_RUNNER_API_KEY` | *(required)* | API key injected by the API when calling runner HTTP; the runner also requires the client certificate above |
+| `SANDBOX_API_RUNNER_API_KEY` | *(required)* | API key injected by the API when calling runner HTTP; the runner also requires the client certificate in `SANDBOX_API_RUNNER_CONTROL_GRPC_TLS_CERT_FILE` below |
 | `SANDBOX_API_LOG_LEVEL` | `info` | Minimum log severity (`debug`, `info`, `warn`, `error`; case-insensitive) |
 | `SANDBOX_API_LISTEN_ADDR` | `:8080` | Public HTTP listen address |
 | `SANDBOX_API_GRPC_LISTEN_ADDR` | `:9090` | Private gRPC listen address for runner registration streams |
