@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -133,6 +134,40 @@ func TestCodeTaskDeleteIsProxiedToRunner(t *testing.T) {
 	}
 	if want := "/sandboxes/" + codeProxySandboxID + "/tasks/t_1"; gotMethod != http.MethodDelete || gotPath != want {
 		t.Errorf("runner got %s %s, want DELETE %s", gotMethod, gotPath, want)
+	}
+}
+
+// The daemon answers 202 for a cancel, 204 for an output deletion, and 404
+// for an unknown task. The API relays each one as it is.
+func TestCodeTaskDeleteRelaysDaemonStatus(t *testing.T) {
+	const notFoundBody = `{"code":"not_found","message":"task not running"}`
+	statusByTaskID := map[string]int{"running": http.StatusAccepted, "finished": http.StatusNoContent, "unknown": http.StatusNotFound}
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		status := statusByTaskID[path.Base(r.URL.Path)]
+		if status == http.StatusNotFound {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(notFoundBody))
+			return
+		}
+		w.WriteHeader(status)
+	}))
+
+	router, s, _ := newCodeProxyTestGateway(t)
+	tenant := mintTenantKey(t, router, `{"name":"code"}`)
+	createCodeProxySandbox(t, s, codeProxySandboxID, tenant.Tenant.ID, runner.URL, store.KindCode, time.Now().Unix())
+
+	for taskID, want := range statusByTaskID {
+		req := httptest.NewRequest(http.MethodDelete, "/code/sandboxes/"+codeProxySandboxID+"/tasks/"+taskID, nil)
+		req.Header.Set("X-Api-Key", tenant.Key.APIKey)
+		rr := httptest.NewRecorder()
+		router.ServeHTTP(rr, req)
+		if rr.Code != want {
+			t.Errorf("task %q: status = %d, want %d: %s", taskID, rr.Code, want, rr.Body.String())
+		}
+		if want == http.StatusNotFound && rr.Body.String() != notFoundBody {
+			t.Errorf("task %q: body = %q, want the daemon's body", taskID, rr.Body.String())
+		}
 	}
 }
 
