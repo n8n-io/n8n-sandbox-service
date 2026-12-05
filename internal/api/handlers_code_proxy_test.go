@@ -136,6 +136,83 @@ func TestCodeTaskDeleteIsProxiedToRunner(t *testing.T) {
 	}
 }
 
+func getTaskOutput(router http.Handler, id, apiKey, taskAndFile string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/code/sandboxes/"+id+"/tasks/"+taskAndFile, nil)
+	req.Header.Set("X-Api-Key", apiKey)
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+	return rr
+}
+
+func TestCodeTaskOutputIsProxiedToRunner(t *testing.T) {
+	var gotMethod, gotPath, gotKey string
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath, gotKey = r.Method, r.URL.Path, r.Header.Get("X-Api-Key")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write([]byte("file"))
+	}))
+
+	router, s, activity := newCodeProxyTestGateway(t)
+	tenant := mintTenantKey(t, router, `{"name":"code"}`)
+	stale := time.Now().Unix() - 60
+	createCodeProxySandbox(t, s, codeProxySandboxID, tenant.Tenant.ID, runner.URL, store.KindCode, stale)
+
+	rr := getTaskOutput(router, codeProxySandboxID, tenant.Key.APIKey, "t_1/outputs/bin/a%20b.txt")
+	if rr.Code != http.StatusOK || rr.Body.String() != "file" {
+		t.Fatalf("got %d %q, want the runner's file", rr.Code, rr.Body.String())
+	}
+	if ct := rr.Header().Get("Content-Type"); ct != "application/octet-stream" {
+		t.Errorf("Content-Type = %q, want application/octet-stream", ct)
+	}
+	if want := "/sandboxes/" + codeProxySandboxID + "/tasks/t_1/outputs/bin/a b.txt"; gotMethod != http.MethodGet || gotPath != want {
+		t.Errorf("runner got %s %q, want GET %q", gotMethod, gotPath, want)
+	}
+	if gotKey != "runner-key" {
+		t.Errorf("runner X-Api-Key = %q, want the runner key, not the tenant's", gotKey)
+	}
+
+	activity.write()
+	if rec := mustGet(t, s, codeProxySandboxID); rec.LastActiveAt <= stale {
+		t.Errorf("last_active_at = %d, want a fresh timestamp", rec.LastActiveAt)
+	}
+}
+
+// The upstream counter proves each refusal happens before anything leaves the
+// API.
+func TestCodeTaskOutputRefusesInvalidRequests(t *testing.T) {
+	var upstreamHits atomic.Int64
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamHits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	router, s, _ := newCodeProxyTestGateway(t)
+	a := mintTenantKey(t, router, `{"name":"a"}`)
+	b := mintTenantKey(t, router, `{"name":"b"}`)
+	createCodeProxySandbox(t, s, codeProxySandboxID, a.Tenant.ID, runner.URL, store.KindCode, time.Now().Unix())
+
+	for _, tc := range []struct {
+		name, taskAndFile, key string
+		want                   int
+	}{
+		{"other tenant's sandbox", "t_1/outputs/result.json", b.Key.APIKey, http.StatusNotFound},
+		{"invalid task id", "bad.id/outputs/result.json", a.Key.APIKey, http.StatusBadRequest},
+		{"no file path", "t_1/outputs/", a.Key.APIKey, http.StatusBadRequest},
+		{"encoded parent directory", "t_1/outputs/%2e%2e%2fsecret", a.Key.APIKey, http.StatusBadRequest},
+		{"encoded backslash", "t_1/outputs/a%5Cb", a.Key.APIKey, http.StatusBadRequest},
+		{"path too long", "t_1/outputs/" + strings.Repeat("a", 1025), a.Key.APIKey, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if rr := getTaskOutput(router, codeProxySandboxID, tc.key, tc.taskAndFile); rr.Code != tc.want {
+				t.Fatalf("status = %d, want %d: %s", rr.Code, tc.want, rr.Body.String())
+			}
+		})
+	}
+	if n := upstreamHits.Load(); n != 0 {
+		t.Fatalf("runner hits = %d, want 0", n)
+	}
+}
+
 // Neither direction is buffered: the runner reads the first part of the upload
 // while the client still holds the rest, and the client reads the first event
 // while the runner still holds the last.

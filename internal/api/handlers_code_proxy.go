@@ -20,6 +20,18 @@ type codeProxyRoute struct {
 	maxBody int64
 	// withTaskID adds the {taskId} path value to runnerSuffix, after a check.
 	withTaskID bool
+	// withOutputFile adds the {taskId} and {path} path values to runnerSuffix.
+	withOutputFile bool
+}
+
+// outputFileSuffix returns the path of a task output file after runnerSuffix.
+// It reports false when the task ID or the file path of r is not valid.
+func outputFileSuffix(r *http.Request) (string, bool) {
+	taskID, filePath := r.PathValue("taskId"), r.PathValue("path")
+	if !codetask.ValidTaskID(taskID) || !codetask.ValidFilePath(filePath) {
+		return "", false
+	}
+	return "/" + taskID + "/outputs/" + filePath, true
 }
 
 // codeSandboxProxyHandler proxies code sandbox routes to the sandbox's runner.
@@ -40,6 +52,14 @@ func codeSandboxProxyHandler(s codeSandboxStore, cfg *config.APIConfig, transpor
 					return
 				}
 				runnerSuffix += "/" + taskID
+			}
+			if route.withOutputFile {
+				suffix, ok := outputFileSuffix(r)
+				if !ok {
+					writeError(w, http.StatusBadRequest, "invalid task id or output path")
+					return
+				}
+				runnerSuffix += suffix
 			}
 
 			rec, err := s.GetCodeSandbox(id)
