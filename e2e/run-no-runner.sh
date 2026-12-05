@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts only the API (no runner containers). Requires SANDBOX_API_RUNNER_REGISTRATION_TOKEN on the API.
+# Starts only the API (no runner containers). Requires SANDBOX_API_RUNNER_REGISTRATION_TOKEN and SANDBOX_API_RUNNER_API_KEY on the API.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -14,6 +14,7 @@ NETWORK_NAME="sandbox-e2e-net-norunner-$$"
 PORT="${PORT:-18080}"
 API_KEY="test"
 REG_TOKEN="${SANDBOX_API_RUNNER_REGISTRATION_TOKEN:-e2e-reg-token}"
+RUNNER_API_KEY="${SANDBOX_API_RUNNER_API_KEY:-e2e-runner-key}"
 TLS_DIR="${E2E_TLS_DIR:-$(mktemp -d)}"
 TLS_DIR_OWNED=0
 if [[ -z "${E2E_TLS_DIR:-}" ]]; then
@@ -60,6 +61,7 @@ API_DOCKER_RUN+=(
 	-e "SANDBOX_API_PROVISIONER_KEYS=$E2E_PROVISIONER_API_KEY"
 	-e "SANDBOX_API_SCALER_KEYS=$E2E_SCALER_API_KEY"
 	-e "SANDBOX_API_RUNNER_REGISTRATION_TOKEN=$REG_TOKEN"
+	-e "SANDBOX_API_RUNNER_API_KEY=$RUNNER_API_KEY"
 	-e "SANDBOX_API_GRPC_TLS_CERT_FILE=/grpc-tls/grpc-server.crt"
 	-e "SANDBOX_API_GRPC_TLS_KEY_FILE=/grpc-tls/grpc-server.key"
 	-e "SANDBOX_API_GRPC_TLS_CLIENT_CA_FILE=/grpc-tls/ca.crt"
