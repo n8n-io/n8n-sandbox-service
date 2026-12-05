@@ -26,6 +26,7 @@ func setRequiredGRPCMTLS(t *testing.T) {
 func TestLoadAPIParsesDefaults(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	setRequiredGRPCMTLS(t)
 
 	cfg, err := LoadAPI()
@@ -113,6 +114,7 @@ func TestLoadAPIParsesDefaults(t *testing.T) {
 func TestLoadAPIHeartbeatGraceFromEnv(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_RUNNER_HEARTBEAT_GRACE", "90s")
 	setRequiredGRPCMTLS(t)
 
@@ -128,6 +130,7 @@ func TestLoadAPIHeartbeatGraceFromEnv(t *testing.T) {
 func TestLoadAPIScalerURLTrimsTrailingSlash(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_SCALER_URL", " http://scaler.internal:8090// ")
 	setRequiredGRPCMTLS(t)
 
@@ -143,6 +146,7 @@ func TestLoadAPIScalerURLTrimsTrailingSlash(t *testing.T) {
 func TestLoadAPIDefaultMaxSandboxesFromEnv(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_DEFAULT_MAX_SANDBOXES", "10")
 	setRequiredGRPCMTLS(t)
 
@@ -171,6 +175,7 @@ func TestLoadAPIMaxTaskInputBytes(t *testing.T) {
 		t.Run(tc.value, func(t *testing.T) {
 			t.Setenv("SANDBOX_API_KEYS", "test-key")
 			t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+			t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 			t.Setenv("SANDBOX_API_MAX_TASK_INPUT_BYTES", tc.value)
 			setRequiredGRPCMTLS(t)
 
@@ -196,6 +201,7 @@ func TestLoadAPIRejectsInvalidDefaultMaxSandboxes(t *testing.T) {
 		t.Run(v, func(t *testing.T) {
 			t.Setenv("SANDBOX_API_KEYS", "test-key")
 			t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+			t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 			t.Setenv("SANDBOX_API_DEFAULT_MAX_SANDBOXES", v)
 			setRequiredGRPCMTLS(t)
 
@@ -209,6 +215,7 @@ func TestLoadAPIRejectsInvalidDefaultMaxSandboxes(t *testing.T) {
 func TestLoadAPIRejectsInvalidHeartbeatGrace(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_RUNNER_HEARTBEAT_GRACE", "0s")
 	setRequiredGRPCMTLS(t)
 
@@ -220,6 +227,7 @@ func TestLoadAPIRejectsInvalidHeartbeatGrace(t *testing.T) {
 func TestLoadAPIParsesLogLevel(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_LOG_LEVEL", "debug")
 	setRequiredGRPCMTLS(t)
 
@@ -235,6 +243,7 @@ func TestLoadAPIParsesLogLevel(t *testing.T) {
 func TestLoadAPIRejectsInvalidLogLevel(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_LOG_LEVEL", "trace")
 	setRequiredGRPCMTLS(t)
 
@@ -247,6 +256,7 @@ func TestLoadAPIParsesProvisionerKeys(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "admin-a, admin-b")
 	t.Setenv("SANDBOX_API_PROVISIONER_KEYS", " prov-a,,prov-b ")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	setRequiredGRPCMTLS(t)
 
 	cfg, err := LoadAPI()
@@ -267,6 +277,7 @@ func TestLoadAPIProvisionerKeysOptional(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_PROVISIONER_KEYS", "")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	setRequiredGRPCMTLS(t)
 
 	cfg, err := LoadAPI()
@@ -282,6 +293,7 @@ func TestLoadAPIRejectsProvisionerKeyThatIsAlsoAdmin(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "shared,admin-only")
 	t.Setenv("SANDBOX_API_PROVISIONER_KEYS", "prov-only,shared")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	setRequiredGRPCMTLS(t)
 
 	if _, err := LoadAPI(); err == nil {
@@ -294,6 +306,7 @@ func TestLoadAPIRejectsProvisionerKeysWithUnlimitedDefaultQuota(t *testing.T) {
 	t.Setenv("SANDBOX_API_PROVISIONER_KEYS", "prov-key")
 	t.Setenv("SANDBOX_API_DEFAULT_MAX_SANDBOXES", "0")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	setRequiredGRPCMTLS(t)
 
 	if _, err := LoadAPI(); err == nil {
@@ -311,6 +324,7 @@ func TestLoadAPIParsesScalerKeys(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "admin-key")
 	t.Setenv("SANDBOX_API_SCALER_KEYS", " scaler-a,,scaler-b ")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	setRequiredGRPCMTLS(t)
 
 	cfg, err := LoadAPI()
@@ -331,6 +345,7 @@ func TestLoadAPIScalerKeysOptional(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_SCALER_KEYS", "")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	setRequiredGRPCMTLS(t)
 
 	cfg, err := LoadAPI()
@@ -346,6 +361,7 @@ func TestLoadAPIRejectsScalerKeyInAnotherSet(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "admin-key")
 	t.Setenv("SANDBOX_API_PROVISIONER_KEYS", "prov-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	setRequiredGRPCMTLS(t)
 
 	for _, shared := range []string{"admin-key", "prov-key"} {
@@ -404,6 +420,7 @@ func TestLoadAPIRejectsVolumePublisherKeyInAnotherSet(t *testing.T) {
 func TestLoadAPIRequiresAPIKeys(t *testing.T) {
 	os.Unsetenv("SANDBOX_API_KEYS")
 	os.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "x")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	defer os.Unsetenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN")
 
 	if _, err := LoadAPI(); err == nil {
@@ -414,6 +431,7 @@ func TestLoadAPIRequiresAPIKeys(t *testing.T) {
 func TestLoadAPIRejectsPartialGRPCTLS(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_GRPC_TLS_CERT_FILE", "/tmp/x.crt")
 	t.Setenv("SANDBOX_API_GRPC_TLS_KEY_FILE", "")
 	t.Setenv("SANDBOX_API_GRPC_TLS_CLIENT_CA_FILE", "")
@@ -429,6 +447,7 @@ func TestLoadAPIRejectsPartialGRPCTLS(t *testing.T) {
 func TestLoadAPIRejectsPartialRunnerControlGRPCTLS(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_GRPC_TLS_CERT_FILE", "/tmp/api-grpc.crt")
 	t.Setenv("SANDBOX_API_GRPC_TLS_KEY_FILE", "/tmp/api-grpc.key")
 	t.Setenv("SANDBOX_API_GRPC_TLS_CLIENT_CA_FILE", "/tmp/api-grpc-ca.crt")
@@ -451,9 +470,21 @@ func TestLoadAPIRequiresRegistrationToken(t *testing.T) {
 	}
 }
 
+func TestLoadAPIRequiresRunnerAPIKey(t *testing.T) {
+	t.Setenv("SANDBOX_API_KEYS", "test-key")
+	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "")
+	setRequiredGRPCMTLS(t)
+
+	if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "SANDBOX_API_RUNNER_API_KEY") {
+		t.Errorf("expected LoadAPI() to fail on missing SANDBOX_API_RUNNER_API_KEY, got %v", err)
+	}
+}
+
 func TestLoadAPIIdleDeleteAfterZeroDisablesDelete(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_IDLE_STOP_AFTER", "1h")
 	t.Setenv("SANDBOX_API_IDLE_DELETE_AFTER", "0")
 	setRequiredGRPCMTLS(t)
@@ -478,6 +509,7 @@ func TestLoadAPIIdleDeleteAfterZeroDisablesDelete(t *testing.T) {
 func TestLoadAPIIdleTTLZeroDisablesDefaults(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_IDLE_STOP_AFTER", "0")
 	t.Setenv("SANDBOX_API_IDLE_DELETE_AFTER", "0")
 	setRequiredGRPCMTLS(t)
@@ -500,6 +532,7 @@ func TestLoadAPIIdleTTLZeroDisablesDefaults(t *testing.T) {
 func TestLoadAPIRejectsNegativeIdleDeleteAfter(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_IDLE_DELETE_AFTER", "-1s")
 	setRequiredGRPCMTLS(t)
 
@@ -513,6 +546,7 @@ func TestLoadAPIRejectsNegativeIdleDeleteAfter(t *testing.T) {
 func TestLoadAPIIdleSweepConcurrencyKeepsLockPoolAboveIt(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_IDLE_SWEEP_CONCURRENCY", "16")
 	setRequiredGRPCMTLS(t)
 
@@ -533,6 +567,7 @@ func TestLoadAPIRejectsOutOfRangeIdleSweepConcurrency(t *testing.T) {
 		t.Run(v, func(t *testing.T) {
 			t.Setenv("SANDBOX_API_KEYS", "test-key")
 			t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+			t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 			t.Setenv("SANDBOX_API_IDLE_SWEEP_CONCURRENCY", v)
 			setRequiredGRPCMTLS(t)
 
@@ -548,6 +583,7 @@ func TestLoadAPIActivityWriteIntervalAndMaxResponseActivity(t *testing.T) {
 		t.Helper()
 		t.Setenv("SANDBOX_API_KEYS", "test-key")
 		t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+		t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 		setRequiredGRPCMTLS(t)
 	}
 
@@ -614,6 +650,7 @@ func TestLoadAPIKeyCacheTTL(t *testing.T) {
 		t.Helper()
 		t.Setenv("SANDBOX_API_KEYS", "test-key")
 		t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+		t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 		setRequiredGRPCMTLS(t)
 	}
 
@@ -654,6 +691,7 @@ func TestLoadAPIKeyCacheTTL(t *testing.T) {
 func TestLoadAPIDefaultStoreIsSQLite(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	setRequiredGRPCMTLS(t)
 
 	cfg, err := LoadAPI()
@@ -668,6 +706,7 @@ func TestLoadAPIDefaultStoreIsSQLite(t *testing.T) {
 func TestLoadAPIPostgresStoreRequiresFields(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_STORE", "postgres")
 	setRequiredGRPCMTLS(t)
 
@@ -695,6 +734,7 @@ func TestLoadAPIPostgresStoreRequiresFields(t *testing.T) {
 func TestLoadAPIMetricsListenAddrFromEnv(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_METRICS_LISTEN_ADDR", ":9100")
 	setRequiredGRPCMTLS(t)
 
@@ -733,6 +773,7 @@ func TestLoadAPIMetricsListenAddrSamePortStaysOnMainListener(t *testing.T) {
 		t.Run(tc.listen+"_"+tc.metrics, func(t *testing.T) {
 			t.Setenv("SANDBOX_API_KEYS", "test-key")
 			t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+			t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 			t.Setenv("SANDBOX_API_LISTEN_ADDR", tc.listen)
 			t.Setenv("SANDBOX_API_METRICS_LISTEN_ADDR", tc.metrics)
 			setRequiredGRPCMTLS(t)
@@ -754,6 +795,7 @@ func TestLoadAPIMetricsListenAddrSamePortStaysOnMainListener(t *testing.T) {
 func TestLoadAPIMetricsListenAddrFollowsCustomListenAddr(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_LISTEN_ADDR", "127.0.0.1:8080")
 	setRequiredGRPCMTLS(t)
 
@@ -778,6 +820,7 @@ func TestLoadAPIRejectsMetricsListenAddrHostMismatchOnSamePort(t *testing.T) {
 		t.Run(tc.listen+"_"+tc.metrics, func(t *testing.T) {
 			t.Setenv("SANDBOX_API_KEYS", "test-key")
 			t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+			t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 			t.Setenv("SANDBOX_API_LISTEN_ADDR", tc.listen)
 			t.Setenv("SANDBOX_API_METRICS_LISTEN_ADDR", tc.metrics)
 			setRequiredGRPCMTLS(t)
@@ -792,6 +835,7 @@ func TestLoadAPIRejectsMetricsListenAddrHostMismatchOnSamePort(t *testing.T) {
 func TestLoadAPIRejectsMetricsListenAddrOnGRPCPort(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_METRICS_LISTEN_ADDR", ":9090")
 	setRequiredGRPCMTLS(t)
 
@@ -805,6 +849,7 @@ func TestLoadAPIRejectsMetricsListenAddrOnNamedGRPCPort(t *testing.T) {
 	// be recognized as the socket it resolves to.
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_GRPC_LISTEN_ADDR", ":https")
 	t.Setenv("SANDBOX_API_METRICS_LISTEN_ADDR", ":443")
 	setRequiredGRPCMTLS(t)
@@ -819,6 +864,7 @@ func TestLoadAPIRejectsInvalidMetricsListenAddr(t *testing.T) {
 		t.Run(v, func(t *testing.T) {
 			t.Setenv("SANDBOX_API_KEYS", "test-key")
 			t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+			t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 			t.Setenv("SANDBOX_API_METRICS_LISTEN_ADDR", v)
 			setRequiredGRPCMTLS(t)
 
@@ -834,6 +880,7 @@ func TestLoadAPIMetricsListenAddrLoadsWhenMetricsDisabled(t *testing.T) {
 	// addr from api.config, so the combination must load and only warn.
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	t.Setenv("SANDBOX_API_METRICS_LISTEN_ADDR", ":9100")
 	t.Setenv("SANDBOX_API_METRICS_ENABLED", "false")
 	setRequiredGRPCMTLS(t)
@@ -903,6 +950,7 @@ func setRequiredAPIEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
 	setRequiredGRPCMTLS(t)
 }
 
