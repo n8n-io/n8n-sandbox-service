@@ -38,10 +38,15 @@ type Config struct {
 	// stderr that reach the daemon log. Non-positive uses the default of 16.
 	RuntimeLogWrites int
 	MaxTimeout       time.Duration // Service cap on the execution budget a request sets.
+	OutputTTL        time.Duration // How long outputs are available after publication.
+	RetainedBytes    int           // Total retained output budget across tasks.
 }
 
 func LoadConfig() (Config, error) {
-	cfg := Config{ListenAddr: ":8081", MaxConcurrency: 1, RuntimeLogWrites: defaultRuntimeLogWrites}
+	cfg := Config{
+		ListenAddr: ":8081", MaxConcurrency: 1, RuntimeLogWrites: defaultRuntimeLogWrites,
+		OutputTTL: defaultOutputTTL, RetainedBytes: defaultRetainedBytes,
+	}
 	envvar.String("CODE_DAEMON_LISTEN_ADDR", &cfg.ListenAddr)
 	if err := envvar.Bool("CODE_DAEMON_ALLOW_LOCAL_CLIENTS", &cfg.AllowLocalClients); err != nil {
 		return Config{}, err
@@ -58,6 +63,12 @@ func LoadConfig() (Config, error) {
 		return Config{}, err
 	}
 	if cfg.MaxTimeout, err = loadMaxTaskTimeout(); err != nil {
+		return Config{}, err
+	}
+	if err := envvar.DurationBetween("CODE_DAEMON_OUTPUT_TTL", &cfg.OutputTTL, time.Millisecond, 24*time.Hour); err != nil {
+		return Config{}, err
+	}
+	if err := envvar.IntBetween("CODE_DAEMON_MAX_RETAINED_OUTPUT_BYTES", &cfg.RetainedBytes, 1, 1<<40); err != nil { // 1 TiB
 		return Config{}, err
 	}
 	return cfg, nil
