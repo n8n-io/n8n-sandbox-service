@@ -131,6 +131,7 @@ These variables are parsed by the Docker/sysbox runner entrypoint.
 | `SANDBOX_RUNNER_DOCKER_CODE_IMAGE` | *(required with code sandboxes)* | Docker image used for code sandbox containers. It runs the [code daemon](#code-daemon) on port `8081`. Pulled at startup only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code`. The runner is not ready until the pull succeeds |
 | `SANDBOX_RUNNER_DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon endpoint used by the runner; must be `unix://` |
 | `SANDBOX_RUNNER_ENABLE_CGROUPS` | `true` | Whether Docker resource limits are applied |
+| `SANDBOX_RUNNER_DOCKER_PRUNE_OLD_IMAGES` | `true` | After the startup pull, remove other tags of the configured image repositories that do not point at a configured image. Docker keeps an image a container still uses, and images pulled by digest are not removed. `false` keeps old images, so a persistent Docker data root grows with every release |
 | `SANDBOX_RUNNER_DEFAULT_MEMORY_MB` | `512` | Default Docker memory limit per sandbox in megabytes. A code sandbox gets its `memoryMb` instead |
 | `SANDBOX_RUNNER_DEFAULT_CPU_PERCENT` | `100` | Default Docker CPU limit as a percentage of one core. A code sandbox gets `SANDBOX_RUNNER_CODE_CPU_PERCENT` instead |
 | `SANDBOX_RUNNER_DEFAULT_PIDS_MAX` | `256` | Default Docker process count limit per sandbox |

@@ -58,6 +58,7 @@ data:
   SANDBOX_RUNNER_DEFAULT_PIDS_MAX: "256"
   SANDBOX_RUNNER_DEFAULT_DISK_QUOTA_MB: "0"
   SANDBOX_RUNNER_ENABLE_CGROUPS: "true"
+  SANDBOX_RUNNER_DOCKER_PRUNE_OLD_IMAGES: "true"
 ---
 # Source: n8n-sandbox-service/templates/api-pvc.yaml
 apiVersion: v1
