@@ -40,6 +40,9 @@ func TestLoadConfigParsesDefaults(t *testing.T) {
 	if cfg.DNSServers != nil {
 		t.Errorf("expected no DNSServers by default, got %v", cfg.DNSServers)
 	}
+	if !cfg.PruneOldImages {
+		t.Error("expected PruneOldImages true by default")
+	}
 }
 
 func TestLoadConfigParsesDNSServers(t *testing.T) {

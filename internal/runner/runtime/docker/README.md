@@ -32,6 +32,9 @@ containers direct access to the host Docker daemon.
   in the background and retries with backoff until they are available.
 - Reports readiness only after all images are present and Docker is
   reachable.
+- Then removes older tags of the configured image repositories whose image is
+  not a configured one, unless `SANDBOX_RUNNER_DOCKER_PRUNE_OLD_IMAGES=false`.
+  A failed removal, for example of an image a container uses, is logged only.
 - Reports capacity from the current managed container count.
 - Applies default memory, CPU, PID, and optional disk quota limits on create.
 - Drops every Linux capability, restores none, and sets `no-new-privileges`.

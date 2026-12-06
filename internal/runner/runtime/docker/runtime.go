@@ -274,13 +274,17 @@ func (m *Runtime) pullImageWithRetry(ctx context.Context, image string) bool {
 	}
 }
 
-// Prepare pulls the images for future sandbox creation and starts watching for
-// guest deaths. The watcher starts before the images are pulled, not after: a
-// pull can take minutes and retries forever, and a runner that served a
-// sandbox while not watching would restart it silently.
+// Prepare pulls the images for future sandbox creation, removes the images of
+// older releases, and starts watching for guest deaths. The watcher starts
+// before the images are pulled, not after: a pull can take minutes and retries
+// forever, and a runner that served a sandbox while not watching would restart
+// it silently.
 func (m *Runtime) Prepare(ctx context.Context) {
 	go m.watchGuestDeaths(ctx)
 	m.pullImages(ctx)
+	if m.imagesReady.Load() && m.config.PruneOldImages {
+		m.pruneOldImages(ctx)
+	}
 }
 
 // Ready reports whether the Docker-backed runtime can accept sandbox work. It
