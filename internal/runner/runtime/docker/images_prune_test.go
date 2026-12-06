@@ -94,11 +94,13 @@ func TestPruneOldImagesRemovesOldTagsOnly(t *testing.T) {
 
 func TestPruneOldImagesFailedRemovalDoesNotStopPrune(t *testing.T) {
 	backend := newPruneBackend()
+	backend.idsByReference["n8nio/sandbox:0.9.0"] = "sha256:older-sandbox"
+	backend.referencesByRepository["n8nio/sandbox"] = "n8nio/sandbox:2.0.0\nn8nio/sandbox:1.0.0\nn8nio/sandbox:0.9.0\n"
 	backend.rmiErrorsByReference = map[string]error{"n8nio/sandbox:1.0.0": errors.New("image is being used by container")}
 	newPruneRuntime(backend, true).pruneOldImages(context.Background())
 
-	if !slices.Contains(backend.rmiReferences, "registry:5000/code:1.0.0") {
-		t.Fatalf("removed %v, want the code image removed after the failed rmi", backend.rmiReferences)
+	if !slices.Contains(backend.rmiReferences, "n8nio/sandbox:0.9.0") {
+		t.Fatalf("rmi of %v, want n8nio/sandbox:0.9.0 removed after the failed rmi of n8nio/sandbox:1.0.0", backend.rmiReferences)
 	}
 }
 
