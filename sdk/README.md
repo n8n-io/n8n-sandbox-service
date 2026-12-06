@@ -141,19 +141,28 @@ await client.deleteCodeSandboxByName('scope-1');
 
 ### Shared volumes
 
-`publishSharedVolume` publishes a tar file, plain or gzip-compressed, as a [shared volume](https://github.com/n8n-io/n8n-sandbox-service/blob/main/docs/API.md#shared-volumes). It needs an admin or volume publisher key. `digest` is `sha256:` and the SHA-256 of the file in lowercase hex.
+Shared volume routes require an admin or volume publisher key (tenant keys receive `403`). `publishSharedVolume` publishes a tar, plain or gzip-compressed, as a [shared volume](https://github.com/n8n-io/n8n-sandbox-service/blob/main/docs/API.md#shared-volumes). Pass either `tarPath` with its `digest` (streams from disk) or in-memory `body` bytes (the service hashes the bytes as sent; `digest` is computed when omitted and verified when provided).
 
 ```ts
+// Publish from disk (streams the file)
 const { created, volume } = await client.publishSharedVolume({
   digest: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
   name: 'n8n-assistant-2.45.5',
   tarPath: '/path/to/bundle.tar',
 });
+
+// Or publish bytes in memory (digest computed automatically)
+await client.publishSharedVolume({ body: tarBytes, name: 'n8n-assistant-2.45.5' });
+
+// Look up by digest or by name, and delete (404 treated as success)
+const fetched = await client.getSharedVolume(volume.digest);
+const [byName] = await client.listSharedVolumes({ name: 'n8n-assistant-2.45.5' });
+await client.deleteSharedVolume(volume.digest);
 ```
 
-It first asks the service for the digest. When the service has the digest, it does not upload if the volume has the same name or if no `name` is given, and `created` is then `false`. If not, it streams the file from disk. A publish that the service refuses fails with a `SandboxServiceError` that has the `reason` of the service, such as `volume_store_disabled`, `name_taken` or `name_mismatch`. An invalid `digest` throws an `Error`, and when an upload is needed, a file that is missing or not readable fails with the error of the file system.
+`publishSharedVolume` first asks the service for the digest. When the service already has it with the same name (or no `name` is given), it skips the upload and returns `created: false`; if it has another name, it fails with `name_mismatch` without uploading. Otherwise it uploads with no request timeout.
 
-The upload is retried like any idempotent method, and each retry sends the file again. A retry after a broken connection can fail with `publish_in_progress` while the first upload still finishes on the service. Call `publishSharedVolume` again later: it does not upload when the volume is ready. The request timeout does not apply to the upload. Aborting `signal` stops the requests and their retries.
+Uploads retry on `409 publish_in_progress`, `429`, `503` (`no_capacity`, `publish_interrupted`) and transport errors, honouring `Retry-After` up to 60 s within `retry.attempts`. The `429` and `503` retries follow `retry.retryOnStatuses` (which defaults to `[429, 503]`). Aborting `signal` stops the requests and their retries.
 
 ### Execute commands
 
