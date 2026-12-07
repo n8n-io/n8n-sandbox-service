@@ -9,13 +9,18 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o /out/api ./cmd/api
 
 FROM alpine:3.24
 
+# These ids (uid 100, gid 101) are the ones releases up to 1.17.0 used. Their
+# data stays writable. busybox adds an unused klogd user on the first free ids,
+# which would take these ids, so remove it first.
+RUN (deluser klogd 2>/dev/null || true) \
+    && addgroup -S -g 101 sandbox-api \
+    && adduser -S -u 100 -G sandbox-api sandbox-api
+
 RUN apk upgrade --no-cache \
     && apk add --no-cache tini ca-certificates bash openssl
 
 COPY --from=builder /out/api /usr/local/bin/sandbox-api
 COPY scripts/bootstrap-mtls.sh /usr/local/bin/bootstrap-mtls.sh
-
-RUN addgroup -S sandbox-api && adduser -S -G sandbox-api sandbox-api
 
 RUN mkdir -p /var/lib/n8n-sandbox-api && chown sandbox-api:sandbox-api /var/lib/n8n-sandbox-api
 
@@ -24,6 +29,6 @@ ENV SANDBOX_API_GRPC_LISTEN_ADDR=:9090
 
 EXPOSE 8080 9090
 
-USER sandbox-api:sandbox-api
+USER 100:101
 
 ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/sandbox-api"]
