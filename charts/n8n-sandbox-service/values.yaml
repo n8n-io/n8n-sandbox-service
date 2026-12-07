@@ -218,6 +218,11 @@ api:
     accessModes:
       - ReadWriteOnce
 
+  # Deployment update strategy, rendered as given. Empty uses the chart
+  # default: with persistence, an update adds no surge pod, so the new pod
+  # starts after the old pod starts to stop.
+  strategy: {}
+
   # Shares the local volume store (api.config.volumeStore=local) between API
   # pods. With both existingClaim and existingSecret set,
   # api.config.store=postgres and api.persistence.enabled=false, local allows
