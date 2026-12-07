@@ -20,6 +20,11 @@ func TestImageRepository(t *testing.T) {
 		"registry:5000/n8nio/sandbox@sha256:abc": "registry:5000/n8nio/sandbox",
 		"n8nio/sandbox":                          "n8nio/sandbox",
 		"sandbox-image":                          "sandbox-image",
+		"docker.io/n8nio/sandbox:1.2.3":          "n8nio/sandbox",
+		"index.docker.io/n8nio/sandbox:1.2.3":    "n8nio/sandbox",
+		"docker.io/library/sandbox:1":            "sandbox",
+		"docker.io/n8nio/sandbox@sha256:abc":     "n8nio/sandbox",
+		"ghcr.io/n8n-io/sandbox:1":               "ghcr.io/n8n-io/sandbox",
 	} {
 		if got := imageRepository(ref); got != want {
 			t.Errorf("imageRepository(%q) = %q, want %q", ref, got, want)
@@ -101,6 +106,20 @@ func TestPruneOldImagesFailedRemovalDoesNotStopPrune(t *testing.T) {
 
 	if !slices.Contains(backend.rmiReferences, "n8nio/sandbox:0.9.0") {
 		t.Fatalf("rmi of %v, want n8nio/sandbox:0.9.0 removed after the failed rmi of n8nio/sandbox:1.0.0", backend.rmiReferences)
+	}
+}
+
+// Docker lists a Docker Hub image under its familiar name, so a configured
+// docker.io/ image must be looked up without the host.
+func TestPruneOldImagesFindsDockerHubImagesByFamiliarName(t *testing.T) {
+	backend := newPruneBackend()
+	backend.idsByReference["docker.io/n8nio/sandbox:2.0.0"] = "sha256:new-sandbox"
+	runtime := newPruneRuntime(backend, true)
+	runtime.config.SandboxImage = "docker.io/n8nio/sandbox:2.0.0"
+	runtime.pruneOldImages(context.Background())
+
+	if !slices.Contains(backend.rmiReferences, "n8nio/sandbox:1.0.0") {
+		t.Fatalf("rmi of %v, want n8nio/sandbox:1.0.0 removed", backend.rmiReferences)
 	}
 }
 

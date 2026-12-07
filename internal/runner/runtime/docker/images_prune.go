@@ -11,9 +11,17 @@ import (
 // imageNoTag is the tag `docker image ls` prints for an image without one.
 const imageNoTag = "<none>"
 
-// imageRepository returns ref without its tag and digest.
+// imageRepository returns ref without its tag and digest, in the familiar form
+// that `docker image ls --filter reference=` matches: without the Docker Hub
+// host and its `library/` namespace.
 func imageRepository(ref string) string {
 	ref, _, _ = strings.Cut(ref, "@")
+	for _, hubHost := range []string{"docker.io/", "index.docker.io/"} {
+		if familiar, found := strings.CutPrefix(ref, hubHost); found {
+			ref = strings.TrimPrefix(familiar, "library/")
+			break
+		}
+	}
 	// A colon before the last slash is a registry port, not a tag.
 	if colon := strings.LastIndex(ref, ":"); colon > strings.LastIndex(ref, "/") {
 		ref = ref[:colon]
