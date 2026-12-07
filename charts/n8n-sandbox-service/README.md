@@ -147,6 +147,8 @@ The runner always gets a volume for the inner Docker daemon's data root, so its 
 
 The volume mounts at `/var/lib/docker`, or at `/var/lib/docker-pool` when `runner.config.defaultDiskQuotaMb` is above 0. See [Disk Quotas](#disk-quotas).
 
+The runner removes sandbox images of older releases at start. Set `runner.config.pruneOldImages: "false"` to keep them; a persistent volume then grows by about 1.3 GB per release.
+
 ## Disk Quotas
 
 `runner.config.defaultDiskQuotaMb` above 0 caps the writable layer of each sandbox. To enforce the cap, the runner allocates a loopback xfs image, mounts it with `prjquota` at `/var/lib/docker`, and runs the inner Docker daemon against that mount.
