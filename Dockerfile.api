@@ -9,8 +9,9 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o /out/api ./cmd/api
 
 FROM alpine:3.24
 
-# Fixed ids keep data from earlier releases writable. busybox adds an unused
-# klogd user on the first free ids (100/101), so remove it first.
+# These ids (uid 100, gid 101) are the ones releases up to 1.17.0 used. Their
+# data stays writable. busybox adds an unused klogd user on the first free ids,
+# which would take these ids, so remove it first.
 RUN (deluser klogd 2>/dev/null || true) \
     && addgroup -S -g 101 sandbox-api \
     && adduser -S -u 100 -G sandbox-api sandbox-api
