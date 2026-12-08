@@ -582,7 +582,7 @@ List files in a sandbox directory.
 ]
 ```
 
-**Errors:** `400` invalid id, `404` directory not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, or `path` is not a directory when `recursive` is not `true`, `404` directory not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -607,7 +607,7 @@ Download a file from a sandbox.
 
 Raw file contents.
 
-**Errors:** `400` invalid id or missing path, `404` file not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing path or path is a directory, `404` file not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -637,7 +637,7 @@ Upload (write) a file to a sandbox.
 
 **Response:** `200 OK`
 
-**Errors:** `400` invalid id or missing path, `409` file exists (when `overwrite=false`), `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing path or path is a directory, `409` file exists (when `overwrite=false`), `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -675,7 +675,7 @@ Entries are written in order. The first one that fails stops the request, and th
 {"files": 150, "bytes": 123456}
 ```
 
-**Errors:** `400` invalid id, missing path, unreadable archive or refused entry, `404` sandbox not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing path, path is not a directory, unreadable archive or refused entry, `404` sandbox not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -705,7 +705,7 @@ Append data to a file in a sandbox. Creates the file if it doesn't exist.
 
 **Response:** `200 OK`
 
-**Errors:** `400` invalid id or missing path, `404` path not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing path or path is a directory, `404` path not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -732,7 +732,7 @@ Delete a file or directory from a sandbox.
 
 **Response:** `204 No Content`
 
-**Errors:** `400` invalid id or missing path, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing path or a parent in `path` is not a directory, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -770,7 +770,7 @@ Copy a file or directory within a sandbox.
 
 **Response:** `200 OK`
 
-**Errors:** `400` invalid id, missing src/dest, `404` source not found, `409` destination exists, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing src/dest, `dest` has a file as a parent or `src` and `dest` are a directory and a file, `404` source not found, `409` destination exists, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -808,7 +808,7 @@ Move (rename) a file or directory within a sandbox.
 
 **Response:** `200 OK`
 
-**Errors:** `400` invalid id, missing src/dest, `404` source not found, `409` destination exists, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing src/dest, `dest` has a file as a parent or `src` and `dest` are a directory and a file, `404` source not found, `409` destination exists, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -834,7 +834,7 @@ Create a directory in a sandbox.
 
 **Response:** `201 Created`
 
-**Errors:** `400` invalid id or missing path, `409` directory already exists, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing path or a parent in `path` is not a directory, `409` directory already exists, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -870,7 +870,7 @@ Get file or directory metadata.
 
 `exists()` can be derived: a `200` means the file exists, a `404` means it doesn't.
 
-**Errors:** `400` invalid id or missing path, `404` file not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
+**Errors:** `400` invalid id, missing path or a parent in `path` is not a directory, `404` file not found, `429` [too many requests in progress](#http-429--too-many-requests-in-progress)
 
 **Example:**
 
@@ -914,7 +914,7 @@ Return the current code sandbox of a name, or create one. The client picks the n
 
 Unknown fields return `400`. The service applies `memoryMb`, and stores the other settings but does not apply them yet. The CPU limit comes from the runner configuration. Every code sandbox has egress `none` and is ephemeral (see `POST /sandboxes`).
 
-Runners create code sandboxes only when `SANDBOX_RUNNER_CODE_SANDBOXES_ENABLED` is `true` ([configuration](configuration.md#shared-runner-config)).
+Runners create code sandboxes only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code` ([configuration](configuration.md#shared-runner-config)).
 
 A create for a name that already has a current sandbox returns that sandbox with `200` if the settings are equal. If any setting differs, it returns `409` with reason `sandbox_settings_mismatch`. Concurrent creates of one name get the same sandbox. If two API replicas create it at the same time, the one saved second is deleted from its runner. A sandbox past its idle window is deleted, and the name gets a new sandbox.
 
@@ -973,7 +973,7 @@ This route does not wake a stopped sandbox. A stopped sandbox has no running tas
 - `id` — Code sandbox UUID
 - `taskId` — The `taskId` of the task spec
 
-**Response:** `202 Accepted` when the cancel is requested. The response does not wait for the task to stop. `204 No Content` when the task has finished: the daemon removes the task's output files at once. A task that has finished but has not sent its terminal event yet also gets `202`. The daemon then removes its output files, and that event lists none. The same applies to a task that finishes while it is being cancelled. Without a `DELETE`, the daemon removes output files after [`CODE_DAEMON_OUTPUT_TTL`](configuration.md#code-daemon).
+**Response:** `202 Accepted` when the cancel is requested. The response does not wait for the task to stop. `204 No Content` when the task has finished: the daemon removes the task's output files at once. If the daemon is sending the terminal event, the response waits until it is sent. A task that has finished but has not sent its terminal event yet also gets `202`. The daemon then discards its output files, and that event is `done` with no outputs, never `output_limit`. The same applies to a task that finishes while it is being cancelled. Without a `DELETE`, the daemon removes output files after [`CODE_DAEMON_OUTPUT_TTL`](configuration.md#code-daemon).
 
 **Errors:** `400` invalid id, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, or no task with this id (body `{"code":"not_found","message":"task not running"}`), `429` too many `DELETE`s in progress, `502` no runner for the sandbox, `503` runner or daemon not available.
 

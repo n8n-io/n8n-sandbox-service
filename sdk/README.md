@@ -91,7 +91,7 @@ A `RequestTimeoutError` is a `SandboxServiceError` with `status` `0`, so it is r
 
 The timeout covers the transfer of the body, so it also applies to file reads and writes. Set a higher value or `0` on a client that makes slow transfers.
 
-The timeout does not apply to `exec`, `resumeExecution` and `runCodeTask`, because their responses are streams. For `exec` and `runCodeTask`, use their abort signal. It also does not apply to `writeFiles`, because the time of its upload depends on its size.
+The timeout does not apply to `exec`, `resumeExecution` and `runCodeTask`, because their responses are streams. For `exec` and `runCodeTask`, use their abort signal. It also does not apply to `writeFiles` and to the upload of `publishSharedVolume`, because the time of an upload depends on its size.
 
 ### Code sandboxes
 
@@ -152,6 +152,31 @@ A sandbox ID that is not a UUID, or an output path that the service does not acc
 await client.deleteCodeSandbox(code.id);
 await client.deleteCodeSandboxByName('scope-1');
 ```
+
+### Shared volumes
+
+Shared volume routes require an admin or volume publisher key (tenant keys receive `403`). `publishSharedVolume` publishes a tar, plain or gzip-compressed, as a [shared volume](https://github.com/n8n-io/n8n-sandbox-service/blob/main/docs/API.md#shared-volumes). Pass either `tarPath` with its `digest` (streams from disk) or in-memory `body` bytes (the service hashes the bytes as sent; `digest` is computed when omitted and verified when provided).
+
+```ts
+// Publish from disk (streams the file)
+const { created, volume } = await client.publishSharedVolume({
+  digest: 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+  name: 'n8n-assistant-2.45.5',
+  tarPath: '/path/to/bundle.tar',
+});
+
+// Or publish bytes in memory (digest computed automatically)
+await client.publishSharedVolume({ body: tarBytes, name: 'n8n-assistant-2.45.5' });
+
+// Look up by digest or by name, and delete (404 treated as success)
+const fetched = await client.getSharedVolume(volume.digest);
+const [byName] = await client.listSharedVolumes({ name: 'n8n-assistant-2.45.5' });
+await client.deleteSharedVolume(volume.digest);
+```
+
+`publishSharedVolume` first asks the service for the digest. When the service already has it with the same name (or no `name` is given), it skips the upload and returns `created: false`; if it has another name, it fails with `name_mismatch` without uploading. Otherwise it uploads with no request timeout.
+
+Uploads retry on `409 publish_in_progress`, `429`, `503` (`no_capacity`, `publish_interrupted`) and transport errors, honouring `Retry-After` up to 60 s within `retry.attempts`. The `429` and `503` retries follow `retry.retryOnStatuses` (which defaults to `[429, 503]`). Aborting `signal` stops the requests and their retries.
 
 ### Execute commands
 

@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createServer, type AddressInfo } from "node:net";
+import { PassThrough, Readable } from "node:stream";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { RequestTimeoutError, SandboxServiceError } from "../src/errors.js";
 import { HttpClient } from "../src/http.js";
 import { startTestServer, type TestServer } from "./helpers.js";
@@ -535,5 +537,148 @@ describe("HttpClient", () => {
       await redirecting.close();
       await target.close();
     }
+  });
+
+  describe("uploadStream", () => {
+    const content = Buffer.alloc(8 * 1024 * 1024, 1);
+    let uploadServer: TestServer | undefined;
+
+    afterEach(async () => {
+      uploadServer?.server.closeAllConnections();
+      await uploadServer?.close();
+      uploadServer = undefined;
+    });
+
+    async function uploadClient(
+      handler: Parameters<typeof startTestServer>[0],
+      requestTimeoutMs?: number,
+    ): Promise<HttpClient> {
+      uploadServer = await startTestServer(handler);
+      return new HttpClient(uploadServer.baseUrl, undefined, { baseDelayMs: 0 }, requestTimeoutMs);
+    }
+
+    it("does not open the body when the signal is aborted", async () => {
+      const client = await uploadClient((_req, res) => res.end());
+      const openBody = vi.fn(() => Readable.from([content]));
+      const abort = new AbortController();
+      abort.abort();
+
+      await expect(
+        client.uploadStream("PUT", "/upload", openBody, { signal: abort.signal }),
+      ).rejects.toMatchObject({ status: 0 });
+      expect(openBody).not.toHaveBeenCalled();
+    });
+
+    it("ignores an error of the body after the attempt ends", async () => {
+      const client = await uploadClient((_req, res) => res.end());
+      const body = new PassThrough();
+      const abort = new AbortController();
+      const openBody = () => {
+        abort.abort();
+        return body;
+      };
+
+      await expect(
+        client.uploadStream("PUT", "/upload", openBody, { signal: abort.signal }),
+      ).rejects.toBeInstanceOf(SandboxServiceError);
+      expect(body.destroyed).toBe(true);
+      // Without a listener, this error would be unhandled and fail the run.
+      body.emit("error", new Error("late"));
+    });
+
+    it("gives each attempt a new body and destroys it", async () => {
+      const received: number[] = [];
+      const client = await uploadClient((req, res) => {
+        let bytes = 0;
+        req.on("data", (chunk: Buffer) => {
+          bytes += chunk.length;
+        });
+        req.on("end", () => {
+          received.push(bytes);
+          res.writeHead(received.length === 1 ? 503 : 201, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true }));
+        });
+      });
+      const bodies: Readable[] = [];
+      const openBody = () => {
+        bodies.push(Readable.from([content]));
+        return bodies[bodies.length - 1];
+      };
+
+      await expect(client.uploadStream("PUT", "/upload", openBody)).resolves.toEqual({
+        data: { ok: true },
+        status: 201,
+      });
+      expect(received).toEqual([content.length, content.length]);
+      expect(bodies.map((body) => body.destroyed)).toEqual([true, true]);
+    });
+
+    it("fails with an answer that the service sends before it reads the body", async () => {
+      const refusal = JSON.stringify({ error: "name is taken", code: 409, reason: "name_taken" });
+      let connections = 0;
+      // Like the service, it answers, does not read the body, and closes 500 ms later.
+      const early = createServer((socket) => {
+        connections += 1;
+        socket.on("error", () => {});
+        socket.once("data", () => {
+          socket.pause();
+          socket.end(
+            "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n" +
+              `Content-Length: ${refusal.length}\r\n\r\n${refusal}`,
+          );
+          setTimeout(() => socket.resetAndDestroy(), 500);
+        });
+      });
+      await new Promise<void>((resolve) => early.listen(0, "127.0.0.1", resolve));
+      const { port } = early.address() as AddressInfo;
+      const client = new HttpClient(`http://127.0.0.1:${port}`, undefined, { baseDelayMs: 0 });
+      const bodies: Readable[] = [];
+      const openBody = () => {
+        bodies.push(Readable.from([content, content, content, content]));
+        return bodies[bodies.length - 1];
+      };
+
+      try {
+        await expect(
+          client.uploadStream("PUT", "/upload", openBody, {
+            headers: { "Content-Length": String(4 * content.length) },
+          }),
+        ).rejects.toMatchObject({ status: 409, reason: "name_taken" });
+        expect(connections).toBe(1);
+        expect(bodies.map((body) => body.destroyed)).toEqual([true]);
+      } finally {
+        await new Promise((resolve) => early.close(resolve));
+      }
+    });
+
+    it("destroys the body when the signal is aborted during the upload", async () => {
+      const abort = new AbortController();
+      // The request gets no response.
+      const client = await uploadClient(() => abort.abort());
+      const body = new PassThrough();
+      body.write(content);
+
+      await expect(
+        client.uploadStream("PUT", "/upload", () => body, { signal: abort.signal }),
+      ).rejects.toMatchObject({ status: 0 });
+      expect(body.destroyed).toBe(true);
+    });
+
+    it("does not apply the request timeout to the upload", async () => {
+      const requestTimeoutMs = 20;
+      const client = await uploadClient((req, res) => {
+        req.resume();
+        req.on("end", () => {
+          setTimeout(() => {
+            res.writeHead(201, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: true }));
+          }, 5 * requestTimeoutMs);
+        });
+      }, requestTimeoutMs);
+
+      await expect(
+        client.uploadStream("PUT", "/upload", () => Readable.from([content])),
+      ).resolves.toEqual({ data: { ok: true }, status: 201 });
+    });
   });
 });

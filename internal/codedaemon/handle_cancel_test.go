@@ -1,11 +1,14 @@
 package codedaemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -167,13 +170,77 @@ func TestCancelFinishedTaskRemovesOutputsAfterPublication(t *testing.T) {
 	if code := deleteStatus("publishing"); code != http.StatusAccepted {
 		t.Fatalf("publishing task status = %d", code)
 	}
-	if !d.releaseTask("publishing") {
+	if !d.beginPublication("publishing") {
 		t.Fatal("the handler was not told to remove the outputs")
 	}
-	if d.releaseTask("publishing") {
-		t.Fatal("a second release asked again to remove the outputs")
-	}
+	d.releaseTask("publishing")
 	if code := deleteStatus("publishing"); code != http.StatusNoContent {
 		t.Fatalf("finished task status = %d", code)
+	}
+}
+
+func TestCancelDuringPublicationWaitsForTerminalEvent(t *testing.T) {
+	d := testDaemon(t, Config{})
+	h := d.Handler()
+	if err := d.reserveTask("publishing"); err != nil {
+		t.Fatal(err)
+	}
+	d.markDispatched("publishing")
+	if d.beginPublication("publishing") {
+		t.Fatal("deletion reported although no DELETE was sent")
+	}
+	deleteStatus := func(ctx context.Context) int {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodDelete, "/tasks/publishing", nil))
+		return w.Code
+	}
+	// A DELETE that waits for the terminal event ends with its context, for
+	// example at daemon shutdown. A DELETE that does not wait answers 204.
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if code := deleteStatus(ended); code != http.StatusServiceUnavailable {
+		t.Fatalf("status before the terminal event = %d, want 503", code)
+	}
+	d.releaseTask("publishing") // The handler has sent the terminal event.
+	if code := deleteStatus(t.Context()); code != http.StatusNoContent {
+		t.Fatalf("status after the terminal event = %d, want 204", code)
+	}
+}
+
+func TestCancelBeforePublicationSkipsRetention(t *testing.T) {
+	// The outputs do not fit, so retaining them would fail with output_limit.
+	d := testDaemon(t, Config{RetainedBytes: 1})
+	if err := d.reserveTask("cancelled"); err != nil {
+		t.Fatal(err)
+	}
+	d.markDispatched("cancelled")
+	if _, ok := d.requestOutputDeletion("cancelled"); !ok {
+		t.Fatal("deletion not recorded")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"in", "out"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	taskRoot, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taskRoot.Close()
+	root, err := taskRoot.OpenRoot("out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	done := newDoneEvent("cancelled", json.RawMessage(`null`), []outputEntry{{Path: "a", Size: 10}})
+	event, retained := d.publishOutcome("cancelled", dir, taskRoot, root, done)
+	got, isDone := event.(doneEvent)
+	if retained || !isDone || len(got.Outputs) != 0 || got.OutputExpiresAt != nil {
+		t.Fatalf("event = %+v, retained = %v; want done without outputs", event, retained)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "in")); err != nil {
+		t.Fatalf("inputs touched although retention was skipped: %v", err)
 	}
 }

@@ -70,6 +70,11 @@ type Config struct {
 	// where the runner cannot read the sysctl. No effect on newer kernels.
 	// Parsed from SANDBOX_RUNNER_DOCKER_ACK_BR_NETFILTER_IS_LOADED (default false).
 	AckBridgeNetfilterLoaded bool
+
+	// PruneOldImages removes images of older releases from the configured
+	// image repositories once the runner pulled its images.
+	// Parsed from SANDBOX_RUNNER_DOCKER_PRUNE_OLD_IMAGES (default true).
+	PruneOldImages bool
 }
 
 const envAckBridgeNetfilter = "SANDBOX_RUNNER_DOCKER_ACK_BR_NETFILTER_IS_LOADED"
@@ -82,6 +87,7 @@ func defaultConfig() Config {
 		DefaultPidsMax:    defaultPidsMax,
 		DiskQuotaActive:   defaultDiskQuotaInactive,
 		EnableCgroups:     defaultEnableCgroups,
+		PruneOldImages:    true,
 	}
 }
 
@@ -92,9 +98,6 @@ func LoadConfig() (Config, error) {
 	envvar.String("SANDBOX_RUNNER_DOCKER_HOST", &cfg.Host)
 
 	cfg.SandboxImage = envvar.Get("SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE")
-	if cfg.SandboxImage == "" {
-		return Config{}, fmt.Errorf("SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE must be set")
-	}
 	cfg.CodeImage = envvar.Get("SANDBOX_RUNNER_DOCKER_CODE_IMAGE")
 
 	if err := envvar.PositiveInt("SANDBOX_RUNNER_DEFAULT_MEMORY_MB", &cfg.DefaultMemoryMB); err != nil {
@@ -113,6 +116,9 @@ func LoadConfig() (Config, error) {
 		return Config{}, err
 	}
 	if err := envvar.Bool("SANDBOX_RUNNER_ENABLE_CGROUPS", &cfg.EnableCgroups); err != nil {
+		return Config{}, err
+	}
+	if err := envvar.Bool("SANDBOX_RUNNER_DOCKER_PRUNE_OLD_IMAGES", &cfg.PruneOldImages); err != nil {
 		return Config{}, err
 	}
 	if err := envvar.Bool(envAckBridgeNetfilter, &cfg.AckBridgeNetfilterLoaded); err != nil {

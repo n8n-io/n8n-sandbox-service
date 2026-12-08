@@ -1,5 +1,6 @@
 import axios, { type AxiosInstance, type Method, isAxiosError, isCancel } from "axios";
 import type { Readable } from "node:stream";
+import { destroyStreams } from "./code-tasks/multipart";
 import { RequestTimeoutError, SandboxServiceError, createErrorFromResponse } from "./errors";
 import type { RetryOptions } from "./types";
 
@@ -7,7 +8,7 @@ import type { RetryOptions } from "./types";
  * When to retry a failed request:
  * - `idempotent`: only for idempotent methods, and for any method on a `429`.
  * - `always`: also for other methods, such as a POST that is safe to repeat.
- * - `never`: send the request once, such as for a stream body.
+ * - `never`: send the request once, such as for a stream body that cannot be opened again.
  */
 export type RetryMode = "never" | "idempotent" | "always";
 
@@ -54,6 +55,13 @@ function toRequestTimeoutMs(requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): numb
 /** The most of an error body that a streamed request reads. */
 const MAX_ERROR_BODY_BYTES = 64 * 1024; // 64 KiB
 
+/** @throws {SandboxServiceError} when the signal is aborted */
+function failIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw new SandboxServiceError("Request aborted", 0);
+  }
+}
+
 export class HttpClient {
   private readonly instance: AxiosInstance;
   private readonly retry: NormalizedRetryOptions;
@@ -81,6 +89,15 @@ export class HttpClient {
   }
 
   async requestJson<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
+    const { data } = await this.requestJsonWithStatus<T>(method, path, options);
+    return data;
+  }
+
+  async requestJsonWithStatus<T>(
+    method: Method,
+    path: string,
+    options: RequestOptions = {},
+  ): Promise<{ data: T; status: number }> {
     return this.withRetry(
       async () =>
         this.withinRequestTimeout(options, async (signal) => {
@@ -92,7 +109,7 @@ export class HttpClient {
             headers: options.headers,
             signal,
           });
-          return response.data;
+          return { data: response.data, status: response.status };
         }),
       method,
       options.signal,
@@ -186,6 +203,41 @@ export class HttpClient {
   }
 
   /**
+   * Sends a new stream from `openBody` as the request body of each attempt, and
+   * destroys it when the attempt ends. No request timeout applies.
+   * @throws {SandboxServiceError} before `openBody` is called, when the signal is aborted
+   */
+  async uploadStream<T>(
+    method: Method,
+    path: string,
+    openBody: () => Readable,
+    options: Omit<RequestOptions, "data" | "withoutRequestTimeout"> = {},
+  ): Promise<{ data: T; status: number }> {
+    return this.withRetry(
+      async () => {
+        failIfAborted(options.signal);
+        const body = openBody();
+        try {
+          const response = await this.instance.request<T>({
+            method,
+            url: path,
+            data: body,
+            params: options.params,
+            headers: options.headers,
+            signal: options.signal,
+          });
+          return { data: response.data, status: response.status };
+        } finally {
+          destroyStreams([body]);
+        }
+      },
+      method,
+      options.signal,
+      options.retry,
+    );
+  }
+
+  /**
    * Runs one attempt of a request with a signal that also aborts at the request
    * timeout, unless the request opts out. The timeout covers the whole response, so
    * it is not for stream responses.
@@ -255,8 +307,13 @@ export class HttpClient {
    * particular status.
    */
   retryDelayFor(error: SandboxServiceError, attempt: number): number | undefined {
-    if (attempt >= this.retry.attempts) return undefined;
     if (!this.retry.retryOnStatuses.has(error.status)) return undefined;
+    return this.retryBackoffMs(attempt);
+  }
+
+  /** Backoff delay for retry `attempt` (0-based), or undefined when `attempts` is exhausted. */
+  retryBackoffMs(attempt: number): number | undefined {
+    if (attempt >= this.retry.attempts) return undefined;
     return this.retryDelayMs(attempt);
   }
 

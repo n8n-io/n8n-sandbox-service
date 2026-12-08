@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,11 +16,17 @@ import (
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
-func codeRuntime(t *testing.T, enabled bool) (*Runtime, *fakeDockerBackend, *[]string) {
+var (
+	generalKind     = runnerruntime.Kinds{runnerruntime.KindGeneral: {}}
+	codeKind        = runnerruntime.Kinds{runnerruntime.KindCode: {}}
+	generalCodeKind = runnerruntime.Kinds{runnerruntime.KindGeneral: {}, runnerruntime.KindCode: {}}
+)
+
+func codeRuntime(t *testing.T, kinds runnerruntime.Kinds) (*Runtime, *fakeDockerBackend, *[]string) {
 	t.Helper()
 	events := []string{}
 	backend := &fakeDockerBackend{events: &events, containerID: "container-1", ip: "172.19.0.2"}
-	runnerConfig := &config.Config{CodeSandboxesEnabled: enabled, CodeCPUPercent: 50, CodeMaxMemoryMB: 2048}
+	runnerConfig := &config.Config{SandboxKinds: kinds, CodeCPUPercent: 50, CodeMaxMemoryMB: 2048}
 	m := newRuntime(runnerConfig, Config{SandboxImage: "sandbox-image", CodeImage: "code-image", DefaultMemoryMB: 512, DefaultCPUPercent: 100, DefaultPidsMax: 256}, backend)
 	m.imagesReady.Store(true)
 	m.applyPolicy = func(string, string, string, string, int, bool) error { return nil }
@@ -40,7 +47,7 @@ func codeOptions() *runnerruntime.CreateOptions {
 }
 
 func TestCreateCodeSandboxUsesCodeImageAndLimits(t *testing.T) {
-	m, backend, events := codeRuntime(t, true)
+	m, backend, events := codeRuntime(t, codeKind)
 
 	if _, err := m.CreateSandbox(context.Background(), "sandbox-id-1234", codeOptions()); err != nil {
 		t.Fatalf("CreateSandbox() failed: %v", err)
@@ -70,7 +77,7 @@ func TestCreateCodeSandboxUsesCodeImageAndLimits(t *testing.T) {
 }
 
 func TestCreateGeneralSandboxIgnoresCodeSettings(t *testing.T) {
-	m, backend, _ := codeRuntime(t, true)
+	m, backend, _ := codeRuntime(t, generalCodeKind)
 
 	if _, err := m.CreateSandbox(context.Background(), "sandbox-id-1234", nil); err != nil {
 		t.Fatalf("CreateSandbox() failed: %v", err)
@@ -84,18 +91,21 @@ func TestCreateGeneralSandboxIgnoresCodeSettings(t *testing.T) {
 func TestCreateCodeSandboxRefusedBeforeCreate(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
-		enabled     bool
+		kinds       runnerruntime.Kinds
+		options     *runnerruntime.CreateOptions
 		imagesReady bool
 		want        error
 	}{
-		{"disabled", false, true, runnerruntime.ErrCodeSandboxesUnsupported},
-		{"images not ready", true, false, errImagesNotReady},
+		{"code disabled", generalKind, codeOptions(), true, runnerruntime.ErrCodeSandboxesUnsupported},
+		{"general disabled", codeKind, nil, true, runnerruntime.ErrGeneralSandboxesUnsupported},
+		{"images not ready", codeKind, codeOptions(), false, errImagesNotReady},
+		{"code disabled, images not ready", generalKind, codeOptions(), false, runnerruntime.ErrCodeSandboxesUnsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, backend, _ := codeRuntime(t, tc.enabled)
+			m, backend, _ := codeRuntime(t, tc.kinds)
 			m.imagesReady.Store(tc.imagesReady)
 
-			if _, err := m.CreateSandbox(context.Background(), "sandbox-id-1234", codeOptions()); !errors.Is(err, tc.want) {
+			if _, err := m.CreateSandbox(context.Background(), "sandbox-id-1234", tc.options); !errors.Is(err, tc.want) {
 				t.Fatalf("CreateSandbox() error = %v, want %v", err, tc.want)
 			}
 			if backend.isCreated() {
@@ -105,10 +115,41 @@ func TestCreateCodeSandboxRefusedBeforeCreate(t *testing.T) {
 	}
 }
 
-func TestNewRequiresCodeImageWhenEnabled(t *testing.T) {
-	_, err := New(&config.Config{CodeSandboxesEnabled: true}, Config{SandboxImage: "sandbox-image"})
-	if err == nil {
-		t.Fatal("New() succeeded without a code image")
+func TestCheckImagesRequiresOnlyTheImagesOfTheEnabledKinds(t *testing.T) {
+	const sandboxImageVar, codeImageVar = "SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE", "SANDBOX_RUNNER_DOCKER_CODE_IMAGE"
+	for _, tc := range []struct {
+		name    string
+		kinds   runnerruntime.Kinds
+		cfg     Config
+		wantErr string
+	}{
+		{"general without sandbox image", generalKind, Config{CodeImage: "code-image"}, sandboxImageVar},
+		{"general without code image", generalKind, Config{SandboxImage: "sandbox-image"}, ""},
+		{"code without code image", codeKind, Config{SandboxImage: "sandbox-image"}, codeImageVar},
+		{"code without sandbox image", codeKind, Config{CodeImage: "code-image"}, ""},
+		{"both without sandbox image", generalCodeKind, Config{CodeImage: "code-image"}, sandboxImageVar},
+		{"both without code image", generalCodeKind, Config{SandboxImage: "sandbox-image"}, codeImageVar},
+		{"both with both images", generalCodeKind, Config{SandboxImage: "sandbox-image", CodeImage: "code-image"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkImages(tc.kinds, tc.cfg)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("checkImages() = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("checkImages() = %v, want an error about %s", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestNewChecksImagesBeforeDocker(t *testing.T) {
+	_, err := New(&config.Config{SandboxKinds: codeKind}, Config{SandboxImage: "sandbox-image"})
+	if err == nil || !strings.Contains(err.Error(), "SANDBOX_RUNNER_DOCKER_CODE_IMAGE") {
+		t.Fatalf("New() = %v, want an error about SANDBOX_RUNNER_DOCKER_CODE_IMAGE", err)
 	}
 }
 
@@ -174,31 +215,33 @@ func (p *pullRecorder) images() []string {
 	return slices.Clone(p.pulled)
 }
 
-func TestPreparePullsCodeImageOnlyWhenEnabled(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
+func TestPreparePullsTheImagesOfTheEnabledKinds(t *testing.T) {
+	for _, tc := range []struct {
+		kinds runnerruntime.Kinds
+		want  []string
+	}{
+		{generalKind, []string{"sandbox-image"}},
+		{codeKind, []string{"code-image"}},
+		{generalCodeKind, []string{"code-image", "sandbox-image"}},
+	} {
 		backend := &pullRecorder{fakeDockerBackend: &fakeDockerBackend{events: &[]string{}}}
-		m := newRuntime(&config.Config{CodeSandboxesEnabled: enabled}, Config{SandboxImage: "sandbox-image", CodeImage: "code-image"}, backend)
+		m := newRuntime(&config.Config{SandboxKinds: tc.kinds}, Config{SandboxImage: "sandbox-image", CodeImage: "code-image"}, backend)
 		ctx, cancel := context.WithCancel(context.Background())
 		m.Prepare(ctx)
 		cancel()
 
-		want := []string{"sandbox-image"}
-		if enabled {
-			want = append(want, "code-image")
-		}
 		got := backend.images()
 		slices.Sort(got)
-		slices.Sort(want)
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("enabled = %v: pulled %v, want %v", enabled, got, want)
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("kinds = %s: pulled %v, want %v", tc.kinds, got, tc.want)
 		}
 		if err := m.Ready(context.Background()); err != nil {
-			t.Fatalf("enabled = %v: Ready() = %v", enabled, err)
+			t.Fatalf("kinds = %s: Ready() = %v", tc.kinds, err)
 		}
 		select {
 		case <-m.ReadyCh():
 		default:
-			t.Fatalf("enabled = %v: ReadyCh() is not closed", enabled)
+			t.Fatalf("kinds = %s: ReadyCh() is not closed", tc.kinds)
 		}
 	}
 }
@@ -208,7 +251,7 @@ func TestPreparePullsCodeImageOnlyWhenEnabled(t *testing.T) {
 func TestReadyWaitsForEveryImage(t *testing.T) {
 	for _, blocked := range []string{"sandbox-image", "code-image"} {
 		backend := &pullRecorder{fakeDockerBackend: &fakeDockerBackend{events: &[]string{}}, blocked: map[string]bool{blocked: true}}
-		m := newRuntime(&config.Config{CodeSandboxesEnabled: true}, Config{SandboxImage: "sandbox-image", CodeImage: "code-image"}, backend)
+		m := newRuntime(&config.Config{SandboxKinds: generalCodeKind}, Config{SandboxImage: "sandbox-image", CodeImage: "code-image"}, backend)
 		ctx, cancel := context.WithCancel(context.Background())
 		prepared := make(chan struct{})
 		go func() {

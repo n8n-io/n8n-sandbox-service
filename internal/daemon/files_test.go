@@ -444,6 +444,9 @@ func TestFileOpStatusCode(t *testing.T) {
 
 	_, invalidArchive := HandleFileArchive(base, strings.NewReader("not a tar"))
 	_, pathEscapes := HandleFileArchive(dir, bytes.NewReader(buildTar(t, tarFile("link/a.txt", "x"))))
+	const recursive = false
+	const overwrite = true
+	_, notDirectory := HandleFileList(file, recursive, "")
 	_, notFound := HandleFileStat(filepath.Join(base, "missing"))
 	_, invalidArgument := HandleFileStat("a\x00b")
 	_, notFoundUnderAlreadyExists := HandleFileStat(filepath.Join(base, "already exists", "missing"))
@@ -468,6 +471,8 @@ func TestFileOpStatusCode(t *testing.T) {
 		{"move: destination inside source", HandleFileMove(dir, filepath.Join(dir, "child"), false), http.StatusBadRequest},
 		{"invalid argument", invalidArgument, http.StatusBadRequest},
 		{"directory not empty", HandleFileDelete(dir, false, false), http.StatusBadRequest},
+		{"write: target is a directory", HandleFileWrite(dir, nil, 0, overwrite), http.StatusBadRequest},
+		{"list: target is a file", notDirectory, http.StatusBadRequest},
 		{"mkdir of an existing directory", HandleFileMkdir(dir, false), http.StatusInternalServerError},
 		{"permission error under a path containing not found", permission, http.StatusInternalServerError},
 		{"not found under a path containing already exists", notFoundUnderAlreadyExists, http.StatusNotFound},

@@ -19,7 +19,12 @@ func (d *Daemon) handleCancel(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !ok:
 		writeTaskRejection(w, http.StatusNotFound, "not_found", "task not running")
-	case state == taskFinished:
+	case state == taskPublishing || state == taskFinished:
+		// Remove the outputs only after the terminal event that lists them.
+		if !d.awaitPublication(r.Context(), id) {
+			http.Error(w, "daemon shutting down", http.StatusServiceUnavailable)
+			return
+		}
 		d.outputs.remove(id)
 		w.WriteHeader(http.StatusNoContent)
 	default:

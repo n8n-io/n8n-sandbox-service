@@ -57,6 +57,7 @@ data:
   SANDBOX_RUNNER_DEFAULT_PIDS_MAX: {{ $runner.config.defaultPidsMax | quote }}
   SANDBOX_RUNNER_DEFAULT_DISK_QUOTA_MB: {{ $runner.config.defaultDiskQuotaMb | quote }}
   SANDBOX_RUNNER_ENABLE_CGROUPS: {{ $runner.config.enableCgroups | quote }}
+  SANDBOX_RUNNER_DOCKER_PRUNE_OLD_IMAGES: {{ $runner.config.pruneOldImages | quote }}
   {{- if $runner.config.dockerStorageDriver }}
   SANDBOX_RUNNER_DOCKER_STORAGE_DRIVER: {{ $runner.config.dockerStorageDriver | quote }}
   {{- end }}

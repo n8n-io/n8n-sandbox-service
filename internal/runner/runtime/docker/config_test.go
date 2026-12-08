@@ -40,6 +40,9 @@ func TestLoadConfigParsesDefaults(t *testing.T) {
 	if cfg.DNSServers != nil {
 		t.Errorf("expected no DNSServers by default, got %v", cfg.DNSServers)
 	}
+	if !cfg.PruneOldImages {
+		t.Error("expected PruneOldImages true by default")
+	}
 }
 
 func TestLoadConfigParsesDNSServers(t *testing.T) {
@@ -98,12 +101,6 @@ func TestLoadConfigAcceptsZeroDefaultDiskQuotaMB(t *testing.T) {
 	}
 	if cfg.DefaultDiskQuotaMB != 0 {
 		t.Errorf("expected DefaultDiskQuotaMB 0, got %d", cfg.DefaultDiskQuotaMB)
-	}
-}
-
-func TestLoadConfigRequiresSandboxImage(t *testing.T) {
-	if _, err := LoadConfig(); err == nil {
-		t.Fatal("expected LoadConfig to require SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE")
 	}
 }
 

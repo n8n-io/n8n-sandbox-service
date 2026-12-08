@@ -18,6 +18,8 @@ type Daemon struct {
 
 	tasksMu       sync.Mutex
 	taskStateByID map[string]taskState
+	// Closed when the terminal event of a taskPublishing task has been sent.
+	publishedByTaskID map[string]chan struct{}
 
 	supervisor *supervisor
 	outputs    outputStore
@@ -39,8 +41,9 @@ func New(cfg Config) *Daemon {
 	}
 	return &Daemon{
 		cfg: cfg, lanes: make(chan struct{}, max(1, cfg.MaxConcurrency)), taskStateByID: make(map[string]taskState),
-		supervisor: newSupervisor(cfg),
-		outputs:    outputStore{outputsByTaskID: make(map[string]*retainedOutputs), maxBytes: int64(cfg.RetainedBytes)},
+		publishedByTaskID: make(map[string]chan struct{}),
+		supervisor:        newSupervisor(cfg),
+		outputs:           outputStore{outputsByTaskID: make(map[string]*retainedOutputs), maxBytes: int64(cfg.RetainedBytes)},
 	}
 }
 

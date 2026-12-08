@@ -32,6 +32,10 @@ containers direct access to the host Docker daemon.
   in the background and retries with backoff until they are available.
 - Reports readiness only after all images are present and Docker is
   reachable.
+- Then removes older tags of the configured image repositories whose image is
+  not a configured one, unless `SANDBOX_RUNNER_DOCKER_PRUNE_OLD_IMAGES=false`.
+  A failed removal, for example of an image a container uses, is logged only.
+  Images pulled by digest are not removed.
 - Reports capacity from the current managed container count.
 - Applies default memory, CPU, PID, and optional disk quota limits on create.
 - Drops every Linux capability, restores none, and sets `no-new-privileges`.
@@ -62,8 +66,10 @@ containers direct access to the host Docker daemon.
   ([Volumes](#volumes)).
 - Detects guests that died on their own and reports the restart to the client.
 - Attaches read-only volumes on create ([Volumes](#volumes)).
+- Pulls the image of each kind in `SANDBOX_RUNNER_SANDBOX_KINDS`, and refuses
+  sandboxes of other kinds.
 - Starts code sandboxes from `SANDBOX_RUNNER_DOCKER_CODE_IMAGE` when
-  `SANDBOX_RUNNER_CODE_SANDBOXES_ENABLED` is `true`. A code sandbox gets the
+  `SANDBOX_RUNNER_SANDBOX_KINDS` has `code`. A code sandbox gets the
   memory limit of its create and the CPU limit
   `SANDBOX_RUNNER_CODE_CPU_PERCENT`, with the same security and network policy
   as other sandboxes. Each container has a `sandbox-service.kind` label,

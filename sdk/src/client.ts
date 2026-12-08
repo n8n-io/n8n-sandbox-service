@@ -29,6 +29,12 @@ import type {
 } from "./code-tasks/types";
 import { HttpClient } from "./http";
 import { createSandbox, getSandbox, deleteSandbox } from "./sandboxes";
+import {
+  publishSharedVolume,
+  getSharedVolume,
+  listSharedVolumes,
+  deleteSharedVolume,
+} from "./shared-volumes";
 import type {
   CopyFileRequest,
   CreateSandboxOptions,
@@ -39,9 +45,13 @@ import type {
   FileEntry,
   FileStat,
   ListFilesOptions,
+  ListSharedVolumesOptions,
   MoveFileRequest,
+  PublishSharedVolumeOptions,
+  PublishedSharedVolume,
   SandboxClientOptions,
   SandboxRecord,
+  SharedVolume,
 } from "./types";
 
 /**
@@ -152,6 +162,42 @@ export class SandboxClient {
    */
   async deleteCodeTaskOutputs(sandboxId: string, taskId: string): Promise<void> {
     return deleteCodeTaskOutputs(this.http, sandboxId, taskId);
+  }
+
+  // #endregion
+  // #region Shared volumes
+
+  /**
+   * Publishes a tar file or in-memory bytes as a shared volume. Requires an
+   * admin or volume publisher key.
+   */
+  async publishSharedVolume(options: PublishSharedVolumeOptions): Promise<PublishedSharedVolume> {
+    return publishSharedVolume(this.http, options);
+  }
+
+  /**
+   * Fetches a ready shared volume by its `sha256:` digest. Requires an admin
+   * or volume publisher key.
+   */
+  async getSharedVolume(digest: string): Promise<SharedVolume> {
+    return getSharedVolume(this.http, digest);
+  }
+
+  /**
+   * Lists ready shared volumes, newest first. Requires an admin or volume
+   * publisher key. Pass `{ name }` to look up a volume by name (returns a
+   * single-element array or `[]`), or filter the returned list by `volume.name`.
+   */
+  async listSharedVolumes(options?: ListSharedVolumesOptions): Promise<SharedVolume[]> {
+    return listSharedVolumes(this.http, options);
+  }
+
+  /**
+   * Deletes a shared volume by its `sha256:` digest. Requires an admin or
+   * volume publisher key. A 404 (already gone) is treated as success.
+   */
+  async deleteSharedVolume(digest: string): Promise<void> {
+    return deleteSharedVolume(this.http, digest);
   }
 
   // #endregion

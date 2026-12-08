@@ -136,7 +136,7 @@ type APIConfig struct {
 	// replica (0 = no cap). Parsed from SANDBOX_API_MAX_INFLIGHT_PER_TENANT.
 	MaxInflightPerTenant int
 
-	// RunnerAPIKey is the optional API key sent to runner via X-Api-Key.
+	// RunnerAPIKey is the API key sent to runner via X-Api-Key.
 	RunnerAPIKey string
 
 	// DataDir is the directory for storing API state (SQLite file when Store=sqlite).
@@ -384,6 +384,9 @@ func LoadAPI() (*APIConfig, error) {
 	}
 
 	cfg.RunnerAPIKey = envvar.Get("SANDBOX_API_RUNNER_API_KEY")
+	if cfg.RunnerAPIKey == "" {
+		return nil, fmt.Errorf("SANDBOX_API_RUNNER_API_KEY must be set")
+	}
 	envvar.String("SANDBOX_API_DATA_DIR", &cfg.DataDir)
 
 	if err := envvar.Bool("SANDBOX_API_SQLITE_WAL", &cfg.SQLiteWAL); err != nil {
