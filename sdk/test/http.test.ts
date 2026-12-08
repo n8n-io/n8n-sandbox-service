@@ -49,6 +49,33 @@ describe("HttpClient", () => {
     }
   });
 
+  it("reads at most 64 KiB of a streamed error body", async () => {
+    // Sends an error body that never ends, until the client closes the connection.
+    const endless = await startTestServer((_req, res) => {
+      res.writeHead(500, { "Content-Type": "text/plain" });
+      const chunk = "x".repeat(16 * 1024);
+      const write = () => {
+        let hasRoom = true;
+        while (hasRoom) {
+          hasRoom = res.write(chunk);
+        }
+      };
+      res.on("drain", write);
+      write();
+    });
+    try {
+      const client = new HttpClient(endless.baseUrl, "key", { attempts: 0 });
+
+      const error = await client.requestStream("GET", "/").catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(SandboxServiceError);
+      expect((error as SandboxServiceError).status).toBe(500);
+      expect((error as SandboxServiceError).message.length).toBeLessThanOrEqual(64 * 1024);
+    } finally {
+      endless.server.closeAllConnections();
+      await endless.close();
+    }
+  });
+
   it("preserves JSON error payloads for buffer requests", async () => {
     const client = new HttpClient(baseUrl);
 

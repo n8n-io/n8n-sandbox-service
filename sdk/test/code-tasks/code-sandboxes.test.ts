@@ -4,12 +4,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
+import { getEventListeners, once } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cancelCodeTask,
   createCodeSandbox,
   deleteCodeSandbox,
   deleteCodeSandboxByName,
+  deleteCodeTaskOutputs,
+  downloadCodeTaskOutput,
   runCodeTask,
 } from "../../src/code-tasks/code-sandboxes.js";
 import {
@@ -197,6 +200,22 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
     expect(requests).toEqual([{ method: "DELETE", url: "/code/sandboxes/names/wf%3A1" }]);
   });
 
+  it("sends an uppercase sandbox ID in lowercase", async () => {
+    const http = await client(204);
+
+    await deleteCodeSandbox(http, sandbox.id.replace(/1/g, "A"));
+    expect(requests).toEqual([
+      { method: "DELETE", url: `/code/sandboxes/${sandbox.id.replace(/1/g, "a")}` },
+    ]);
+  });
+
+  it.each(["", "..", "not-a-uuid"])("rejects sandbox ID %j without a request", async (id) => {
+    const http = await client(404);
+
+    await expect(deleteCodeSandbox(http, id)).rejects.toThrow("Invalid sandbox ID");
+    expect(requests).toEqual([]);
+  });
+
   it("treats 404 as success", async () => {
     const http = await client(404);
 
@@ -275,6 +294,336 @@ describe("cancelCodeTask", () => {
       expect(requested).toBe(false);
     },
   );
+});
+
+describe("downloadCodeTaskOutput", () => {
+  let server: TestServer | undefined;
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await server?.close();
+    server = undefined;
+  });
+
+  async function readAll(stream: Readable): Promise<string> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) {
+      chunks.push(Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks).toString("utf-8");
+  }
+
+  it("gets the output file and streams its content", async () => {
+    const requests: { method?: string; url?: string }[] = [];
+    server = await startTestServer((req, res) => {
+      requests.push({ method: req.method, url: req.url });
+      res.writeHead(200, { "Content-Type": "application/octet-stream" });
+      res.end("file content");
+    });
+    const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+
+    const stream = await downloadCodeTaskOutput(http, sandbox.id, "t_1", "bin/a b#?.txt");
+    expect(await readAll(stream)).toBe("file content");
+    expect(requests).toEqual([
+      { method: "GET", url: `/code/sandboxes/${sandbox.id}/tasks/t_1/outputs/bin/a%20b%23%3F.txt` },
+    ]);
+  });
+
+  it("starts the stream before the whole file arrives", async () => {
+    let finish: (() => void) | undefined;
+    server = await startTestServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "application/octet-stream" });
+      res.write("first");
+      finish = () => res.end("last");
+    });
+    const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+
+    const stream = await downloadCodeTaskOutput(http, sandbox.id, "t_1", "result.json");
+    const [first] = await once(stream, "data");
+    expect(String(first)).toBe("first");
+    finish?.();
+    expect(await readAll(stream)).toBe("last");
+  });
+
+  it("throws when the task has no such output file", async () => {
+    server = await startTestServer((_req, res) => {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      res.end("404 page not found");
+    });
+    const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+
+    await expect(
+      downloadCodeTaskOutput(http, sandbox.id, "t_1", "result.json"),
+    ).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it("retries a 503, since a GET is idempotent", async () => {
+    let hits = 0;
+    server = await startTestServer((_req, res) => {
+      hits += 1;
+      if (hits === 1) {
+        res.writeHead(503);
+        res.end();
+        return;
+      }
+      res.writeHead(200);
+      res.end("ok");
+    });
+    const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+
+    expect(
+      await readAll(await downloadCodeTaskOutput(http, sandbox.id, "t_1", "result.json")),
+    ).toBe("ok");
+    expect(hits).toBe(2);
+  });
+
+  it("fails the stream when the signal aborts", async () => {
+    server = await startTestServer((_req, res) => {
+      res.writeHead(200);
+      res.write("first");
+    });
+    const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+    const controller = new AbortController();
+
+    const stream = await downloadCodeTaskOutput(http, sandbox.id, "t_1", "result.json", {
+      signal: controller.signal,
+    });
+    controller.abort();
+    await expect(readAll(stream)).rejects.toMatchObject({ status: 0 });
+  });
+
+  it("fails a waiting read and closes the connection when the signal aborts", async () => {
+    let closed!: () => void;
+    const responseClosed = new Promise<void>((resolve) => (closed = resolve));
+    server = await startTestServer((_req, res) => {
+      res.on("close", () => closed());
+      res.writeHead(200);
+      res.write("first");
+    });
+    const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+    const controller = new AbortController();
+
+    const stream = await downloadCodeTaskOutput(http, sandbox.id, "t_1", "result.json", {
+      signal: controller.signal,
+    });
+    const chunks = stream[Symbol.asyncIterator]();
+    await chunks.next();
+    const waitingRead = chunks.next();
+    controller.abort();
+
+    await expect(waitingRead).rejects.toMatchObject({ status: 0 });
+    await responseClosed;
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+  });
+
+  it("rejects without a request when the signal has already aborted", async () => {
+    let requested = false;
+    server = await startTestServer((_req, res) => {
+      requested = true;
+      res.writeHead(200);
+      res.end("ok");
+    });
+    const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      downloadCodeTaskOutput(http, sandbox.id, "t_1", "result.json", { signal: controller.signal }),
+    ).rejects.toMatchObject({ status: 0 });
+    expect(requested).toBe(false);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+  });
+
+  it("rejects and closes the connection when the signal aborts before the response starts", async () => {
+    let closed!: () => void;
+    const responseClosed = new Promise<void>((resolve) => (closed = resolve));
+    const controller = new AbortController();
+    server = await startTestServer((_req, res) => {
+      res.on("close", () => closed());
+      controller.abort();
+    });
+    const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+
+    await expect(
+      downloadCodeTaskOutput(http, sandbox.id, "t_1", "result.json", { signal: controller.signal }),
+    ).rejects.toMatchObject({ status: 0 });
+    await responseClosed;
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+  });
+
+  it("stops the retries when the signal aborts between two attempts", async () => {
+    let hits = 0;
+    const controller = new AbortController();
+    server = await startTestServer((_req, res) => {
+      hits += 1;
+      res.writeHead(503);
+      res.end();
+    });
+    const retryDelayMs = 54_321;
+    const http = new HttpClient(server.baseUrl, "key", {
+      baseDelayMs: retryDelayMs,
+      maxDelayMs: retryDelayMs,
+      jitter: false,
+    });
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+
+    const download = downloadCodeTaskOutput(http, sandbox.id, "t_1", "result.json", {
+      signal: controller.signal,
+    });
+    // The client waits for its next attempt once it starts this timer.
+    await vi.waitFor(() => {
+      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), retryDelayMs);
+    });
+    controller.abort();
+
+    await expect(download).rejects.toMatchObject({ status: 0 });
+    expect(hits).toBe(1);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+  });
+
+  it("removes its abort listener once the stream closes", async () => {
+    server = await startTestServer((_req, res) => {
+      res.writeHead(200);
+      res.end("ok");
+    });
+    const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+    const controller = new AbortController();
+
+    const stream = await downloadCodeTaskOutput(http, sandbox.id, "t_1", "result.json", {
+      signal: controller.signal,
+    });
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(1);
+    await readAll(stream);
+    if (!stream.closed) {
+      await once(stream, "close");
+    }
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+  });
+
+  it("adds no abort listener when the stream is already closed", async () => {
+    const stream = Readable.from([]);
+    stream.destroy();
+    await once(stream, "close");
+    const http = {
+      requestStream: async () => ({ stream, status: 200 }),
+    } as unknown as HttpClient;
+    const controller = new AbortController();
+
+    await downloadCodeTaskOutput(http, sandbox.id, "t_1", "result.json", {
+      signal: controller.signal,
+    });
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+  });
+
+  it("fails the stream with a Node.js error when the connection drops, without a retry", async () => {
+    let hits = 0;
+    server = await startTestServer((_req, res) => {
+      hits += 1;
+      res.writeHead(200, { "Content-Length": "100" });
+      res.write("first", () => res.socket?.destroy());
+    });
+    const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+
+    const stream = await downloadCodeTaskOutput(http, sandbox.id, "t_1", "result.json");
+    const error = await readAll(stream).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(SandboxServiceError);
+    expect(hits).toBe(1);
+  });
+
+  it.each(["", "/abs", "a//b", "a/", "./a", "a/../b", "..", "a\\b", "a\0b", "x".repeat(1025)])(
+    "rejects output path %j without a request",
+    async (path) => {
+      let requested = false;
+      server = await startTestServer((_req, res) => {
+        requested = true;
+        res.writeHead(200);
+        res.end();
+      });
+      const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+
+      await expect(downloadCodeTaskOutput(http, sandbox.id, "t_1", path)).rejects.toThrow(
+        "Invalid output path",
+      );
+      expect(requested).toBe(false);
+    },
+  );
+
+  it("rejects an invalid task ID without a request", async () => {
+    let requested = false;
+    server = await startTestServer((_req, res) => {
+      requested = true;
+      res.writeHead(200);
+      res.end();
+    });
+    const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+
+    await expect(downloadCodeTaskOutput(http, sandbox.id, "..", "result.json")).rejects.toThrow(
+      "Invalid task ID",
+    );
+    expect(requested).toBe(false);
+  });
+});
+
+describe("deleteCodeTaskOutputs", () => {
+  let server: TestServer | undefined;
+
+  afterEach(async () => {
+    await server?.close();
+    server = undefined;
+  });
+
+  async function client(status: number): Promise<{ http: HttpClient; requests: string[] }> {
+    const requests: string[] = [];
+    server = await startTestServer((req, res) => {
+      requests.push(`${req.method} ${req.url}`);
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(status === 204 ? undefined : JSON.stringify({ code: "x", message: "x" }));
+    });
+    return { http: new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 }), requests };
+  }
+
+  it("sends a DELETE for the task", async () => {
+    const { http, requests } = await client(204);
+
+    await expect(deleteCodeTaskOutputs(http, sandbox.id, "t_1")).resolves.toBeUndefined();
+    expect(requests).toEqual([`DELETE /code/sandboxes/${sandbox.id}/tasks/t_1`]);
+  });
+
+  it("treats 404 as success", async () => {
+    const { http } = await client(404);
+
+    await expect(deleteCodeTaskOutputs(http, sandbox.id, "t_1")).resolves.toBeUndefined();
+  });
+
+  it("throws on other errors", async () => {
+    const { http } = await client(500);
+
+    await expect(deleteCodeTaskOutputs(http, sandbox.id, "t_1")).rejects.toMatchObject({
+      status: 500,
+    });
+  });
+
+  it.each(["", ".", "..", "not-a-uuid", `${sandbox.id}/..`])(
+    "rejects sandbox ID %j without a request",
+    async (sandboxId) => {
+      const { http, requests } = await client(404);
+
+      await expect(deleteCodeTaskOutputs(http, sandboxId, "t_1")).rejects.toThrow(
+        "Invalid sandbox ID",
+      );
+      expect(requests).toEqual([]);
+    },
+  );
+
+  it("rejects an invalid task ID without a request", async () => {
+    const { http, requests } = await client(204);
+
+    await expect(deleteCodeTaskOutputs(http, sandbox.id, "..")).rejects.toThrow("Invalid task ID");
+    expect(requests).toEqual([]);
+  });
 });
 
 describe("runCodeTask", () => {
@@ -405,6 +754,30 @@ describe("runCodeTask", () => {
     expect(err).toMatchObject({ status, reason: "sandbox_full" });
     expect(requests).toHaveLength(1);
   });
+
+  it.each(["", "..", "not-a-uuid", `${id}/..`])(
+    "rejects sandbox ID %j without a request and destroys the stream inputs",
+    async (sandboxId) => {
+      let requested = false;
+      server = await startTestServer((_req, res) => {
+        requested = true;
+        res.writeHead(200);
+        res.end();
+      });
+      const http = new HttpClient(server.baseUrl, "key");
+      const input = new PassThrough();
+
+      await expect(
+        runCodeTask(http, sandboxId, {
+          spec: { taskId: "t_1", timeoutMs: 1000 },
+          taskInput: "{}",
+          inputs: [{ path: "bin/0", content: input }],
+        }),
+      ).rejects.toThrow("Invalid sandbox ID");
+      expect(input.destroyed).toBe(true);
+      expect(requested).toBe(false);
+    },
+  );
 
   it("destroys the stream inputs of a refused task", async () => {
     server = await startTestServer((_req, res) => {
