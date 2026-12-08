@@ -129,7 +129,8 @@ export async function runCodeTask(
 /**
  * Cancels task `taskId` in code sandbox `sandboxId`. Resolves when the cancel
  * is requested. The task stream then ends with an `error` event with code
- * `cancelled`. Fails with status 404 when the task is not running.
+ * `cancelled`. For a finished task, it removes the task's kept output files.
+ * Fails with status 404 when the sandbox has no task with this ID.
  */
 export async function cancelCodeTask(
   http: HttpClient,

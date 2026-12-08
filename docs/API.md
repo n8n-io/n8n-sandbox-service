@@ -965,7 +965,7 @@ curl -N -X POST http://localhost:8080/code/sandboxes/SANDBOX_ID/tasks \
 
 ### DELETE /code/sandboxes/{id}/tasks/{taskId}
 
-Cancels a running task in a code sandbox. The task's stream then ends with an `error` event with code `cancelled`. If the runtime does not confirm the cancel in 5 s, the daemon stops it (see [above](#post-codesandboxesidtasks)).
+Cancels a running task in a code sandbox, or removes the output files of a finished task. A cancelled task's stream ends with an `error` event with code `cancelled`. If the runtime does not confirm the cancel in 5 s, the daemon stops it (see [above](#post-codesandboxesidtasks)).
 
 This route does not wake a stopped sandbox. A stopped sandbox has no running task, so the runner answers `404`. Task `DELETE`s share the [limits of execution `DELETE`s](#http-429--too-many-requests-in-progress).
 
@@ -973,9 +973,9 @@ This route does not wake a stopped sandbox. A stopped sandbox has no running tas
 - `id` — Code sandbox UUID
 - `taskId` — The `taskId` of the task spec
 
-**Response:** `202 Accepted` when the cancel is requested. The response does not wait for the task to stop.
+**Response:** `202 Accepted` when the cancel is requested. The response does not wait for the task to stop. `204 No Content` when the task has finished: the daemon removes the task's output files at once. If the daemon is sending the terminal event, the response waits until it is sent. A task that has finished but has not sent its terminal event yet also gets `202`. The daemon then discards its output files, and that event is `done` with no outputs, never `output_limit`. The same applies to a task that finishes while it is being cancelled. Without a `DELETE`, the daemon removes output files after [`CODE_DAEMON_OUTPUT_TTL`](configuration.md#code-daemon).
 
-**Errors:** `400` invalid id, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, or no running task with this id (body `{"code":"not_found","message":"task not running"}`), `429` too many `DELETE`s in progress, `502` no runner for the sandbox, `503` runner or daemon not available.
+**Errors:** `400` invalid id, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, or no task with this id (body `{"code":"not_found","message":"task not running"}`), `429` too many `DELETE`s in progress, `502` no runner for the sandbox, `503` runner or daemon not available.
 
 **Example:**
 
