@@ -130,21 +130,45 @@ export interface SharedVolume {
   publishedAt: number;
 }
 
-export interface PublishSharedVolumeOptions {
-  /** `sha256:` and the 64 lowercase hex digits of the SHA-256 of the file at `tarPath`. */
-  digest: string;
-  /** Path of the tar, plain or gzip-compressed, to publish. */
-  tarPath: string;
-  /** Name for the volume. A name never moves to another digest. */
+/** Options for publishing a shared volume, from a file on disk or bytes in memory. */
+export type PublishSharedVolumeOptions = (
+  | {
+      /** `sha256:` and the 64 lowercase hex digits of the SHA-256 of the file at `tarPath`. */
+      digest: string;
+      /** Path of the tar, plain or gzip-compressed, to publish. */
+      tarPath: string;
+      body?: never;
+    }
+  | {
+      /** Tar or gzip-compressed tar bytes. The service hashes these bytes as sent. Do not mutate until the call settles. */
+      body: Buffer | Uint8Array;
+      /**
+       * Expected `sha256:<64 lowercase hex>` digest of `body`. Computed from `body`
+       * when omitted; verified against `body` when provided.
+       */
+      digest?: string;
+      tarPath?: never;
+    }
+) & {
+  /**
+   * Name for the volume (1 to 128 chars of `a-z`, `0-9`, `.`, `_`, `-`, starting
+   * and ending with a letter or digit). A name never moves to another digest.
+   */
   name?: string;
   /** Aborts the requests and their retries. */
   signal?: AbortSignal;
-}
+};
 
 export interface PublishedSharedVolume {
   /** False when the service already had the digest. */
   created: boolean;
   volume: SharedVolume;
+}
+
+/** Options for listing shared volumes. */
+export interface ListSharedVolumesOptions {
+  /** Return only the ready volume with this name (at most one), or `[]`. */
+  name?: string;
 }
 
 /** Metadata for a sandbox instance. */

@@ -86,6 +86,15 @@ export class HttpClient {
   }
 
   async requestJson<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
+    const { data } = await this.requestJsonWithStatus<T>(method, path, options);
+    return data;
+  }
+
+  async requestJsonWithStatus<T>(
+    method: Method,
+    path: string,
+    options: RequestOptions = {},
+  ): Promise<{ data: T; status: number }> {
     return this.withRetry(
       async () =>
         this.withinRequestTimeout(options, async (signal) => {
@@ -97,7 +106,7 @@ export class HttpClient {
             headers: options.headers,
             signal,
           });
-          return response.data;
+          return { data: response.data, status: response.status };
         }),
       method,
       options.signal,
@@ -295,8 +304,13 @@ export class HttpClient {
    * particular status.
    */
   retryDelayFor(error: SandboxServiceError, attempt: number): number | undefined {
-    if (attempt >= this.retry.attempts) return undefined;
     if (!this.retry.retryOnStatuses.has(error.status)) return undefined;
+    return this.retryBackoffMs(attempt);
+  }
+
+  /** Backoff delay for retry `attempt` (0-based), or undefined when `attempts` is exhausted. */
+  retryBackoffMs(attempt: number): number | undefined {
+    if (attempt >= this.retry.attempts) return undefined;
     return this.retryDelayMs(attempt);
   }
 

@@ -56,4 +56,22 @@ describe("createErrorFromResponse", () => {
       "Sandbox service request failed with status 503",
     );
   });
+
+  it("parses Retry-After seconds and HTTP-date headers into retryAfterMs", () => {
+    expect(createErrorFromResponse(429, {}, { "Retry-After": "30" }).retryAfterMs).toBe(30_000);
+    expect(createErrorFromResponse(429, {}, { "retry-after": "0" }).retryAfterMs).toBe(0);
+
+    const futureDate = new Date(Date.now() + 10_000).toUTCString();
+    const fromDate = createErrorFromResponse(429, {}, { "Retry-After": futureDate }).retryAfterMs;
+    expect(fromDate).toBeGreaterThan(5_000);
+    expect(fromDate).toBeLessThanOrEqual(11_000);
+
+    expect(
+      createErrorFromResponse(429, {}, { "Retry-After": "not-a-date" }).retryAfterMs,
+    ).toBeUndefined();
+    expect(
+      createErrorFromResponse(429, {}, { "Retry-After": "9".repeat(308) }).retryAfterMs,
+    ).toBeUndefined();
+    expect(createErrorFromResponse(429, {}, {}).retryAfterMs).toBeUndefined();
+  });
 });
