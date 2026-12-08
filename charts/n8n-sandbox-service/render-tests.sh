@@ -734,6 +734,24 @@ must_fail "runner.config.capacityTotal must be a whole number" \
 render --set-json 'api.podLabels.build=20240101' \
 	--show-only templates/api-deployment.yaml | grep '^        build: "20240101"$' >/dev/null
 
+echo "==> the API update strategy stops the old pod first when persistence is on"
+# Render first, then test the captured output: set -e is suspended inside an if
+# condition, so a broken template would look like a correctly absent strategy.
+for access_modes in ReadWriteOnce ReadWriteMany; do
+	persistent_api=$(render --set "api.persistence.accessModes={$access_modes}" --show-only templates/api-deployment.yaml)
+	test "$(nested_lines '  strategy:' <<<"$persistent_api")" = "type: RollingUpdate
+rollingUpdate:
+maxSurge: 0
+maxUnavailable: 1"
+done
+no_persistence_api=$(render "${postgres_api[@]}" --show-only templates/api-deployment.yaml)
+if grep -q 'strategy:' <<<"$no_persistence_api"; then
+	echo "without persistence, the Deployment must keep the Kubernetes default strategy" >&2
+	exit 1
+fi
+custom_strategy_api=$(render --set api.strategy.type=Recreate --show-only templates/api-deployment.yaml)
+test "$(nested_lines '  strategy:' <<<"$custom_strategy_api")" = "type: Recreate"
+
 echo "==> the local volume store is off by default"
 # The golden covers this too; these checks survive a careless regeneration.
 default_with_policy=$(render --set networkPolicy.enabled=true)

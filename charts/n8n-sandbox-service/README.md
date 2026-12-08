@@ -402,6 +402,8 @@ If a runner dies, sandboxes on that runner should be treated as lost.
 
 **SQLite (default):** Keep `api.replicaCount: 1`. `api.persistence.enabled` is enabled by default so sandbox routing state survives API pod restarts.
 
+With persistence enabled, an update adds no surge pod: the new pod starts after the old pod starts to stop, and it can wait for the volume until the old pod releases it. To wait until the old pod is gone first, set `api.strategy`, for example `type: Recreate`.
+
 **Postgres (multi-pod):** Set `api.replicaCount` to 2 or more, or enable [API Autoscaling](#api-autoscaling), and configure Postgres via environment variables:
 
 ```yaml
