@@ -17,6 +17,7 @@
 - [REST API](API.md) — endpoint reference and error contract
 - [Limits](limits.md) — every limit on requests, sandboxes, executions, sizes and time, in one place
 - [Volume store helper](volume-store-helper.md) — the protocol between the API and a `remote` volume store
+- [Code runtime volume](code-runtime-volume.md) — the contract of the shared volume that holds the runtime of a code sandbox
 - [TypeScript SDK](../sdk/README.md) — client library
 - Runtime internals: [Docker/Sysbox](../internal/runner/runtime/docker/README.md) · [Firecracker](../internal/runner/runtime/firecracker.ee/README.md)
 
