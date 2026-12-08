@@ -55,6 +55,29 @@ func TestRunnerProxiesTaskToDaemon(t *testing.T) {
 	}
 }
 
+func TestRunnerProxiesTaskOutputToDaemon(t *testing.T) {
+	var gotMethod, gotPath string
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath = r.Method, r.URL.Path
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write([]byte("file"))
+	}))
+	defer daemon.Close()
+
+	cfg := &config.Config{APIKeys: map[string]struct{}{"k": {}}}
+	router := NewRouter(&fakeRuntime{daemonURL: daemon.URL}, cfg, metrics.NewRunnerRecorder(false))
+
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, authedRequest(context.Background(), http.MethodGet, "/sandboxes/"+proxyTestSandboxID+"/tasks/t_1/outputs/bin/a%20b.txt", ""))
+
+	if rr.Code != http.StatusOK || rr.Body.String() != "file" {
+		t.Fatalf("got %d %q, want the daemon's file", rr.Code, rr.Body.String())
+	}
+	if want := "/tasks/t_1/outputs/bin/a b.txt"; gotMethod != http.MethodGet || gotPath != want {
+		t.Errorf("daemon got %s %q, want GET %q", gotMethod, gotPath, want)
+	}
+}
+
 // The body may exceed the input limit by the room for the spec and the
 // multipart headers, and no more.
 func TestRunnerCapsTaskBody(t *testing.T) {

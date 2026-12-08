@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/n8n-io/sandbox-service/internal/codetask"
 )
 
 func inputParts(t *testing.T, paths ...string) *multipart.Reader {
@@ -174,7 +176,7 @@ func TestInputDirectoryLimit(t *testing.T) {
 
 func TestFilePathLength(t *testing.T) {
 	long := strings.Repeat("a/", 511) + "ab" // 1024 bytes
-	if !validFilePath(long) || validFilePath(long+"c") {
+	if !codetask.ValidFilePath(long) || codetask.ValidFilePath(long+"c") {
 		t.Fatal("paths must be valid up to 1024 bytes and invalid beyond")
 	}
 }
