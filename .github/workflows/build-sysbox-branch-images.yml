@@ -44,7 +44,7 @@ jobs:
           {
             echo "Branch \`${BRANCH}\` builds these images:"
             echo
-            for image in api runner-dind sandbox; do
+            for image in api runner-dind sandbox code-base; do
               echo "- \`ghcr.io/n8n-io/n8n-sandbox-service-${image}:${TAG}\`"
             done
           } >> "$GITHUB_STEP_SUMMARY"
@@ -67,6 +67,8 @@ jobs:
             dockerfile: Dockerfile.runner-dind
           - image: n8n-sandbox-service-sandbox
             dockerfile: Dockerfile.sandbox
+          - image: n8n-sandbox-service-code-base
+            dockerfile: Dockerfile.code-base
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:

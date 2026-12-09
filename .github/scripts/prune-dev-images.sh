@@ -20,6 +20,7 @@ PACKAGES=(
 	n8n-sandbox-service-runner-dind-dev
 	n8n-sandbox-service-runner-firecracker-dev
 	n8n-sandbox-service-sandbox-dev
+	n8n-sandbox-service-code-base-dev
 )
 RETENTION_DAYS="${RETENTION_DAYS:-30}"
 KEEP_NEWEST="${KEEP_NEWEST:-50}"
