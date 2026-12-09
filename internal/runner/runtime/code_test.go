@@ -1,19 +1,42 @@
 package runtime
 
 import (
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/n8n-io/sandbox-service/internal/codetask"
+	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
 func TestParseCreateOptionsCodeSandbox(t *testing.T) {
 	validMemory := fmt.Sprintf(`"memory_mb":%d`, codetask.MinSandboxMemoryMB)
+	withVolumes := func(volumes ...Volume) string {
+		raw, err := json.Marshal(volumes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return `{"egress":"none","volumes":` + string(raw) + `,"code_options":{` + validMemory + `}}`
+	}
+	tarRuntime := runtimeVolume()
+	tarRuntime.Kind = volume.KindTar
+	tarRuntime.URL = "https://objects.example/shared/runtime.tar?" + testToken
+	tarRuntime.Tar = volume.TarCounts{Entries: 3, ContentBytes: 100, DecompressedBytes: tarRuntime.Size}
+	otherPath := runtimeVolume()
+	otherPath.MountPath = "/mnt/a"
+	optional := runtimeVolume()
+	optional.Optional = true
+	tenantScoped := runtimeVolume()
+	tenantScoped.Scope = "11111111-2222-3333-4444-555555555555"
+	other := testVolume()
+	other.SHA256 = strings.Repeat("f", 64)
 	for _, tc := range []struct {
-		name    string
-		json    string
-		wantErr string
+		name        string
+		json        string
+		wantVolumes Volumes
+		wantErr     string
 	}{
 		{
 			name: "valid",
@@ -35,16 +58,44 @@ func TestParseCreateOptionsCodeSandbox(t *testing.T) {
 			wantErr: "must have egress none",
 		},
 		{
-			name:    "volumes",
-			json:    `{"egress":"none","volumes":[` + volumeJSON(t) + `],"code_options":{` + validMemory + `}}`,
-			wantErr: "cannot have volumes",
+			name:        "ext4 runtime volume",
+			json:        withVolumes(runtimeVolume()),
+			wantVolumes: Volumes{runtimeVolume()},
+		},
+		{
+			name:        "tar runtime volume",
+			json:        withVolumes(tarRuntime),
+			wantVolumes: Volumes{tarRuntime},
+		},
+		{
+			name:    "volume at another mount path",
+			json:    withVolumes(otherPath),
+			wantErr: "only its runtime volume",
+		},
+		{
+			name:    "optional runtime volume",
+			json:    withVolumes(optional),
+			wantErr: "only its runtime volume",
+		},
+		{
+			name:    "runtime volume of a tenant",
+			json:    withVolumes(tenantScoped),
+			wantErr: "only its runtime volume",
+		},
+		{
+			name:    "runtime volume and another volume",
+			json:    withVolumes(runtimeVolume(), other),
+			wantErr: "only its runtime volume",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ParseCreateOptions(tc.json)
+			opts, err := ParseCreateOptions(tc.json)
 			if tc.wantErr == "" {
 				if err != nil {
 					t.Fatalf("ParseCreateOptions() error = %v", err)
+				}
+				if !slices.Equal(opts.Volumes, tc.wantVolumes) {
+					t.Fatalf("volumes = %v, want %v", opts.Volumes, tc.wantVolumes)
 				}
 				return
 			}
@@ -55,9 +106,8 @@ func TestParseCreateOptionsCodeSandbox(t *testing.T) {
 	}
 }
 
-func volumeJSON(t *testing.T) string {
-	t.Helper()
-	raw := optionsJSON(t, testVolume())
-	// optionsJSON gives {"volumes":[<volume>]}; keep only the volume.
-	return strings.TrimSuffix(strings.TrimPrefix(raw, `{"volumes":[`), `]}`)
+func runtimeVolume() Volume {
+	vol := testVolume()
+	vol.MountPath = codetask.RuntimeMountPath
+	return vol
 }
