@@ -20,7 +20,7 @@ Two versions that differ only in case give the same name. A publisher must not u
 
 ## Mount
 
-The service mounts the volume read-only at `/mnt/code-runtime`. The caller of `POST /code/sandboxes` never names a volume.
+The service mounts the volume read-only at `/mnt/code-runtime`. The caller of `POST /code/sandboxes` picks the volume through `runtime` and `runtimeVersion`. It does not send the volume name.
 
 ## Layout
 
