@@ -1,0 +1,44 @@
+# Code base image for code sandboxes. It holds the code daemon only: no
+# Node.js and no runtime. The runtime comes from a volume mounted at
+# /mnt/code-runtime.
+
+FROM golang:1.27-bookworm AS builder
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+
+RUN CGO_ENABLED=0 GOOS=linux go build -o /out/code-daemon ./cmd/code-daemon
+
+FROM debian:bookworm-slim
+
+# The runtime volume brings an official Node.js binary for Linux, which needs
+# these libraries. libstdc++6 is in the base image already.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libatomic1 \
+    libstdc++6 \
+    && rm -rf /var/lib/apt/lists/*
+
+# The runner starts sandboxes as 1000:1000 with HOME=/home/user. The daemon
+# needs its work directory to be writable by that user.
+RUN groupadd --gid 1000 user \
+    && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin user \
+    && install -d -o 1000 -g 1000 -m 0700 /work \
+    && install -d -m 0755 /mnt/code-runtime
+
+# no-new-privileges makes setuid binaries inert on the Docker runtime. Clearing
+# the bits does the same in a Firecracker guest, which has no such flag.
+RUN find / -xdev -perm /4000 -type f -exec chmod u-s {} +
+
+COPY --from=builder /out/code-daemon /usr/local/bin/code-daemon
+
+# The runtime volume owns the runtime registry.
+ENV CODE_DAEMON_RUNTIMES_FILE=/mnt/code-runtime/runtimes.json
+
+USER 1000:1000
+WORKDIR /work
+
+EXPOSE 8081
+
+CMD ["/usr/local/bin/code-daemon"]
