@@ -1,0 +1,19 @@
+internal/runner/runtime/runtime.go
+  s_f726c056124cce::t_fcc0c3f3214404 88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f55866ceae057a56d8b49bf6ef58a30c9995d9f8",
+  "prompts": {},
+  "sessions": {
+    "s_f726c056124cce": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "37fcad22-ab1b-4d22-9d6b-bfa34fc9698b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
