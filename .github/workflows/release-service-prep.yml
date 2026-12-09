@@ -135,8 +135,9 @@ jobs:
             "- \`n8nio/n8n-sandbox-service-runner-dind:${VERSION}\`" \
             "- \`n8nio/n8n-sandbox-service-runner-firecracker:${VERSION}\` (linux/amd64 only)" \
             "- \`n8nio/n8n-sandbox-service-sandbox:${VERSION}\`" \
+            "- \`n8nio/n8n-sandbox-service-code-base:${VERSION}\`" \
             "" \
-            "All four images share this version and are only supported together." \
+            "All five images share this version and are only supported together." \
             "The Helm chart's \`appVersion\` is bumped to match." \
             "" \
             "Merging this PR will trigger the publish workflow." \
