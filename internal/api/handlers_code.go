@@ -22,6 +22,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/runnerctl"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/api/volumes"
 	"github.com/n8n-io/sandbox-service/internal/codetask"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
 	"github.com/n8n-io/sandbox-service/internal/obs"
@@ -42,6 +43,10 @@ type codeSandboxStore interface {
 // a code sandbox created with other settings.
 const reasonSettingsMismatch = "sandbox_settings_mismatch"
 
+// reasonRuntimeVolumePrefix starts the reason of a create that cannot have its
+// runtime volume. A volumes.LeftOut value follows it.
+const reasonRuntimeVolumePrefix = "runtime_volume_"
+
 // Code sandbox runtimes.
 const (
 	codeRuntimeJS     = "n8n-js"
@@ -51,9 +56,15 @@ const (
 // maxCodeCreateBody bounds the create request body.
 const maxCodeCreateBody = 4096
 
+// runtimeVolumeLookupTimeout bounds the search for the runtime volume and its
+// read URL. Both take milliseconds. The create has no deadline of its own.
+const runtimeVolumeLookupTimeout = 15 * time.Second
+
 var (
-	codeNameRegex           = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	codeRuntimeVersionRegex = regexp.MustCompile(`^[A-Za-z0-9.+-]{1,64}$`)
+	codeNameRegex = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	// The last character is the last one of the runtime volume name, which
+	// must be a letter or a digit.
+	codeRuntimeVersionRegex = regexp.MustCompile(`^[A-Za-z0-9.+-]{0,63}[A-Za-z0-9]$`)
 )
 
 type createCodeSandboxRequest struct {
@@ -131,6 +142,14 @@ func (req *createCodeSandboxRequest) optionsHash() string {
 	})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// runtimeVolume is the request for the runtime volume of req, a required one.
+func (req *createCodeSandboxRequest) runtimeVolume() volumes.CreateVolumeRequest {
+	return volumes.CreateVolumeRequest{
+		Name:      codetask.RuntimeVolumeName(req.Runtime, req.RuntimeVersion),
+		MountPath: codetask.RuntimeMountPath,
+	}
 }
 
 // codeSandboxLimits are the limits a code sandbox runs with. IdleTimeoutMs 0
@@ -228,7 +247,7 @@ func createInTurn(ctx context.Context, flight *singleflight.Group, key, hash str
 // name on this pod run one at a time through flight; across pods the store's
 // unique name index decides, and a create that loses deletes its runner
 // sandbox and returns the one that was saved.
-func handleCreateCodeSandbox(s codeSandboxStore, tenants tenantGetter, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, quota *tenantQuota, flight *singleflight.Group) http.HandlerFunc {
+func handleCreateCodeSandbox(s codeSandboxStore, tenants tenantGetter, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, quota *tenantQuota, flight *singleflight.Group, attacher *volumes.Attacher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		success := false
 		defer func() { mrec.ObserveSandboxOp(metrics.OpCreate, success) }()
@@ -283,7 +302,7 @@ func handleCreateCodeSandbox(s codeSandboxStore, tenants tenantGetter, reg regis
 		// progress finishes anyway (see runnerCreateBudget).
 		shared := r.WithContext(context.WithoutCancel(r.Context()))
 		res, ran, err := createInTurn(r.Context(), flight, tenantID+"\x00"+req.Name, hash, func() (*codeCreateResult, error) {
-			return createCodeSandbox(shared, s, reg, cfg, mrec, quota, owner, &req, hash)
+			return createCodeSandbox(shared, s, reg, cfg, mrec, quota, attacher, owner, &req, hash)
 		})
 		if err != nil {
 			writeCodeCreateError(w, err)
@@ -318,12 +337,37 @@ func codePlacementError(err error) error {
 		return &codeCreateError{code: http.StatusBadGateway, msg: "runner does not support code sandboxes"}
 	case codes.InvalidArgument:
 		// The request is valid for the API, so the runner and the API do not
-		// agree: the runner's maximum memory is below the API's.
+		// agree: the runner's maximum memory is below the API's, or the
+		// runner is from before runtime volumes.
 		return &codeCreateError{code: http.StatusBadGateway, msg: "runner refused the sandbox settings"}
 	case codes.Unavailable:
 		return &codeCreateError{code: http.StatusServiceUnavailable, msg: "runner not ready for code sandboxes, retry", retryAfter: "1"}
 	}
 	return &codeCreateError{code: http.StatusInternalServerError, msg: "failed to create sandbox"}
+}
+
+// codeRuntimeVolumeError gives a failure to prepare the runtime volume request
+// its response.
+func codeRuntimeVolumeError(ctx context.Context, err error, request volumes.CreateVolumeRequest) error {
+	var requiredErr *volumes.RequiredError
+	if !errors.As(err, &requiredErr) {
+		slog.ErrorContext(ctx, "create code sandbox failed: find the runtime volume", "volume_name", request.Name, "error", err)
+		return &codeCreateError{code: http.StatusInternalServerError, msg: "failed to find the runtime volume"}
+	}
+	unavailable := &codeCreateError{code: http.StatusUnprocessableEntity, reason: reasonRuntimeVolumePrefix + requiredErr.Reason}
+	switch requiredErr.Reason {
+	case volumes.LeftOutNotFound:
+		unavailable.msg = "no runtime volume for this runtime and runtimeVersion: publish " + request.Name
+	case volumes.LeftOutNoImage:
+		unavailable.msg = "the runtime volume " + request.Name + " has no image for this service's runners: publish it again"
+	case volumes.LeftOutTooLarge:
+		unavailable.msg = "the runtime volume " + request.Name + " is too large for a runner"
+	default:
+		unavailable.code = http.StatusServiceUnavailable
+		unavailable.msg = "the volume store could not hand the runtime volume to the runner, retry"
+		unavailable.retryAfter = "1"
+	}
+	return unavailable
 }
 
 // codeSandboxOwner is the tenant a code sandbox is created for.
@@ -334,7 +378,7 @@ type codeSandboxOwner struct {
 
 // createCodeSandbox returns the current code sandbox of the name, or creates
 // it with req's settings.
-func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, quota *tenantQuota, owner codeSandboxOwner, req *createCodeSandboxRequest, hash string) (*codeCreateResult, error) {
+func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, quota *tenantQuota, attacher *volumes.Attacher, owner codeSandboxOwner, req *createCodeSandboxRequest, hash string) (*codeCreateResult, error) {
 	ctx := r.Context()
 	tenantID := owner.tenantID
 
@@ -369,9 +413,18 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 	// rollback; a saved one right after the save, below.
 	defer releaseQuota(false)
 
+	runtimeVolume := req.runtimeVolume()
+	lookupCtx, cancelLookup := context.WithTimeout(ctx, runtimeVolumeLookupTimeout)
+	attachment, err := attacher.Prepare(lookupCtx, []volumes.CreateVolumeRequest{runtimeVolume})
+	cancelLookup()
+	if err != nil {
+		return nil, codeRuntimeVolumeError(ctx, err, runtimeVolume)
+	}
+
 	sandboxID := generateUUID()
 	requested := runnerruntime.CreateOptions{
 		Egress:   runnerruntime.EgressNone,
+		Volumes:  attachment.RunnerVolumes(),
 		CodeOpts: &runnerruntime.CodeOptions{MemoryMB: int64(req.MemoryMb)},
 	}
 	createOptionsJSON, err := json.Marshal(requested)
@@ -399,7 +452,7 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 
 	// A runner from before code sandboxes ignores the code options and starts
 	// a general sandbox, so its echo has no code.
-	applied, err := runnerruntime.ParseCreateOptions(gresp.GetAppliedCreateOptionsJson())
+	applied, err := parseAppliedCreateOptions(gresp.GetAppliedCreateOptionsJson())
 	if err != nil || applied.Egress != requested.Egress {
 		rollbackRunnerCreate()
 		slog.ErrorContext(ctx, "create code sandbox failed: runner did not apply the requested egress",
@@ -414,6 +467,15 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 			"applied_create_options_json", gresp.GetAppliedCreateOptionsJson())
 		return nil, &codeCreateError{code: http.StatusBadGateway, msg: "runner does not support code sandboxes"}
 	}
+	// A runner that ignores volumes echoes none.
+	if err := attachment.Apply(applied.Volumes); err != nil {
+		rollbackRunnerCreate()
+		slog.ErrorContext(ctx, "create code sandbox failed: runner did not apply the runtime volume",
+			"sandbox_id", sandboxID, "runner_id", run.ID, "volume_name", runtimeVolume.Name, "error", err)
+		return nil, &codeCreateError{code: http.StatusBadGateway, msg: "runner did not apply the runtime volume"}
+	}
+	// Plain structs of strings and bools always encode.
+	volumesJSON, _ := json.Marshal(attachment.Volumes)
 
 	record := &store.SandboxRecord{
 		ID:                    sandboxID,
@@ -429,6 +491,7 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 		Ephemeral:             true,
 		Egress:                string(runnerruntime.EgressNone),
 		Kind:                  store.KindCode,
+		Volumes:               string(volumesJSON),
 		Name:                  req.Name,
 		OptionsHash:           hash,
 		IdleTimeoutMs:         req.IdleTimeoutMs,

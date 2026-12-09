@@ -231,13 +231,15 @@ func newIdleTestGatewayPods(t *testing.T, adminKey string, fake *fakeSandboxCont
 	reg := registry.New(45 * time.Second)
 	reg.Upsert("runner-1", "https://127.0.0.1:9", startFakeRunnerControl(t, fake), true, false, 10, 0, 0)
 
+	sharedVolumes := newTestSharedVolumes(t, s)
 	routers := make([]http.Handler, pods)
 	for i := range routers {
-		routers[i], err = NewGatewayRouter(s, cfg, reg, metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+		routers[i], err = NewGatewayRouter(s, cfg, reg, metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil), WithSharedVolumes(sharedVolumes))
 		if err != nil {
 			t.Fatalf("create gateway router: %v", err)
 		}
 	}
+	publishCodeRuntimeVolume(t, routers[0], adminKey, codeTestRuntimeVolume)
 	return routers, s, cfg
 }
 

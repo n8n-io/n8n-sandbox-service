@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,12 +17,45 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/config"
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/api/volumes"
+	"github.com/n8n-io/sandbox-service/internal/api/volumestore"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 const codeCreateBody = `{"name":"scope-1","runtime":"n8n-js","runtimeVersion":"2.42.0","maxConcurrency":2,"memoryMb":1024,"idleTimeoutMs":30000,"maxAgeMs":60000}`
+
+// codeTestRuntimeVolume is the runtime volume of codeCreateBody.
+const codeTestRuntimeVolume = "code-runtime-n8n-js-2.42.0"
+
+// newTestSharedVolumes keeps shared volumes in records and a local volume store.
+func newTestSharedVolumes(t *testing.T, records store.SharedVolumes) *volumes.Service {
+	t.Helper()
+	objects, err := volumestore.NewLocal(t.TempDir(), "https://api.test:8443", volumestore.LocalOptions{})
+	if err != nil {
+		t.Fatalf("create volume store: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	return volumes.NewService(ctx, records, objects, metrics.NewSharedVolumeRecorder(metrics.NewAPIRecorder(false)))
+}
+
+// publishCodeRuntimeVolume publishes a shared volume under name and returns
+// its digest.
+func publishCodeRuntimeVolume(t *testing.T, router http.Handler, adminKey, name string) string {
+	t.Helper()
+	data := sharedTar(t, name)
+	req := httptest.NewRequest(http.MethodPut, sharedPath(data)+"?name="+name, bytes.NewReader(data))
+	req.Header.Set("X-Api-Key", adminKey)
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("publish %s: got %d body=%s", name, rr.Code, rr.Body.String())
+	}
+	return "sha256:" + sharedDigest(data)
+}
 
 func postCreateCodeSandbox(t *testing.T, router http.Handler, apiKey, body string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -63,8 +97,9 @@ func TestCreateCodeSandboxIsIdempotentOnName(t *testing.T) {
 		rec.IdleTimeoutMs != 30000 || rec.MaxAgeMs != 60000 || rec.DrainingSince != 0 {
 		t.Fatalf("stored record = %+v", rec)
 	}
-	if want := `{"egress":"none","code_options":{"memory_mb":1024}}`; fake.createOptionsJSON[0] != want {
-		t.Fatalf("create options = %q, want %q", fake.createOptionsJSON[0], want)
+	sent, err := runnerruntime.ParseCreateOptions(fake.createOptionsJSON[0])
+	if err != nil || sent.Egress != runnerruntime.EgressNone || sent.CodeOpts == nil || sent.CodeOpts.MemoryMB != 1024 || len(sent.Volumes) != 1 {
+		t.Fatalf("create options = %q, %v; want egress none, 1024 MB and the runtime volume", fake.createOptionsJSON[0], err)
 	}
 
 	rr = postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody)
@@ -134,6 +169,10 @@ func TestCreateCodeSandboxRejectsInvalidRequests(t *testing.T) {
 		"bad runtime":       strings.Replace(codeCreateBody, `"n8n-js"`, `"bash"`, 1),
 		"no version":        strings.Replace(codeCreateBody, `"2.42.0"`, `""`, 1),
 		"bad version":       strings.Replace(codeCreateBody, `"2.42.0"`, `"2 42"`, 1),
+		"long version":      strings.Replace(codeCreateBody, `"2.42.0"`, `"`+strings.Repeat("1", 65)+`"`, 1),
+		"version ends in .": strings.Replace(codeCreateBody, `"2.42.0"`, `"2.42."`, 1),
+		"version ends in +": strings.Replace(codeCreateBody, `"2.42.0"`, `"2.42.0+"`, 1),
+		"version ends in -": strings.Replace(codeCreateBody, `"2.42.0"`, `"2.42.0-"`, 1),
 		"no maxConcurrency": strings.Replace(codeCreateBody, `"maxConcurrency":2,`, ``, 1),
 		"negative memory":   strings.Replace(codeCreateBody, `"memoryMb":1024`, `"memoryMb":-1`, 1),
 		"under min memory":  strings.Replace(codeCreateBody, `"memoryMb":1024`, `"memoryMb":63`, 1),
@@ -403,10 +442,11 @@ func newCodeTestGatewayOn(t *testing.T, reg registry.RunnerRegistry, wrap func(s
 	cfg.MaxFileBytes = 1024
 	cfg.DefaultMaxSandboxes = 50
 	configure(cfg)
-	router, err := NewGatewayRouter(wrap(s), cfg, reg, metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	router, err := NewGatewayRouter(wrap(s), cfg, reg, metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil), WithSharedVolumes(newTestSharedVolumes(t, s.(store.SharedVolumes))))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
+	publishCodeRuntimeVolume(t, router, "admin-key", codeTestRuntimeVolume)
 	return router, s
 }
 
