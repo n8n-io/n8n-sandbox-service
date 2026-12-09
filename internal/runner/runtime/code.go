@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/n8n-io/sandbox-service/internal/codetask"
+	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
 // ErrCodeSandboxesUnsupported is returned when CreateSandbox refuses a code
@@ -30,8 +31,19 @@ func validateCodeSandboxOptions(options *CodeOptions, egress Egress, volumes Vol
 	if egress != EgressNone {
 		return errors.New("code_options: a code sandbox must have egress none")
 	}
-	if len(volumes) > 0 {
-		return errors.New("code_options: a code sandbox cannot have volumes")
+	return validateCodeSandboxVolumes(volumes)
+}
+
+func validateCodeSandboxVolumes(volumes Volumes) error {
+	if len(volumes) == 0 {
+		return nil
+	}
+	if len(volumes) > 1 || !isCodeRuntimeVolume(volumes[0]) {
+		return fmt.Errorf("code_options: a code sandbox can have only its runtime volume, required and shared, at %s", codetask.RuntimeMountPath)
 	}
 	return nil
+}
+
+func isCodeRuntimeVolume(vol Volume) bool {
+	return vol.Scope == volume.SharedScope && vol.MountPath == codetask.RuntimeMountPath && !vol.Optional
 }
