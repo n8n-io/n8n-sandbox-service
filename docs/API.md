@@ -916,7 +916,7 @@ Unknown fields return `400`. The service applies `memoryMb`, and stores the othe
 
 Runners create code sandboxes only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code` ([configuration](configuration.md#shared-runner-config)).
 
-A create for a name that already has a current sandbox returns that sandbox with `200` if the settings are equal. If any setting differs, it returns `409` with reason `sandbox_settings_mismatch`. Concurrent creates of one name with equal settings get the same sandbox. If two API replicas create it at the same time, the one saved second is deleted from its runner. A sandbox past its idle window is deleted, and the name gets a new sandbox.
+A create for a name that already has a current sandbox returns that sandbox with `200` if the settings are equal. If any setting differs, it returns `409` with reason `sandbox_settings_mismatch`. Concurrent creates of one name with equal settings get the same sandbox. A concurrent create with other settings gets `409` if the first create succeeds. If the first create fails, it runs with its own settings. If two API replicas create it at the same time, the one saved second is deleted from its runner. A sandbox past its idle window is deleted, and the name gets a new sandbox.
 
 With a tenant key, the sandbox counts toward the tenant's `max_sandboxes` quota. Placement and the `503` `no_capacity` answer work as for `POST /sandboxes`.
 
