@@ -1,0 +1,13 @@
+.github/workflows/release-service-prep.yml
+  ai_agent 138,140
+.github/workflows/release-service-publish.yml
+  ai_agent 108-119,184,186,188
+.github/workflows/retag-service-image.yml
+  ai_agent 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c0a88a907c34e1d83fadcc40788774f606180e9e",
+  "prompts": {}
+}
