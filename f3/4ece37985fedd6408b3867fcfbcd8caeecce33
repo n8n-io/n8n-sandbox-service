@@ -1,0 +1,11 @@
+sdk/src/code-tasks/types.ts
+  ai_agent 21-24,28,36-37
+sdk/README.md
+  ai_agent 98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f34ece37985fedd6408b3867fcfbcd8caeecce33",
+  "prompts": {}
+}
