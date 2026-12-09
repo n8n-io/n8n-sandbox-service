@@ -1,0 +1,24 @@
+docs/code-runtime-volume.md
+  s_9dedec6d892258::t_60cfa75c389f52 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f18512c7b0d91924a9a30100aa160e1ee78c19a6",
+  "prompts": {},
+  "humans": {
+    "h_32d8cd6a0d6aad": {
+      "author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_9dedec6d892258": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "58e7ff2b-7e43-4230-b37c-df76e9e8f7e5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
