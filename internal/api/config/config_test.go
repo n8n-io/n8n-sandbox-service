@@ -1395,8 +1395,21 @@ func TestLoadAPICodeSandboxLimits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(name, value)
-			if _, err := LoadAPI(); err == nil {
-				t.Fatalf("expected LoadAPI to reject %s=%q", name, value)
+			if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("LoadAPI() error = %v, want one that names %s", err, name)
+			}
+		})
+	}
+
+	for name, value := range map[string]string{
+		"SANDBOX_API_CODE_MAX_CONCURRENCY":  "32",
+		"SANDBOX_API_CODE_MAX_MEMORY_MB":    "64",
+		"SANDBOX_API_CODE_MAX_IDLE_TIMEOUT": "1ms",
+	} {
+		t.Run(name+" at its bound", func(t *testing.T) {
+			t.Setenv(name, value)
+			if _, err := LoadAPI(); err != nil {
+				t.Fatalf("LoadAPI() rejected %s=%q: %v", name, value, err)
 			}
 		})
 	}
