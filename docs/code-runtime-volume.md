@@ -16,7 +16,7 @@ code-runtime-{runtime}-{version}-{architecture}
 
 Example: `runtimeVersion` `2.42.0-RC.1+build5` on an `arm64` runner gives `code-runtime-n8n-js-2.42.0-rc.1_build5-arm64`.
 
-Two versions that differ only in case give the same name. A publisher must not use such versions.
+Two versions that differ only in case give the same name. The publisher and the caller must not use such versions.
 
 ## Mount
 
