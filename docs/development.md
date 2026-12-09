@@ -112,7 +112,7 @@ mount -t nfs -o vers=4.1,nosharecache,lookupcache=positive server:/ /mnt/b
 SANDBOX_TEST_VOLUME_LOCAL_DIRS=/mnt/a,/mnt/b go test -count=1 -run 'Local' ./internal/api/volumestore/
 ```
 
-Check that the code base image obeys its contract (user, directories, runtime registry path, libraries for Node.js, no Node.js). CI runs it on the amd64 image:
+Check that the code base image obeys its contract (user, directories, runtime registry path, libraries for Node.js, no Node.js). CI runs it on the amd64 image. On an arm64 machine:
 
 ```bash
 make docker-code-base-arm64
