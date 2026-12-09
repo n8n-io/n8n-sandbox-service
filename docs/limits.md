@@ -69,7 +69,7 @@ Output arrives in pieces of at most 64 KiB; there is no limit on total output.
 | File upload, per request | 10 MiB | `SANDBOX_API_MAX_FILE_BYTES` and `SANDBOX_RUNNER_MAX_FILE_BYTES`; the lower wins | `400` `request body too large`. Appending can grow a file past it |
 | Code sandbox task request | 64 MiB of input files, plus 1 MiB for the `spec` and the multipart headers | `SANDBOX_API_MAX_TASK_INPUT_BYTES`, `SANDBOX_RUNNER_MAX_TASK_INPUT_BYTES` and `CODE_DAEMON_MAX_INPUT_BYTES`; the lowest wins | `400` `request body too large` |
 | Code sandbox memory | the `memoryMb` of the create, at most 1024 MB | `SANDBOX_API_CODE_MAX_MEMORY_MB` sets the maximum. Keep it at or below `SANDBOX_RUNNER_CODE_MAX_MEMORY_MB`. The minimum, 64 MB, is fixed | `400` on create. `502` when over the maximum of the runner only |
-| Code sandbox lanes | 1. The `maxConcurrency` of the create, at most 32, is checked but not applied yet | `SANDBOX_API_CODE_MAX_CONCURRENCY` | `400` on create |
+| Code sandbox lanes | one lane. The `maxConcurrency` of the create, at most 32, is checked but not applied yet | `SANDBOX_API_CODE_MAX_CONCURRENCY` | `400` on create |
 | Code sandbox idle timeout | the idle time of an `ephemeral` sandbox. The `idleTimeoutMs` of the create, at most 1 h, is checked but not applied yet | `SANDBOX_API_CODE_MAX_IDLE_TIMEOUT` | `400` on create |
 | Code sandbox CPU | one core | `SANDBOX_RUNNER_CODE_CPU_PERCENT` | the sandbox is throttled |
 | File download | no limit | | |

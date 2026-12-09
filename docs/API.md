@@ -909,7 +909,7 @@ Return the current code sandbox of a name, or create one. The client picks the n
 - `runtime` (required) — `n8n-js` or `n8n-python`.
 - `runtimeVersion` (required) — up to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `+` and `-`.
 - `maxConcurrency` (required) — number of lanes, greater than `0` and at most `SANDBOX_API_CODE_MAX_CONCURRENCY`. A lane runs one task at a time.
-- `memoryMb` (required) — at least `64` and at most `SANDBOX_API_CODE_MAX_MEMORY_MB`. The memory limit of the sandbox. If the maximum of the runner (`SANDBOX_RUNNER_CODE_MAX_MEMORY_MB`) is lower, the create fails with `502`.
+- `memoryMb` (required) — at least `64` and at most `SANDBOX_API_CODE_MAX_MEMORY_MB`. The memory limit of the sandbox. A value over the maximum of the runner (`SANDBOX_RUNNER_CODE_MAX_MEMORY_MB`) fails with `502`.
 - `idleTimeoutMs` (optional) — `0` or more and at most `SANDBOX_API_CODE_MAX_IDLE_TIMEOUT`; `0` or left out means not set.
 - `maxAgeMs` (optional) — `0` or more; `0` or left out means not set.
 
