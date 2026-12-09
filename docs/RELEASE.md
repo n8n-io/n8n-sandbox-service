@@ -2,14 +2,14 @@
 
 Two release pipelines: the service release, which publishes every deployable image under one version, and the SDK.
 
-One version — `VERSION`, mirrored into the chart's `appVersion` — covers the API, both runners and the sandbox image. The four images are built from the same commit and only supported together: the sandbox image embeds `cmd/daemon`, the runners speak an internal contract to that daemon, and the Firecracker guest rootfs is packed from the sandbox image pinned in the golden-build bundle. The SDK is versioned independently in `sdk/package.json` because its consumers do not deploy this service.
+One version — `VERSION`, mirrored into the chart's `appVersion` — covers the API, both runners, the sandbox image and the code base image. The five images are built from the same commit and only supported together: the sandbox image embeds `cmd/daemon` and the code base image embeds `cmd/code-daemon`, the runners speak an internal contract to those daemons, and the Firecracker guest rootfs is packed from the sandbox image pinned in the golden-build bundle. The SDK is versioned independently in `sdk/package.json` because its consumers do not deploy this service.
 
 ```mermaid
 flowchart TD
     subgraph alpha ["Alpha (every push to main)"]
         A[Push to main] --> B[release-alpha]
         B --> C[Build images]
-        C --> D[Push to GHCR -dev packages\napi / runner-dind / runner-firecracker / sandbox\n:alpha + :sha]
+        C --> D[Push to GHCR -dev packages\napi / runner-dind / runner-firecracker / sandbox / code-base\n:alpha + :sha]
     end
 
     subgraph versioned ["Versioned Release (all deployable images)"]
@@ -33,7 +33,7 @@ flowchart TD
 
 ## Alpha releases
 
-Every push to `main` runs `release-alpha`, which pushes `ghcr.io/n8n-io/n8n-sandbox-service-{api,runner-dind,runner-firecracker,sandbox}-dev` tagged `:alpha` and `:<full_sha>`. The Firecracker runner image is `linux/amd64` only.
+Every push to `main` runs `release-alpha`, which pushes `ghcr.io/n8n-io/n8n-sandbox-service-{api,runner-dind,runner-firecracker,sandbox,code-base}-dev` tagged `:alpha` and `:<full_sha>`. The Firecracker runner image is `linux/amd64` only.
 
 ### Dev image retention
 
@@ -47,8 +47,9 @@ Publishes to Docker Hub under the version in `VERSION`, tagged `{version}`, `lat
 - `n8nio/n8n-sandbox-service-runner-dind`
 - `n8nio/n8n-sandbox-service-runner-firecracker` (`linux/amd64` only; needs KVM on the host)
 - `n8nio/n8n-sandbox-service-sandbox`
+- `n8nio/n8n-sandbox-service-code-base`
 
-Deploy the same `{version}` for all four. There is no compatibility matrix; the runner/daemon contract can change on any commit.
+Deploy the same `{version}` for all five. There is no compatibility matrix; the runner/daemon contract can change on any commit.
 
 ### Steps
 
@@ -74,7 +75,7 @@ Each service release and staging prerelease attaches `firecracker-golden-build-{
 Actions → **Publish Service Staging** on a feature branch:
 
 1. Optionally runs unit tests.
-2. Builds and pushes all four images to the GHCR `-dev` packages tagged `{VERSION}-staging.{short_sha}` (override with the `version` input) and the full commit SHA.
+2. Builds and pushes all five images to the GHCR `-dev` packages tagged `{VERSION}-staging.{short_sha}` (override with the `version` input) and the full commit SHA.
 3. Creates a GitHub prerelease `service/v{version}` at the built commit with the golden-build tarball, which pins the `-dev` sandbox candidate by digest.
 
 A bare `x.y.z` `version` input is rejected: candidates and releases share the `service/v*` namespace, which release prep reads to order releases, so a candidate tagged `service/v1.3.0` would block the real 1.3.0. Keep a suffix. `latest`, `stable`, `alpha` and full commit SHAs are rejected too, because those tags already mean something else.
@@ -89,6 +90,10 @@ After deploying a candidate, run `SMOKE_ENV=<env> scripts/smoke-sandbox.sh` agai
 
 Ships with the service release; no separate version or workflow. Firecracker runners consume it at build time, not run time: the guest rootfs is packed from the image pinned as `sandbox_image.ref` in the bundle `MANIFEST.json`, so shipping a new sandbox image to Firecracker hosts needs a rootfs rebake and snapshot rebuild. Rolling the sandbox image tag alone only affects the Docker/sysbox runner.
 
+## Code base image
+
+Ships with the service release; no separate version or workflow. Built from `Dockerfile.code-base` for `SANDBOX_RUNNER_DOCKER_CODE_IMAGE`. It holds the code daemon only: no Node.js and no runtime. The daemon reads the runtime registry from `/mnt/code-runtime/runtimes.json` and does not start without it. The service mounts no volume there, so a code sandbox cannot start from this image alone.
+
 ## SDK release (npm)
 
 Publishes `@n8n/sandbox-client`. Version in `sdk/package.json`, independent of `VERSION`.
@@ -99,7 +104,7 @@ Publishes `@n8n/sandbox-client`. Version in `sdk/package.json`, independent of `
 
 ## Git tag namespaces
 
-- Service: `service/v{version}` — covers all four images
+- Service: `service/v{version}` — covers all five images
 - SDK: `sdk/v{version}`
 
 Release tags are immutable. Both are created unforced with the release GitHub App's token, so a tag always points at the commit its images and assets were built from, which is what makes the `git_sha` check in [BUNDLE.md](../BUNDLE.md) meaningful. A tag ruleset on `service/v*` and `sdk/v*` blocks moving and deleting them and only lets the app create them, and release immutability is enabled on the repository: a published release or prerelease keeps its assets and tag for good, and its tag name can never be reused, so the tarball is attached in the `gh release create` call itself. Releases made before the setting was enabled stay mutable. `sandbox/v{version}` tags predate version unification and are no longer created.
