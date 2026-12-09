@@ -18,11 +18,14 @@ export interface CreateCodeSandboxOptions {
    * characters from `A-Z`, `a-z`, `0-9`, `.`, `+` and `-`.
    */
   runtimeVersion: string;
-  /** Number of lanes: each lane runs one task at a time. More than the service maximum fails with `400`. */
+  /**
+   * Number of lanes: each lane runs one task at a time. Not applied yet: the
+   * sandbox runs one lane. More than the service maximum fails with `400`.
+   */
   maxConcurrency: number;
   /** Total sandbox memory in MB. At least 64. More than the service maximum fails with `400`. */
   memoryMb: number;
-  /** More than the service maximum fails with `400`. */
+  /** Not applied yet. More than the service maximum fails with `400`. */
   idleTimeoutMs?: number;
   maxAgeMs?: number;
   /** Aborts the create and its retries. Not sent to the service. */
@@ -30,8 +33,8 @@ export interface CreateCodeSandboxOptions {
 }
 
 /**
- * Limits a code sandbox runs with. Only `memoryMb` is the value of the create:
- * the service does not apply the other two yet.
+ * Limits a code sandbox runs with. Only `memoryMb` is the value of the create.
+ * The service sets the other two: it does not apply their create values yet.
  */
 export interface CodeSandboxLimits {
   maxConcurrency: number;
