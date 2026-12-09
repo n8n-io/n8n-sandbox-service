@@ -88,7 +88,7 @@ for program in node nodejs npm; do
 done
 # As root: the image user cannot read every directory.
 expect_output "setuid files" "" 'find / -xdev -perm /4000 -type f' --user 0:0
-for library in libstdc++.so.6 libatomic.so.1 libgcc_s.so.1; do
+for library in libstdc++.so.6 libgcc_s.so.1; do
 	expect_output "$library" "present" "ldconfig -p | grep -qF '${library} ' && echo present"
 done
 

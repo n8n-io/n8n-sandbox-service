@@ -14,10 +14,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o /out/code-daemon ./cmd/code-daemon
 FROM debian:bookworm-slim
 
 # The runtime volume brings an official Node.js binary for Linux, which needs
-# these libraries. libstdc++6 is in the base image already.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libatomic1 \
-    libstdc++6 \
+# libstdc++6. It is in the base image already, and listed to keep it there.
+RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 
 # The runner starts sandboxes as 1000:1000 with HOME=/home/user. The daemon
