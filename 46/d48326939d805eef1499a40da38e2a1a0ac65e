@@ -1,0 +1,19 @@
+internal/api/config/config_test.go
+  s_fd02556cca7010::t_3b744849470acc 1398-1412
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "46d48326939d805eef1499a40da38e2a1a0ac65e",
+  "prompts": {},
+  "sessions": {
+    "s_fd02556cca7010": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dd4a5d6b-6669-4531-a053-55fc3e4ac4be",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
