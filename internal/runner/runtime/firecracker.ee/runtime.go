@@ -998,11 +998,19 @@ func joinErrors(errs []error) error {
 	return fmt.Errorf("%w", errs[0])
 }
 
+const (
+	// A healthy guest answers /healthz in milliseconds. A lost first connection
+	// attempt should not wait for the 1 s SYN retransmit: a retry opens a new one.
+	daemonProbeAttemptTimeout = 300 * time.Millisecond
+	// Short, so a lost attempt is retried soon. Each probe is one cheap local request.
+	daemonProbeRetryInterval = 50 * time.Millisecond
+)
+
 // probeDaemon waits until the runner's host-local daemon proxy can reach the
 // guest daemon after snapshot restore.
 func probeDaemon(ctx context.Context, baseURL string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
-	client := http.Client{Transport: runnerruntime.NoProxyTransport, Timeout: 2 * time.Second, CheckRedirect: runnerruntime.RefuseRedirect}
+	client := http.Client{Transport: runnerruntime.NoProxyTransport, Timeout: daemonProbeAttemptTimeout, CheckRedirect: runnerruntime.RefuseRedirect}
 	for {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/healthz", nil)
 		if err != nil {
@@ -1024,7 +1032,7 @@ func probeDaemon(ctx context.Context, baseURL string, timeout time.Duration) err
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(daemonProbeRetryInterval):
 		}
 	}
 }
