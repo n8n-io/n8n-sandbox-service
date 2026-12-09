@@ -1,0 +1,25 @@
+internal/codetask/runtimevolume.go
+  h_32d8cd6a0d6aad 3-4,8
+  s_60e3c4d6461b6c::t_86c6bffb60b9c3 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "76875f0400d2b48db88a6aebbcad936027ed1843",
+  "prompts": {},
+  "humans": {
+    "h_32d8cd6a0d6aad": {
+      "author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_60e3c4d6461b6c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b24-9f30-7682-a857-d49ef37bb57f",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
