@@ -402,6 +402,15 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 		}
 	}
 
+	// Before the quota: a refused or slow lookup must not hold a slot.
+	runtimeVolume := req.runtimeVolume()
+	lookupCtx, cancelLookup := context.WithTimeout(ctx, runtimeVolumeLookupTimeout)
+	attachment, err := attacher.Prepare(lookupCtx, []volumes.CreateVolumeRequest{runtimeVolume})
+	cancelLookup()
+	if err != nil {
+		return nil, codeRuntimeVolumeError(ctx, err, runtimeVolume)
+	}
+
 	releaseQuota, ok, err := quota.reserve(tenantID, owner.maxSandboxes)
 	if err != nil {
 		return nil, err
@@ -412,14 +421,6 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 	// A create that is not saved frees its slot on return, after any runner
 	// rollback; a saved one right after the save, below.
 	defer releaseQuota(false)
-
-	runtimeVolume := req.runtimeVolume()
-	lookupCtx, cancelLookup := context.WithTimeout(ctx, runtimeVolumeLookupTimeout)
-	attachment, err := attacher.Prepare(lookupCtx, []volumes.CreateVolumeRequest{runtimeVolume})
-	cancelLookup()
-	if err != nil {
-		return nil, codeRuntimeVolumeError(ctx, err, runtimeVolume)
-	}
 
 	sandboxID := generateUUID()
 	requested := runnerruntime.CreateOptions{

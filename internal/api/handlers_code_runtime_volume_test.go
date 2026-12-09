@@ -77,6 +77,11 @@ func TestCreateCodeSandboxRefusesAVersionWithoutRuntimeVolume(t *testing.T) {
 	if rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody); rr.Code != http.StatusCreated {
 		t.Fatalf("create after refusals: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusCreated)
 	}
+	// The runtime volume is checked before the quota.
+	other := strings.Replace(strings.Replace(codeCreateBody, `"2.42.0"`, `"2.43.0"`, 1), `"scope-1"`, `"scope-2"`, 1)
+	if rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, other); rr.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("create without runtime volume at quota: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusUnprocessableEntity)
+	}
 }
 
 func TestCreateCodeSandboxWithoutVolumeStore(t *testing.T) {
