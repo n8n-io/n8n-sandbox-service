@@ -8,6 +8,18 @@ const (
 	// start.
 	MinSandboxMemoryMB = 64
 
+	// SandboxConcurrencyEnv is the environment variable that sets the number
+	// of lanes of a code daemon.
+	SandboxConcurrencyEnv = "CODE_DAEMON_MAX_CONCURRENCY"
+
+	// DefaultSandboxConcurrency is the number of lanes of a code daemon that
+	// gets no other number. The runner starts each code sandbox with it.
+	DefaultSandboxConcurrency = 1
+
+	// MaxSandboxConcurrency is the largest number of lanes the code daemon
+	// accepts.
+	MaxSandboxConcurrency = 32
+
 	// DefaultMaxInputBytes is the default limit on the total bytes of a
 	// task's input files, as in the code daemon.
 	DefaultMaxInputBytes int64 = 64 << 20 // 64 MiB

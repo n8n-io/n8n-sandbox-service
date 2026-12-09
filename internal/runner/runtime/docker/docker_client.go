@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/n8n-io/sandbox-service/internal/codetask"
 )
 
 const (
@@ -225,6 +227,7 @@ func dockerContainerCreateArgs(spec containerSpec, dnsServers []string, onlyIPv4
 		"--env", "HOME=/home/user",
 		"--env", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 	}
+	args = append(args, dockerCodeDaemonArgs(spec.kind)...)
 	args = append(args, dockerSandboxSecurityArgs()...)
 	args = append(args, dockerIPv6Args(onlyIPv4)...)
 	args = append(args, dockerDNSArgs(dnsServers)...)
@@ -235,6 +238,15 @@ func dockerContainerCreateArgs(spec containerSpec, dnsServers []string, onlyIPv4
 	args = append(args, dockerVolumeArgs(spec.mounts)...)
 	args = append(args, spec.image)
 	return args
+}
+
+// dockerCodeDaemonArgs sets the number of lanes of the code daemon, so that it
+// does not come from the image. The API reports this number to the caller.
+func dockerCodeDaemonArgs(kind sandboxKind) []string {
+	if kind != sandboxKindCode {
+		return nil
+	}
+	return []string{"--env", codetask.SandboxConcurrencyEnv + "=" + strconv.Itoa(codetask.DefaultSandboxConcurrency)}
 }
 
 // dockerIPv6Args disables IPv6 in the container when the host has it. netrules
