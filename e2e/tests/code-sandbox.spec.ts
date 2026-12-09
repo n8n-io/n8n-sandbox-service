@@ -9,7 +9,7 @@ import { DOCKER_ONLY } from './tags';
 // `console`, and puts {result, console} in result.json. e2e/run.sh enables
 // code sandboxes on the runner and sets the limits checked here.
 
-// Without the variables, the runner defaults apply.
+// Without the variables, the API and runner defaults apply.
 const CPU_PERCENT = Number(process.env.E2E_CODE_CPU_PERCENT || '100');
 const MAX_MEMORY_MB = Number(process.env.E2E_CODE_MAX_MEMORY_MB || '1024');
 const MEMORY_MB = 384;
@@ -28,6 +28,7 @@ async function createCodeSandbox(memoryMb = MEMORY_MB): Promise<string> {
     memoryMb,
   });
   expect(sandbox.created).toBe(true);
+  expect(sandbox.limits).toMatchObject({ maxConcurrency: 1, memoryMb });
   created.push(sandbox.id);
   return sandbox.id;
 }
@@ -146,7 +147,7 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
   });
 
   for (const memoryMb of [63, MAX_MEMORY_MB + 1]) {
-    test(`refuses memoryMb ${memoryMb}, outside the runner range`, async () => {
+    test(`refuses memoryMb ${memoryMb}, outside the range`, async () => {
       const error = await createCodeSandbox(memoryMb).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(SandboxServiceError);
       expect((error as SandboxServiceError).status).toBe(400);
