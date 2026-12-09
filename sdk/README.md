@@ -95,7 +95,7 @@ The timeout does not apply to `exec`, `resumeExecution` and `runCodeTask`, becau
 
 ### Code sandboxes
 
-`createCodeSandbox` returns the current code sandbox of a name, or creates one. It is idempotent on the name, so it is retried like any idempotent method. Aborting `signal` stops the request and its retries, and the create fails with a `SandboxServiceError` with `status` `0`. The service can still create the sandbox. A name whose sandbox has other settings fails with a `SandboxServiceError` with `status` `409` and `reason` `sandbox_settings_mismatch`.
+`createCodeSandbox` returns the current code sandbox of a name, or creates one. It is idempotent on the name, so it is retried like any idempotent method. Aborting `signal` stops the request and its retries, and the create fails with a `SandboxServiceError` with `status` `0`. The service can still create the sandbox. A name whose sandbox has other settings fails with a `SandboxServiceError` with `status` `409` and `reason` `sandbox_settings_mismatch`. The sandbox returns its `limits`.
 
 ```ts
 const code = await client.createCodeSandbox({
