@@ -743,8 +743,10 @@ func TestProbeDaemonRetriesHungFirstAttempt(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { close(releaseFirstRequest) })
 
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
 	start := time.Now()
-	if err := probeDaemon(context.Background(), server.URL, time.Minute); err != nil {
+	if err := probeDaemon(ctx, server.URL, time.Minute); err != nil {
 		t.Fatalf("probeDaemon() = %v, want nil after retrying the hung first attempt", err)
 	}
 	if elapsed := time.Since(start); elapsed >= time.Second {
