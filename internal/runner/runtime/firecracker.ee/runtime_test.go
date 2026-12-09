@@ -732,6 +732,28 @@ func TestProbeDaemonRejectsUnhealthyStatus(t *testing.T) {
 	}
 }
 
+func TestProbeDaemonRetriesHungFirstAttempt(t *testing.T) {
+	releaseFirstRequest := make(chan struct{})
+	var requestCount atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		if requestCount.Add(1) == 1 {
+			<-releaseFirstRequest
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(releaseFirstRequest) })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := probeDaemon(ctx, server.URL, time.Minute); err != nil {
+		t.Fatalf("probeDaemon() = %v, want nil after retrying the hung first attempt", err)
+	}
+	if elapsed := time.Since(start); elapsed >= time.Second {
+		t.Fatalf("probeDaemon() took %v, want under 1s", elapsed)
+	}
+}
+
 // redirectingDaemon redirects every request to a healthy-looking target, with a
 // 307 so a followed POST would carry its body along. Both count the requests
 // they serve, so a test can tell a refused redirect from one never served.
