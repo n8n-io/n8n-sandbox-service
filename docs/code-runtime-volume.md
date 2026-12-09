@@ -37,7 +37,7 @@ The layout of an `n8n-js` volume:
 | --- | --- |
 | `runtimes.json` | The runtime registry. The code daemon reads it. |
 | `bin/node` | The Node.js binary, for Linux and the architecture in the name. Executable. |
-| `snapshot.blob` | The V8 startup snapshot of the runtime. `bin/node` must be the binary that built it. |
+| `snapshot.blob` | The V8 startup snapshot of the runtime. It holds the runtime bundle and sets the main function with `v8.startupSnapshot.setDeserializeMainFunction`, so the volume holds no bundle file. `bin/node` must be the binary that built it. |
 
 The volume can hold more files. The code daemon reads only `runtimes.json`.
 
