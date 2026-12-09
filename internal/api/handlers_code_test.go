@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/n8n-io/sandbox-service/internal/api/config"
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
@@ -51,7 +52,8 @@ func TestCreateCodeSandboxIsIdempotentOnName(t *testing.T) {
 		t.Fatalf("first create: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusCreated)
 	}
 	first := decodeCodeSandbox(t, rr)
-	if !first.Created || first.Name != "scope-1" || first.State != "ready" || !isValidUUID(first.ID) {
+	wantLimits := codeSandboxLimits{MaxConcurrency: 1, MemoryMb: 1024, IdleTimeoutMs: idleSweepConfig().IdleStopAfter.Milliseconds()}
+	if !first.Created || first.Name != "scope-1" || first.State != "ready" || !isValidUUID(first.ID) || first.Limits != wantLimits {
 		t.Fatalf("first create response = %+v", first)
 	}
 
@@ -69,7 +71,7 @@ func TestCreateCodeSandboxIsIdempotentOnName(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("repeated create: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusOK)
 	}
-	if again := decodeCodeSandbox(t, rr); again.ID != first.ID || again.Created {
+	if again := decodeCodeSandbox(t, rr); again.ID != first.ID || again.Created || again.Limits != wantLimits {
 		t.Fatalf("repeated create response = %+v, want id %s and created false", again, first.ID)
 	}
 	if n := fake.creates(); n != 1 {
@@ -88,7 +90,7 @@ func TestCreateCodeSandboxOtherSettingsConflict(t *testing.T) {
 		strings.Replace(codeCreateBody, `"maxConcurrency":2`, `"maxConcurrency":3`, 1),
 		strings.Replace(codeCreateBody, `"n8n-js"`, `"n8n-python"`, 1),
 		strings.Replace(codeCreateBody, `"2.42.0"`, `"2.43.0"`, 1),
-		strings.Replace(codeCreateBody, `"memoryMb":1024`, `"memoryMb":2048`, 1),
+		strings.Replace(codeCreateBody, `"memoryMb":1024`, `"memoryMb":512`, 1),
 		strings.Replace(codeCreateBody, `,"idleTimeoutMs":30000`, ``, 1),
 		strings.Replace(codeCreateBody, `,"maxAgeMs":60000`, ``, 1),
 	} {
@@ -177,7 +179,7 @@ func TestCreateCodeSandboxRejectsUnknownKey(t *testing.T) {
 }
 
 func TestCreateCodeSandboxNoRunners(t *testing.T) {
-	router, _ := newTestGateway(t, "admin-key")
+	router, _ := newCodeTestGatewayOn(t, registry.New(45*time.Second), func(s store.SandboxStore) store.SandboxStore { return s }, func(*config.APIConfig) {})
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 	rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody)
 	if rr.Code != http.StatusServiceUnavailable || !strings.Contains(rr.Body.String(), reasonNoCapacity) || rr.Header().Get("Retry-After") == "" {
@@ -246,7 +248,7 @@ func TestCreateCodeSandboxRunnerRefusals(t *testing.T) {
 		wantCode int
 	}{
 		{name: "code sandboxes disabled", err: status.Error(codes.FailedPrecondition, "runner does not support code sandboxes"), wantCode: http.StatusBadGateway},
-		{name: "memory over the runner maximum", err: status.Error(codes.InvalidArgument, "memory_mb over the maximum"), wantCode: http.StatusBadRequest},
+		{name: "settings the runner refuses", err: status.Error(codes.InvalidArgument, "memory_mb over the maximum"), wantCode: http.StatusBadGateway},
 		{name: "runner not ready", err: status.Error(codes.Unavailable, "sandbox images not yet available"), wantCode: http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -374,13 +376,33 @@ func TestCreateCodeSandboxReplacesIdleSandbox(t *testing.T) {
 // newCodeTestGateway is newIdleTestGateway with its store wrapped by wrap.
 func newCodeTestGateway(t *testing.T, fake *fakeSandboxControl, wrap func(store.SandboxStore) store.SandboxStore) (http.Handler, store.SandboxStore) {
 	t.Helper()
+	return newCodeTestGatewayOn(t, newRegistryWithRunner(t, fake), wrap, func(*config.APIConfig) {})
+}
+
+// newCodeTestGatewayWith is newIdleTestGateway with its config changed by configure.
+func newCodeTestGatewayWith(t *testing.T, fake *fakeSandboxControl, configure func(*config.APIConfig)) (http.Handler, store.SandboxStore) {
+	t.Helper()
+	return newCodeTestGatewayOn(t, newRegistryWithRunner(t, fake), func(s store.SandboxStore) store.SandboxStore { return s }, configure)
+}
+
+// newRegistryWithRunner returns a registry with one runner serving fake.
+func newRegistryWithRunner(t *testing.T, fake *fakeSandboxControl) registry.RunnerRegistry {
+	t.Helper()
+	reg := registry.New(45 * time.Second)
+	reg.Upsert("runner-1", "https://127.0.0.1:9", startFakeRunnerControl(t, fake), true, false, 10, 0, 0)
+	return reg
+}
+
+// newCodeTestGatewayOn is newCodeTestGateway with the runners of reg and its
+// config changed by configure.
+func newCodeTestGatewayOn(t *testing.T, reg registry.RunnerRegistry, wrap func(store.SandboxStore) store.SandboxStore, configure func(*config.APIConfig)) (http.Handler, store.SandboxStore) {
+	t.Helper()
 	s := newSweepStore(t)
 	cfg := idleSweepConfig()
 	cfg.APIKeys = map[string]struct{}{"admin-key": {}}
 	cfg.MaxFileBytes = 1024
 	cfg.DefaultMaxSandboxes = 50
-	reg := registry.New(45 * time.Second)
-	reg.Upsert("runner-1", "https://127.0.0.1:9", startFakeRunnerControl(t, fake), true, false, 10, 0, 0)
+	configure(cfg)
 	router, err := NewGatewayRouter(wrap(s), cfg, reg, metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
@@ -578,5 +600,80 @@ func TestCreateCodeSandboxAtQuotaWaitsForACreateWithOtherSettings(t *testing.T) 
 	}
 	if rr := <-other; rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), reasonSettingsMismatch) {
 		t.Fatalf("create with other settings: got %d body=%s, want %d %s", rr.Code, rr.Body.String(), http.StatusConflict, reasonSettingsMismatch)
+	}
+}
+
+func TestCreateCodeSandboxLimits(t *testing.T) {
+	limits := func(cfg *config.APIConfig) {
+		cfg.CodeMaxConcurrency = 4
+		cfg.CodeMaxMemoryMB = 512
+		cfg.CodeMaxIdleTimeout = 45500*time.Millisecond + 900*time.Microsecond
+	}
+	body := func(maxConcurrency, memoryMb, idleTimeoutMs string) string {
+		replaced := strings.Replace(codeCreateBody, `"maxConcurrency":2`, `"maxConcurrency":`+maxConcurrency, 1)
+		replaced = strings.Replace(replaced, `"memoryMb":1024`, `"memoryMb":`+memoryMb, 1)
+		return strings.Replace(replaced, `"idleTimeoutMs":30000`, `"idleTimeoutMs":`+idleTimeoutMs, 1)
+	}
+
+	for name, test := range map[string]struct {
+		body string
+		want string
+	}{
+		"maxConcurrency over the maximum": {body("5", "512", "45500"), "invalid maxConcurrency: must be at most 4"},
+		"memoryMb over the maximum":       {body("4", "513", "45500"), "invalid memoryMb: must be at most 512"},
+		"idleTimeoutMs over the maximum":  {body("4", "512", "45501"), "invalid idleTimeoutMs: must be at most 45500"},
+	} {
+		fake := &fakeSandboxControl{}
+		router, _ := newCodeTestGatewayWith(t, fake, limits)
+		rr := postCreateCodeSandbox(t, router, "admin-key", test.body)
+		if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), test.want) {
+			t.Errorf("%s: got %d body=%s, want %d %q", name, rr.Code, rr.Body.String(), http.StatusBadRequest, test.want)
+		}
+		if n := fake.creates(); n != 0 {
+			t.Errorf("%s: runner creates = %d, want 0", name, n)
+		}
+	}
+
+	router, _ := newCodeTestGatewayWith(t, &fakeSandboxControl{}, limits)
+	// Only memoryMb is applied: the lanes and the idle window are not those of the request.
+	want := codeSandboxLimits{MaxConcurrency: 1, MemoryMb: 512, IdleTimeoutMs: idleSweepConfig().IdleStopAfter.Milliseconds()}
+	for _, wantCode := range []int{http.StatusCreated, http.StatusOK} {
+		rr := postCreateCodeSandbox(t, router, "admin-key", body("4", "512", "45500"))
+		if rr.Code != wantCode || decodeCodeSandbox(t, rr).Limits != want {
+			t.Fatalf("create at the maximums: got %d body=%s, want %d with limits %+v", rr.Code, rr.Body.String(), wantCode, want)
+		}
+	}
+
+	// idleTimeoutMs can be left out.
+	noIdle := strings.Replace(strings.Replace(body("1", "64", "0"), `,"idleTimeoutMs":0`, ``, 1), `"scope-1"`, `"scope-2"`, 1)
+	rr := postCreateCodeSandbox(t, router, "admin-key", noIdle)
+	if want.MemoryMb = 64; rr.Code != http.StatusCreated || decodeCodeSandbox(t, rr).Limits != want {
+		t.Fatalf("create without idleTimeoutMs: got %d body=%s, want %d with limits %+v", rr.Code, rr.Body.String(), http.StatusCreated, want)
+	}
+}
+
+// A maximum applies when a sandbox is created. A maximum lowered later does
+// not refuse the current sandbox of a name.
+func TestCreateCodeSandboxKeepsSandboxAboveALoweredMaximum(t *testing.T) {
+	fake := &fakeSandboxControl{}
+	router, _, cfg := newIdleTestGateway(t, "admin-key", fake)
+
+	rr := postCreateCodeSandbox(t, router, "admin-key", codeCreateBody)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("create: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusCreated)
+	}
+	id := decodeCodeSandbox(t, rr).ID
+	cfg.CodeMaxMemoryMB = 512
+
+	rr = postCreateCodeSandbox(t, router, "admin-key", codeCreateBody)
+	if rr.Code != http.StatusOK || decodeCodeSandbox(t, rr).ID != id {
+		t.Fatalf("repeated create: got %d body=%s, want %d with id %s", rr.Code, rr.Body.String(), http.StatusOK, id)
+	}
+	rr = postCreateCodeSandbox(t, router, "admin-key", strings.Replace(codeCreateBody, `"scope-1"`, `"scope-2"`, 1))
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("create of another name: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusBadRequest)
+	}
+	if n := fake.creates(); n != 1 {
+		t.Fatalf("runner creates = %d, want 1", n)
 	}
 }

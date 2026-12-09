@@ -18,7 +18,8 @@ REMOTE_SANDBOX_IMAGE="${REGISTRY_INTERNAL_ADDR}/n8n-sandbox:e2e-${ARCH}"
 CODE_IMAGE="n8n-code-sandbox-e2e:latest-${ARCH}"
 PUSH_CODE_IMAGE="localhost:${REGISTRY_PORT}/n8n-code-sandbox-e2e:e2e-${ARCH}"
 REMOTE_CODE_IMAGE="${REGISTRY_INTERNAL_ADDR}/n8n-code-sandbox-e2e:e2e-${ARCH}"
-# Code sandbox limits on the runner. tests/code-sandbox.spec.ts checks them.
+# Code sandbox limits. tests/code-sandbox.spec.ts checks them. The API and the
+# runner get the same maximum memory.
 CODE_CPU_PERCENT=50
 CODE_MAX_MEMORY_MB=1024
 RUNNER_CONTAINER_NAME="sandbox-runner-e2e-$$"
@@ -157,6 +158,7 @@ API_DOCKER_RUN+=(
 	-e "SANDBOX_API_VOLUME_STORE=local"
 	-e "SANDBOX_API_VOLUME_LOCAL_URL=https://${API_CONTAINER_NAME}:8443"
 	-e "SANDBOX_API_CODE_SANDBOXES_ENABLED=true"
+	-e "SANDBOX_API_CODE_MAX_MEMORY_MB=$CODE_MAX_MEMORY_MB"
 )
 API_DOCKER_RUN+=(--name "$API_CONTAINER_NAME" "$API_IMAGE")
 docker run "${API_DOCKER_RUN[@]}"

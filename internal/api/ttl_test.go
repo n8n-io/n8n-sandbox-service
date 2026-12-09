@@ -21,6 +21,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/grpc/pb"
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/codetask"
 )
 
 // fakeSandboxControl stands in for a runner's SandboxControl gRPC and records
@@ -164,6 +165,9 @@ func idleSweepConfig() *config.APIConfig {
 		IdleDeleteAfter:        24 * time.Hour,
 		IdleDeleteSafetyBuffer: time.Minute,
 		CodeSandboxesEnabled:   true,
+		CodeMaxConcurrency:     codetask.MaxSandboxConcurrency,
+		CodeMaxMemoryMB:        1024,
+		CodeMaxIdleTimeout:     time.Hour,
 	})
 }
 

@@ -38,6 +38,10 @@ const (
 
 	defaultMaxInflightPerTenant = 512
 
+	// The runner's default maximum, SANDBOX_RUNNER_CODE_MAX_MEMORY_MB.
+	defaultCodeMaxMemoryMB    = 1024
+	defaultCodeMaxIdleTimeout = time.Hour
+
 	DefaultActivityWriteInterval = 5 * time.Second
 	maxActivityWriteInterval     = time.Minute
 	DefaultMaxResponseActivity   = 30 * time.Minute
@@ -162,6 +166,18 @@ type APIConfig struct {
 	// SANDBOX_API_CODE_SANDBOXES_ENABLED (default false).
 	CodeSandboxesEnabled bool
 
+	// CodeMaxConcurrency is the largest maxConcurrency a code sandbox can ask
+	// for. Parsed from SANDBOX_API_CODE_MAX_CONCURRENCY (default 32).
+	CodeMaxConcurrency int
+
+	// CodeMaxMemoryMB is the largest memoryMb a code sandbox can ask for.
+	// Parsed from SANDBOX_API_CODE_MAX_MEMORY_MB (default 1024).
+	CodeMaxMemoryMB int
+
+	// CodeMaxIdleTimeout is the largest idleTimeoutMs a code sandbox can ask
+	// for. Parsed from SANDBOX_API_CODE_MAX_IDLE_TIMEOUT (default 1h).
+	CodeMaxIdleTimeout time.Duration
+
 	// MetricsEnabled controls whether the Prometheus /metrics endpoint is served.
 	// Parsed from SANDBOX_API_METRICS_ENABLED (default false). When true, /metrics
 	// bypasses X-Api-Key authentication on whichever listener serves it; operators
@@ -261,6 +277,18 @@ type APIConfig struct {
 	RunnerVolumeKind volume.Kind
 }
 
+// loadCodeSandboxLimits reads the largest limits a code sandbox can ask for.
+func loadCodeSandboxLimits(cfg *APIConfig) error {
+	if err := envvar.IntBetween("SANDBOX_API_CODE_MAX_CONCURRENCY", &cfg.CodeMaxConcurrency, 1, codetask.MaxSandboxConcurrency); err != nil {
+		return err
+	}
+	if err := envvar.IntBetween("SANDBOX_API_CODE_MAX_MEMORY_MB", &cfg.CodeMaxMemoryMB, codetask.MinSandboxMemoryMB, math.MaxInt32); err != nil {
+		return err
+	}
+	// The request gives whole milliseconds.
+	return envvar.DurationBetween("SANDBOX_API_CODE_MAX_IDLE_TIMEOUT", &cfg.CodeMaxIdleTimeout, time.Millisecond, math.MaxInt64)
+}
+
 // LoadAPI reads API gateway configuration from environment variables.
 func LoadAPI() (*APIConfig, error) {
 	cfg := &APIConfig{
@@ -268,6 +296,9 @@ func LoadAPI() (*APIConfig, error) {
 		GRPCListenAddr:        defaultGRPCListenAddr,
 		MaxFileBytes:          defaultMaxFileBytes,
 		MaxTaskInputBytes:     codetask.DefaultMaxInputBytes,
+		CodeMaxConcurrency:    codetask.MaxSandboxConcurrency,
+		CodeMaxMemoryMB:       defaultCodeMaxMemoryMB,
+		CodeMaxIdleTimeout:    defaultCodeMaxIdleTimeout,
 		DefaultMaxSandboxes:   defaultMaxSandboxes,
 		MaxInflightPerTenant:  defaultMaxInflightPerTenant,
 		DataDir:               "/var/lib/n8n-sandbox-api",
@@ -399,6 +430,9 @@ func LoadAPI() (*APIConfig, error) {
 		return nil, err
 	}
 	if err := envvar.Bool("SANDBOX_API_CODE_SANDBOXES_ENABLED", &cfg.CodeSandboxesEnabled); err != nil {
+		return nil, err
+	}
+	if err := loadCodeSandboxLimits(cfg); err != nil {
 		return nil, err
 	}
 
