@@ -169,6 +169,8 @@ export interface PublishedSharedVolume {
 export interface ListSharedVolumesOptions {
   /** Return only the ready volume with this name (at most one), or `[]`. */
   name?: string;
+  /** Aborts the request and its retries. */
+  signal?: AbortSignal;
 }
 
 /** Metadata for a sandbox instance. */
