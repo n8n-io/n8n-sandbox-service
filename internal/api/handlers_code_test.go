@@ -501,3 +501,82 @@ func assertOneSandboxForName(t *testing.T, responses []*httptest.ResponseRecorde
 	}
 	return id
 }
+
+// A create does not get the failure of a create in progress with other
+// settings: it runs its own create.
+func TestCreateCodeSandboxDoesNotShareAFailureWithOtherSettings(t *testing.T) {
+	var runnerCreates, tenantLookups atomic.Int32
+	release := make(chan struct{})
+	fake := &fakeSandboxControl{createErr: status.Error(codes.Internal, "runner broke")}
+	fake.createHook = func(context.Context) {
+		if runnerCreates.Add(1) > 1 {
+			fake.mu.Lock()
+			fake.createErr = nil
+			fake.mu.Unlock()
+			return
+		}
+		select {
+		case <-release:
+		case <-time.After(10 * time.Second):
+		}
+	}
+	router, _ := newCodeTestGateway(t, fake, func(s store.SandboxStore) store.SandboxStore {
+		return getTenantCountingStore{SandboxStore: s, calls: &tenantLookups}
+	})
+	tenant := mintTenantKey(t, router, `{"name":"code"}`)
+	tenantLookups.Store(0)
+
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() { first <- postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody) }()
+	waitFor(t, "the first create to reach the runner", func() bool { return runnerCreates.Load() == 1 })
+	other := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		other <- postCreateCodeSandbox(t, router, tenant.Key.APIKey, strings.Replace(codeCreateBody, `"memoryMb":1024`, `"memoryMb":512`, 1))
+	}()
+	waitFor(t, "the other create to look up its tenant", func() bool { return tenantLookups.Load() >= 2 })
+	close(release)
+
+	if rr := <-first; rr.Code != http.StatusInternalServerError {
+		t.Fatalf("first create: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusInternalServerError)
+	}
+	if rr := <-other; rr.Code != http.StatusCreated {
+		t.Fatalf("create with other settings: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusCreated)
+	}
+}
+
+// A create waits for a create of its name in progress, so it never takes a
+// second quota slot for the name.
+func TestCreateCodeSandboxAtQuotaWaitsForACreateWithOtherSettings(t *testing.T) {
+	var tenantLookups atomic.Int32
+	arrived := make(chan struct{})
+	release := make(chan struct{})
+	fake := &fakeSandboxControl{createHook: func(context.Context) {
+		close(arrived)
+		select {
+		case <-release:
+		case <-time.After(10 * time.Second):
+		}
+	}}
+	router, _ := newCodeTestGateway(t, fake, func(s store.SandboxStore) store.SandboxStore {
+		return getTenantCountingStore{SandboxStore: s, calls: &tenantLookups}
+	})
+	tenant := mintTenantKey(t, router, `{"name":"capped","max_sandboxes":1}`)
+	tenantLookups.Store(0)
+
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() { first <- postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody) }()
+	<-arrived
+	other := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		other <- postCreateCodeSandbox(t, router, tenant.Key.APIKey, strings.Replace(codeCreateBody, `"memoryMb":1024`, `"memoryMb":512`, 1))
+	}()
+	waitFor(t, "the other create to look up its tenant", func() bool { return tenantLookups.Load() >= 2 })
+	close(release)
+
+	if rr := <-first; rr.Code != http.StatusCreated {
+		t.Fatalf("first create: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusCreated)
+	}
+	if rr := <-other; rr.Code != http.StatusConflict || !strings.Contains(rr.Body.String(), reasonSettingsMismatch) {
+		t.Fatalf("create with other settings: got %d body=%s, want %d %s", rr.Code, rr.Body.String(), http.StatusConflict, reasonSettingsMismatch)
+	}
+}

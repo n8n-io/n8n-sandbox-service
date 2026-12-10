@@ -157,11 +157,43 @@ type codeCreateResult struct {
 	created bool
 }
 
+// codeCreateOutcome is how one create ended, with the hash of its settings.
+type codeCreateOutcome struct {
+	hash string
+	res  *codeCreateResult
+	err  error
+}
+
+// createInTurn runs create, which has the settings of hash, when no other
+// create of key is in progress on this pod. Otherwise it returns the outcome
+// of that one, except its failure when its settings are other ones: that
+// failure can come from those settings, so createInTurn takes a new turn. ran
+// tells whether the result is from this call's create. It fails when ctx ends
+// between two turns.
+func createInTurn(ctx context.Context, flight *singleflight.Group, key, hash string, create func() (*codeCreateResult, error)) (*codeCreateResult, bool, error) {
+	for {
+		ran := false
+		// The error is in the outcome, so that a failure comes with its hash.
+		v, _, _ := flight.Do(key, func() (any, error) {
+			ran = true
+			res, err := create()
+			return &codeCreateOutcome{hash: hash, res: res, err: err}, nil
+		})
+		outcome := v.(*codeCreateOutcome)
+		if outcome.err == nil || outcome.hash == hash {
+			return outcome.res, ran, outcome.err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
+	}
+}
+
 // handleCreateCodeSandbox handles POST /code/sandboxes: it returns the
 // current code sandbox of the name, or creates one. Concurrent creates of a
-// name on this pod share one create through flight; across pods the store's
-// unique name index decides, and a pod that loses deletes its runner sandbox
-// and returns the one that was saved.
+// name on this pod run one at a time through flight; across pods the store's
+// unique name index decides, and a create that loses deletes its runner
+// sandbox and returns the one that was saved.
 func handleCreateCodeSandbox(s codeSandboxStore, tenants tenantGetter, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, quota *tenantQuota, flight *singleflight.Group) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		success := false
@@ -216,16 +248,13 @@ func handleCreateCodeSandbox(s codeSandboxStore, tenants tenantGetter, reg regis
 		// waiting for it must not fail with it, and a runner create in
 		// progress finishes anyway (see runnerCreateBudget).
 		shared := r.WithContext(context.WithoutCancel(r.Context()))
-		ran := false
-		v, err, _ := flight.Do(tenantID+"\x00"+req.Name, func() (any, error) {
-			ran = true
+		res, ran, err := createInTurn(r.Context(), flight, tenantID+"\x00"+req.Name, hash, func() (*codeCreateResult, error) {
 			return createCodeSandbox(shared, s, reg, cfg, mrec, quota, owner, &req, hash)
 		})
 		if err != nil {
 			writeCodeCreateError(w, err)
 			return
 		}
-		res := v.(*codeCreateResult)
 		obs.FieldsFrom(r.Context()).Add("sandbox_id", res.rec.ID)
 		if res.rec.OptionsHash != hash {
 			writeErrorReason(w, http.StatusConflict, "sandbox name exists with other settings", reasonSettingsMismatch)
