@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"math"
 	"net"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/codetask"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
 // fakeSandboxControl stands in for a runner's SandboxControl gRPC and records
@@ -37,7 +39,7 @@ type fakeSandboxControl struct {
 	// Returned by every create RPC when set, after recording it.
 	createErr error
 	// What the create response reports as applied, given create_options_json. Nil echoes
-	// the request, as a current runner does.
+	// the request, with its volumes attached, as a current runner does.
 	applied func(createOptionsJSON string) string
 	// Run at the start of the RPC, on the server-side context, when set.
 	createHook func(ctx context.Context)
@@ -86,11 +88,22 @@ func (f *fakeSandboxControl) CreateSandbox(ctx context.Context, req *pb.CreateSa
 	if createErr != nil {
 		return nil, createErr
 	}
-	applied := req.GetCreateOptionsJson()
+	applied := echoAttached(req.GetCreateOptionsJson())
 	if f.applied != nil {
 		applied = f.applied(req.GetCreateOptionsJson())
 	}
 	return &pb.CreateSandboxResponse{ContainerIp: "10.0.0.2", AppliedCreateOptionsJson: applied}, nil
+}
+
+// echoAttached returns the echo of a runner that attached every volume of
+// createOptionsJSON. Options without volumes are echoed as they are.
+func echoAttached(createOptionsJSON string) string {
+	options, err := runnerruntime.ParseCreateOptions(createOptionsJSON)
+	if err != nil || len(options.Volumes) == 0 {
+		return createOptionsJSON
+	}
+	echo, _ := json.Marshal(options.Applied(nil))
+	return string(echo)
 }
 
 func (f *fakeSandboxControl) StopSandbox(ctx context.Context, req *pb.StopSandboxRequest) (*pb.StopSandboxResponse, error) {

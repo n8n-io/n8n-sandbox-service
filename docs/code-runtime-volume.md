@@ -25,7 +25,7 @@ A name has one volume. To replace a volume of the wrong architecture, delete it 
 
 ## Mount
 
-The service mounts the volume read-only at `/mnt/code-runtime`. The caller of `POST /code/sandboxes` picks the volume through `runtime` and `runtimeVersion`. It does not send the volume name.
+The service mounts the volume read-only at `/mnt/code-runtime`. The caller of `POST /code/sandboxes` picks the volume through `runtime` and `runtimeVersion`. It does not send the volume name. If the volume is not published, the create fails with `422` ([errors](API.md#post-codesandboxes)).
 
 ## Layout
 

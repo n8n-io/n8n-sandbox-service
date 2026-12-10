@@ -14,8 +14,11 @@ export interface CreateCodeSandboxOptions {
   name: string;
   runtime: CodeRuntime;
   /**
-   * Version of the runtime image. Should match the n8n version. 1 to 64
-   * characters from `A-Z`, `a-z`, `0-9`, `.`, `+` and `-`.
+   * Version of the runtime. Should match the n8n version. 1 to 64 characters
+   * from `A-Z`, `a-z`, `0-9`, `.`, `+` and `-`, ending with a letter or a
+   * digit. The create of a new sandbox fails with `422` and reason
+   * `runtime_volume_not_found` if the runtime volume of `runtime` and this
+   * version is not published.
    */
   runtimeVersion: string;
   /**

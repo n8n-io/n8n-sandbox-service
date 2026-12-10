@@ -13,6 +13,7 @@ import { DOCKER_ONLY } from './tags';
 const CPU_PERCENT = Number(process.env.E2E_CODE_CPU_PERCENT || '100');
 const MAX_MEMORY_MB = Number(process.env.E2E_CODE_MAX_MEMORY_MB || '1024');
 const MEMORY_MB = 384;
+const RUNTIME_VERSION = '0.0.0-e2e';
 
 const TASK_TIMEOUT_MS = 30_000;
 
@@ -23,7 +24,7 @@ async function createCodeSandbox(memoryMb = MEMORY_MB): Promise<string> {
   const sandbox = await client.createCodeSandbox({
     name: `e2e-${randomUUID()}`,
     runtime: 'n8n-js',
-    runtimeVersion: '0.0.0-e2e',
+    runtimeVersion: RUNTIME_VERSION,
     maxConcurrency: 1,
     memoryMb,
   });
@@ -31,6 +32,35 @@ async function createCodeSandbox(memoryMb = MEMORY_MB): Promise<string> {
   expect(sandbox.limits).toMatchObject({ maxConcurrency: 1, memoryMb });
   created.push(sandbox.id);
   return sandbox.id;
+}
+
+// A tar with one file. Its bytes are the same on every run, so a second
+// publish finds the volume of the first.
+function tarOf(name: string, content: string): Buffer {
+  const header = Buffer.alloc(512);
+  const body = Buffer.from(content);
+  header.write(name, 0);
+  header.write('0000644\0', 100);
+  header.write('0000000\0', 108);
+  header.write('0000000\0', 116);
+  header.write(`${body.length.toString(8).padStart(11, '0')}\0`, 124);
+  header.write('00000000000\0', 136);
+  header.write('        ', 148);
+  header.write('0', 156);
+  header.write('ustar\x0000', 257);
+  const checksum = header.reduce((sum, byte) => sum + byte, 0);
+  header.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148);
+  const padding = Buffer.alloc((512 - (body.length % 512)) % 512);
+  return Buffer.concat([header, body, padding, Buffer.alloc(1024)]);
+}
+
+// The create needs the runtime volume of its version. The e2e image has its
+// own runtime and does not read the volume.
+async function publishRuntimeVolume(): Promise<void> {
+  await client.publishSharedVolume({
+    name: `code-runtime-n8n-js-${RUNTIME_VERSION}`,
+    body: tarOf('runtimes.json', '{"n8n-js":{"command":["node","/opt/code-runtime/runtime.cjs"]}}\n'),
+  });
 }
 
 async function runTask(sandboxId: string, code: string): Promise<CodeTaskEvent> {
@@ -68,8 +98,24 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
   test.skip(!process.env.E2E_CODE_SANDBOXES, 'needs a runner with code sandboxes enabled (e2e/run.sh)');
   test.describe.configure({ timeout: 180_000 });
 
+  test.beforeAll(publishRuntimeVolume);
+
   test.afterEach(async () => {
     for (const id of created.splice(0)) await client.deleteCodeSandbox(id);
+  });
+
+  test('refuses a runtimeVersion without a runtime volume', async () => {
+    const error = await client
+      .createCodeSandbox({
+        name: `e2e-${randomUUID()}`,
+        runtime: 'n8n-js',
+        runtimeVersion: '0.0.0-missing',
+        maxConcurrency: 1,
+        memoryMb: MEMORY_MB,
+      })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SandboxServiceError);
+    expect(error).toMatchObject({ status: 422, reason: 'runtime_volume_not_found' });
   });
 
   test('runs a task and returns its result and console output', async () => {
