@@ -124,6 +124,16 @@ func TestPostgresRegistryPickLowestUsedSkipsCordoned(t *testing.T) {
 	}
 }
 
+func TestPostgresRegistryCordonOwner(t *testing.T) {
+	reg, db := openTestPostgresRegistry(t)
+	testCordonOwner(t, reg, "pg-test-", func(id string, by time.Duration) {
+		const q = `UPDATE runners SET cordoned_at = cordoned_at - ($2 * interval '1 second') WHERE id = $1`
+		if _, err := db.Exec(q, id, int64(by.Seconds())); err != nil {
+			t.Fatalf("age cordon owner: %v", err)
+		}
+	})
+}
+
 func TestPostgresRegistryGoneLongEnough(t *testing.T) {
 	reg, db := openTestPostgresRegistry(t)
 

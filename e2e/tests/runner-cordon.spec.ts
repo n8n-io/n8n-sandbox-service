@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { createSandbox, deleteSandbox, execWithTransientRetry, scrapeRunnerMetrics } from './helpers';
+import { ADMIN_API_KEY, createSandbox, deleteSandbox, execWithTransientRetry, scrapeRunnerMetrics } from './helpers';
 import { placements, placementsSince, postCreate } from './capacity-helpers';
-import { liveRunners, setCordon, waitForAdminCordoned } from './cordon-helpers';
+import { cordonRequest, liveRunners, setCordon, waitForAdminCordoned } from './cordon-helpers';
 import { parseGauge } from './metrics-helpers';
 
 // Run from e2e/run.sh or e2e/run-firecracker.sh: every runner is cordoned, so
@@ -42,6 +42,43 @@ test.describe('Runner cordon', () => {
       for (const runner of ids) await setCordon(runner, false).catch(() => {});
       await deleteSandbox(id);
       for (const extra of leaked) await deleteSandbox(extra);
+    }
+  });
+
+  test('a cordon records its owner, and a scaler key changes only its own', async () => {
+    const ids = (await liveRunners()).map((runner) => runner.id);
+    expect(ids.length).toBeGreaterThan(0);
+    try {
+      for (const runner of ids) expect(await setCordon(runner, true)).toBe(true);
+      await waitForAdminCordoned(true, 5_000);
+      for (const runner of await liveRunners()) {
+        expect(runner.cordoned_by).toBe('scaler');
+        expect(Math.abs(Date.now() / 1000 - runner.cordoned_at)).toBeLessThan(60);
+      }
+
+      for (const runner of ids) expect(await setCordon(runner, false)).toBe(false);
+      await waitForAdminCordoned(false, 5_000);
+      for (const runner of ids) expect(await setCordon(runner, true)).toBe(true);
+      await waitForAdminCordoned(true, 5_000);
+
+      for (const runner of ids) expect(await setCordon(runner, true, ADMIN_API_KEY)).toBe(true);
+      for (const runner of await liveRunners()) expect(runner.cordoned_by).toBe('admin');
+      for (const runner of ids) {
+        for (const cordoned of [true, false]) {
+          const refused = await cordonRequest(runner, cordoned);
+          expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+          expect(refused.body.error).toBe('runner cordoned by someone else');
+        }
+      }
+
+      for (const runner of ids) expect(await setCordon(runner, false, ADMIN_API_KEY)).toBe(false);
+      await waitForAdminCordoned(false, 5_000);
+      for (const runner of await liveRunners()) {
+        expect(runner.cordoned_by).toBe('');
+        expect(runner.cordoned_at).toBe(0);
+      }
+    } finally {
+      for (const runner of ids) await setCordon(runner, false, ADMIN_API_KEY).catch(() => {});
     }
   });
 });

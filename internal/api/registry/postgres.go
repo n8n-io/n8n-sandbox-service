@@ -38,11 +38,51 @@ func (r *PostgresRegistry) Upsert(id, httpBaseURL, controlGRPCAddr string, healt
 			control_grpc_addr = EXCLUDED.control_grpc_addr,
 			healthy = EXCLUDED.healthy,
 			cordoned = EXCLUDED.cordoned,
+			cordoned_by = CASE WHEN EXCLUDED.cordoned OR runners.cordoned_at > now() - ($9 * interval '1 second')
+				THEN runners.cordoned_by ELSE '' END,
+			cordoned_at = CASE WHEN EXCLUDED.cordoned OR runners.cordoned_at > now() - ($9 * interval '1 second')
+				THEN runners.cordoned_at ELSE NULL END,
 			capacity_total = EXCLUDED.capacity_total,
 			capacity_used = EXCLUDED.capacity_used,
 			capacity_stopped = EXCLUDED.capacity_stopped,
 			last_seen = now()`
-	_, _ = r.db.Exec(q, id, httpBaseURL, controlGRPCAddr, healthy, cordoned, capTotal, capUsed, capStopped)
+	_, _ = r.db.Exec(q, id, httpBaseURL, controlGRPCAddr, healthy, cordoned, capTotal, capUsed, capStopped, int64(cordonOwnerSettle.Seconds()))
+}
+
+func (r *PostgresRegistry) ClaimCordon(id, owner string, takeOver bool) (bool, error) {
+	const q = `
+		UPDATE runners SET
+			cordoned_by = $2,
+			cordoned_at = CASE WHEN cordoned_by = $2 AND cordoned_at IS NOT NULL THEN cordoned_at ELSE now() END
+		WHERE id = $1
+		  AND ($3 OR cordoned_by = $2 OR (cordoned_by = '' AND NOT cordoned))`
+	res, err := r.db.Exec(q, id, owner, takeOver)
+	if err != nil {
+		return false, fmt.Errorf("registry: claim cordon of %s: %w", id, err)
+	}
+	updated, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("registry: claim cordon of %s: %w", id, err)
+	}
+	return updated == 1, nil
+}
+
+func (r *PostgresRegistry) ReleaseCordon(id, owner string, takeOver bool) (bool, error) {
+	const q = `
+		UPDATE runners SET
+			cordoned_by = CASE WHEN $3 OR cordoned_by IN ('', $2) THEN '' ELSE cordoned_by END,
+			cordoned_at = CASE WHEN $3 OR cordoned_by IN ('', $2) THEN NULL ELSE cordoned_at END
+		WHERE id = $1
+		RETURNING cordoned_by = ''`
+	var released bool
+	err := r.db.QueryRow(q, id, owner, takeOver).Scan(&released)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("registry: release cordon of %s: %w", id, err)
+	}
+	return released, nil
 }
 
 // Remove is a no-op for Postgres; stale runners are detected via last_seen.
@@ -50,7 +90,7 @@ func (r *PostgresRegistry) Remove(id string) {}
 
 func (r *PostgresRegistry) Get(id string) (*Runner, bool) {
 	const q = `
-		SELECT id, http_base_url, control_grpc_addr, healthy, cordoned, capacity_total, capacity_used, capacity_stopped, last_seen
+		SELECT id, http_base_url, control_grpc_addr, healthy, cordoned, cordoned_by, cordoned_at, capacity_total, capacity_used, capacity_stopped, last_seen
 		FROM runners
 		WHERE id = $1`
 	row := r.db.QueryRow(q, id)
@@ -92,7 +132,7 @@ func (r *PostgresRegistry) Len() int {
 
 func (r *PostgresRegistry) List() ([]Runner, error) {
 	const q = `
-		SELECT id, http_base_url, control_grpc_addr, healthy, cordoned, capacity_total, capacity_used, capacity_stopped, last_seen
+		SELECT id, http_base_url, control_grpc_addr, healthy, cordoned, cordoned_by, cordoned_at, capacity_total, capacity_used, capacity_stopped, last_seen
 		FROM runners
 		ORDER BY id COLLATE "C"`
 	rows, err := r.db.Query(q)
@@ -128,7 +168,7 @@ func (r *PostgresRegistry) PickLowestUsed(exclude ...string) (*Runner, error) {
 	defer func() { _ = tx.Rollback() }()
 
 	const q = `
-		SELECT id, http_base_url, control_grpc_addr, healthy, cordoned, capacity_total, capacity_used, capacity_stopped, last_seen
+		SELECT id, http_base_url, control_grpc_addr, healthy, cordoned, cordoned_by, cordoned_at, capacity_total, capacity_used, capacity_stopped, last_seen
 		FROM runners
 		WHERE healthy = true
 		  AND cordoned = false
@@ -160,12 +200,15 @@ type runnerScanner interface {
 
 func scanRunner(row runnerScanner) (*Runner, error) {
 	var run Runner
+	var cordonedAt sql.NullTime
 	err := row.Scan(
 		&run.ID,
 		&run.HTTPBaseURL,
 		&run.ControlGRPCAddr,
 		&run.Healthy,
 		&run.Cordoned,
+		&run.CordonedBy,
+		&cordonedAt,
 		&run.CapacityTotal,
 		&run.CapacityUsed,
 		&run.CapacityStopped,
@@ -174,5 +217,6 @@ func scanRunner(row runnerScanner) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
+	run.CordonedAt = cordonedAt.Time
 	return &run, nil
 }

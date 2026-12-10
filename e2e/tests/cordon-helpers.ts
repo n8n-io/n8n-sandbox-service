@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { BASE_URL, SCALER_API_KEY } from './helpers';
 
-type AdminRunner = { id: string; cordoned: boolean; last_seen: number };
+type AdminRunner = { id: string; cordoned: boolean; cordoned_by: string; cordoned_at: number; last_seen: number };
 
 /** Runners that heartbeated recently, as GET /admin/runners reports them. */
 export async function liveRunners(): Promise<AdminRunner[]> {
@@ -12,16 +12,25 @@ export async function liveRunners(): Promise<AdminRunner[]> {
   return body.runners.filter((runner) => now - runner.last_seen < 45);
 }
 
-/** Cordons or uncordons a runner through the API with the scaler key. */
-export async function setCordon(id: string, cordoned: boolean): Promise<boolean> {
+/** Cordons or uncordons a runner through the API, with the scaler key unless another is given. */
+export async function cordonRequest(
+  id: string,
+  cordoned: boolean,
+  apiKey = SCALER_API_KEY,
+): Promise<{ status: number; body: Record<string, unknown> }> {
   const res = await fetch(`${BASE_URL}/admin/runners/${encodeURIComponent(id)}/cordon`, {
     method: cordoned ? 'PUT' : 'DELETE',
-    headers: { 'X-Api-Key': SCALER_API_KEY },
+    headers: { 'X-Api-Key': apiKey },
   });
-  const body = (await res.json()) as { id: string; cordoned: boolean };
-  expect(res.status, JSON.stringify(body)).toBe(200);
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+/** Like cordonRequest, but expects it to succeed and returns the cordon state. */
+export async function setCordon(id: string, cordoned: boolean, apiKey = SCALER_API_KEY): Promise<boolean> {
+  const { status, body } = await cordonRequest(id, cordoned, apiKey);
+  expect(status, JSON.stringify(body)).toBe(200);
   expect(body.id).toBe(id);
-  return body.cordoned;
+  return body.cordoned as boolean;
 }
 
 export async function waitForAdminCordoned(want: boolean, timeoutMs: number): Promise<void> {
