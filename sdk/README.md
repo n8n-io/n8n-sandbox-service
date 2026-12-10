@@ -176,7 +176,7 @@ await client.deleteSharedVolume(volume.digest);
 
 `publishSharedVolume` first asks the service for the digest. When the service already has it with the same name (or no `name` is given), it skips the upload and returns `created: false`; if it has another name, it fails with `name_mismatch` without uploading. Otherwise it uploads with no request timeout.
 
-Uploads retry on `409 publish_in_progress`, `429`, `503` (`no_capacity`, `publish_interrupted`) and transport errors, honouring `Retry-After` up to 60 s within `retry.attempts`. The `429` and `503` retries follow `retry.retryOnStatuses` (which defaults to `[429, 503]`). Aborting `signal` stops the requests and their retries.
+Uploads retry on `409 publish_in_progress`, `429`, `503` (`no_capacity`, `publish_interrupted`) and transport errors, honouring `Retry-After` up to 60 s within `retry.attempts`. The `429` and `503` retries follow `retry.retryOnStatuses` (which defaults to `[429, 503]`). Aborting `signal` stops the requests and their retries. `listSharedVolumes` also takes a `signal`.
 
 ### Execute commands
 
