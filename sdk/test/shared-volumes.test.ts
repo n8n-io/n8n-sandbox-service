@@ -485,6 +485,27 @@ describe("shared volumes", () => {
       expect(deleteCalls).toBe(2);
     });
 
+    it("stops a listSharedVolumes request in progress and its retries when the signal is aborted", async () => {
+      const abort = new AbortController();
+      let lookups = 0;
+      server = await startTestServer(() => {
+        lookups += 1;
+        // The lookup gets no response.
+        abort.abort();
+      });
+      const sdkClient = new SandboxClient({
+        baseUrl: server.baseUrl,
+        apiKey: "key",
+        retry: { attempts: 3, baseDelayMs: 0 },
+      });
+
+      await expect(
+        sdkClient.listSharedVolumes({ name, signal: abort.signal }),
+      ).rejects.toMatchObject({ status: 0 });
+      expect(lookups).toBe(1);
+      server.server.closeAllConnections();
+    });
+
     it("rejects malformed digests on getSharedVolume and deleteSharedVolume", async () => {
       await setupHttp(() => ({ status: 200, body: wireVolume }));
       const sdkClient = new SandboxClient({ baseUrl: server!.baseUrl, apiKey: "publisher-key" });

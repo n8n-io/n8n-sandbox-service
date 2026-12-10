@@ -63,6 +63,7 @@ export async function listSharedVolumes(
   const params = options?.name !== undefined ? { name: options.name } : undefined;
   const wire = await http.requestJson<SharedVolumeWireResponse[]>("GET", "/shared-volumes", {
     params,
+    signal: options?.signal,
   });
   return wire.map(mapSharedVolume);
 }
