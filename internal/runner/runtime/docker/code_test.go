@@ -162,6 +162,16 @@ func TestDockerContainerCreateArgsLabelTheKind(t *testing.T) {
 	}
 }
 
+func TestDockerContainerCreateArgsSetTheLanesOfACodeSandbox(t *testing.T) {
+	const lanes = "CODE_DAEMON_MAX_CONCURRENCY=1"
+	for kind, want := range map[sandboxKind]bool{sandboxKindGeneral: false, sandboxKindCode: true} {
+		args := dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "image", network: runnerBridgeNetwork, kind: kind}, nil, false)
+		if got := slices.Contains(args, lanes); got != want {
+			t.Fatalf("%s sandbox args %v have %s: %t, want %t", kind, args, lanes, got, want)
+		}
+	}
+}
+
 // A container from before the kind label is general.
 func TestKindOf(t *testing.T) {
 	for _, tc := range []struct {

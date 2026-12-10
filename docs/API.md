@@ -908,11 +908,14 @@ Return the current code sandbox of a name, or create one. The client picks the n
 - `name` (required) — 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and `-`, not only dots. A name points to at most one current sandbox per tenant. Other tenants can use the same name.
 - `runtime` (required) — `n8n-js` or `n8n-python`.
 - `runtimeVersion` (required) — up to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `+` and `-`.
-- `maxConcurrency` (required) — number of lanes, greater than `0`. A lane runs one task at a time.
-- `memoryMb` (required) — at least `64`. The memory limit of the sandbox. The runner refuses more than its maximum (`SANDBOX_RUNNER_CODE_MAX_MEMORY_MB`, see [limits](limits.md)) with `400`.
-- `idleTimeoutMs`, `maxAgeMs` (optional) — `0` or more; `0` or left out means not set.
+- `maxConcurrency` (required) — number of lanes, greater than `0` and at most `SANDBOX_API_CODE_MAX_CONCURRENCY`. A lane runs one task at a time.
+- `memoryMb` (required) — at least `64` and at most `SANDBOX_API_CODE_MAX_MEMORY_MB`. The memory limit of the sandbox. A value over the maximum of the runner (`SANDBOX_RUNNER_CODE_MAX_MEMORY_MB`) fails with `502`.
+- `idleTimeoutMs` (optional) — `0` or more and at most `SANDBOX_API_CODE_MAX_IDLE_TIMEOUT`; `0` or left out means not set.
+- `maxAgeMs` (optional) — `0` or more; `0` or left out means not set.
 
-Unknown fields return `400`. The service applies `memoryMb`, and stores the other settings but does not apply them yet. The CPU limit comes from the runner configuration. Every code sandbox has egress `none` and is ephemeral (see `POST /sandboxes`).
+The maximums are in [limits](limits.md#sizes). The service refuses a value over a maximum with `400`. It does not lower the value. A maximum applies when a sandbox is created: a create that returns the current sandbox of the name does not check it.
+
+Unknown fields return `400`. The service applies `memoryMb`. It checks and stores the other settings, but does not apply them yet. The CPU limit comes from the runner configuration. Every code sandbox has egress `none` and is ephemeral (see `POST /sandboxes`).
 
 Runners create code sandboxes only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code` ([configuration](configuration.md#shared-runner-config)).
 
@@ -927,11 +930,14 @@ With a tenant key, the sandbox counts toward the tenant's `max_sandboxes` quota.
   "id": "uuid",
   "name": "550e8400-e29b-41d4-a716-446655440000",
   "created": true,
-  "state": "ready"
+  "state": "ready",
+  "limits": { "maxConcurrency": 1, "memoryMb": 512, "idleTimeoutMs": 3600000 }
 }
 ```
 
-**Errors:** `400` invalid request body, or `memoryMb` outside the range the runner allows, `401` missing or unknown API key, `403` provisioner or scaler key, or tenant sandbox quota exceeded, `409` `sandbox_settings_mismatch` or tenant deleted, `429` [too many requests in progress](#http-429--too-many-requests-in-progress), `502` the runner does not support code sandboxes, the runner did not confirm egress `none`, or deleting a sandbox past its idle window failed, `503` `no_capacity`, the runner is not ready for code sandboxes (retry), or the name moved to another sandbox during the create (retry)
+- `limits` — the limits the sandbox runs with. `memoryMb` is the value of the request. The service does not apply `maxConcurrency` and `idleTimeoutMs` yet (see above), so `maxConcurrency` is `1`, and `idleTimeoutMs` is the [idle window](limits.md) of the service, `0` for none.
+
+**Errors:** `400` invalid request body, or a limit over its maximum, `401` missing or unknown API key, `403` provisioner or scaler key, or tenant sandbox quota exceeded, `409` `sandbox_settings_mismatch` or tenant deleted, `429` [too many requests in progress](#http-429--too-many-requests-in-progress), `502` the runner does not support code sandboxes, the runner refused the settings (its maximum memory is below the maximum of the API), the runner did not confirm egress `none`, or deleting a sandbox past its idle window failed, `503` `no_capacity`, the runner is not ready for code sandboxes (retry), or the name moved to another sandbox during the create (retry)
 
 **Example:**
 

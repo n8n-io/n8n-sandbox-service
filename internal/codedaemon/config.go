@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/n8n-io/sandbox-service/internal/codetask"
 	"github.com/n8n-io/sandbox-service/internal/envvar"
 )
 
@@ -44,14 +45,14 @@ type Config struct {
 
 func LoadConfig() (Config, error) {
 	cfg := Config{
-		ListenAddr: ":8081", MaxConcurrency: 1, RuntimeLogWrites: defaultRuntimeLogWrites,
+		ListenAddr: ":8081", MaxConcurrency: codetask.DefaultSandboxConcurrency, RuntimeLogWrites: defaultRuntimeLogWrites,
 		OutputTTL: defaultOutputTTL, RetainedBytes: defaultRetainedBytes,
 	}
 	envvar.String("CODE_DAEMON_LISTEN_ADDR", &cfg.ListenAddr)
 	if err := envvar.Bool("CODE_DAEMON_ALLOW_LOCAL_CLIENTS", &cfg.AllowLocalClients); err != nil {
 		return Config{}, err
 	}
-	if err := envvar.IntBetween("CODE_DAEMON_MAX_CONCURRENCY", &cfg.MaxConcurrency, 1, 32); err != nil {
+	if err := envvar.IntBetween(codetask.SandboxConcurrencyEnv, &cfg.MaxConcurrency, 1, codetask.MaxSandboxConcurrency); err != nil {
 		return Config{}, err
 	}
 	limits, err := loadLimits()

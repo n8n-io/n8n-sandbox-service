@@ -9,6 +9,7 @@ export {
 export type {
   CodeRuntime,
   CodeSandbox,
+  CodeSandboxLimits,
   CodeTaskAcceptedEvent,
   CodeTaskBinaryInput,
   CodeTaskDoneEvent,

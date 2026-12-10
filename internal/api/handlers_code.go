@@ -92,6 +92,20 @@ func (req *createCodeSandboxRequest) validate() error {
 	return nil
 }
 
+// checkMaximums refuses a limit of req above the largest one cfg allows for a
+// new sandbox.
+func (req *createCodeSandboxRequest) checkMaximums(cfg *config.APIConfig) error {
+	switch {
+	case req.MaxConcurrency > cfg.CodeMaxConcurrency:
+		return fmt.Errorf("invalid maxConcurrency: must be at most %d", cfg.CodeMaxConcurrency)
+	case req.MemoryMb > cfg.CodeMaxMemoryMB:
+		return fmt.Errorf("invalid memoryMb: must be at most %d", cfg.CodeMaxMemoryMB)
+	case req.IdleTimeoutMs > cfg.CodeMaxIdleTimeout.Milliseconds():
+		return fmt.Errorf("invalid idleTimeoutMs: must be at most %d", cfg.CodeMaxIdleTimeout.Milliseconds())
+	}
+	return nil
+}
+
 // codeSandboxSettings are the request fields a code sandbox is created with,
 // all but the name. Creates of one name get the current sandbox only when
 // these are equal.
@@ -119,11 +133,31 @@ func (req *createCodeSandboxRequest) optionsHash() string {
 	return hex.EncodeToString(sum[:])
 }
 
+// codeSandboxLimits are the limits a code sandbox runs with. IdleTimeoutMs 0
+// means no idle timeout.
+type codeSandboxLimits struct {
+	MaxConcurrency int   `json:"maxConcurrency"`
+	MemoryMb       int   `json:"memoryMb"`
+	IdleTimeoutMs  int64 `json:"idleTimeoutMs"`
+}
+
+// appliedLimits returns the limits a sandbox with req's settings runs with.
+// The service does not apply maxConcurrency and idleTimeoutMs yet: the daemon
+// keeps its default lanes, and the idle window is the one of cfg.
+func (req *createCodeSandboxRequest) appliedLimits(cfg *config.APIConfig) codeSandboxLimits {
+	return codeSandboxLimits{
+		MaxConcurrency: codetask.DefaultSandboxConcurrency,
+		MemoryMb:       req.MemoryMb,
+		IdleTimeoutMs:  ephemeralIdleWindow(cfg).Milliseconds(),
+	}
+}
+
 type codeSandboxResponse struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Created bool   `json:"created"`
-	State   string `json:"state"`
+	ID      string            `json:"id"`
+	Name    string            `json:"name"`
+	Created bool              `json:"created"`
+	State   string            `json:"state"`
+	Limits  codeSandboxLimits `json:"limits"`
 }
 
 // codeCreateError is a create failure with the response it gets.
@@ -265,7 +299,8 @@ func handleCreateCodeSandbox(s codeSandboxStore, tenants tenantGetter, reg regis
 		if created {
 			code = http.StatusCreated
 		}
-		writeJSON(w, code, &codeSandboxResponse{ID: res.rec.ID, Name: res.rec.Name, Created: created, State: "ready"})
+		// The settings of the sandbox are those of req: their hashes are equal.
+		writeJSON(w, code, &codeSandboxResponse{ID: res.rec.ID, Name: res.rec.Name, Created: created, State: "ready", Limits: req.appliedLimits(cfg)})
 		success = true
 	}
 }
@@ -282,8 +317,9 @@ func codePlacementError(err error) error {
 	case codes.FailedPrecondition:
 		return &codeCreateError{code: http.StatusBadGateway, msg: "runner does not support code sandboxes"}
 	case codes.InvalidArgument:
-		// The request is valid here, so the runner refused memoryMb.
-		return &codeCreateError{code: http.StatusBadRequest, msg: "invalid memoryMb: outside the range the runner allows"}
+		// The request is valid for the API, so the runner and the API do not
+		// agree: the runner's maximum memory is below the API's.
+		return &codeCreateError{code: http.StatusBadGateway, msg: "runner refused the sandbox settings"}
 	case codes.Unavailable:
 		return &codeCreateError{code: http.StatusServiceUnavailable, msg: "runner not ready for code sandboxes, retry", retryAfter: "1"}
 	}
@@ -306,10 +342,15 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 	if err != nil {
 		return nil, err
 	}
+	if existing != nil && !isPastIdleDeleteWindow(existing, cfg, time.Now().Unix()) {
+		return &codeCreateResult{rec: existing}, nil
+	}
+	// After the return of the current sandbox: a maximum lowered since its
+	// create must not refuse it.
+	if err := req.checkMaximums(cfg); err != nil {
+		return nil, &codeCreateError{code: http.StatusBadRequest, msg: err.Error()}
+	}
 	if existing != nil {
-		if !isPastIdleDeleteWindow(existing, cfg, time.Now().Unix()) {
-			return &codeCreateResult{rec: existing}, nil
-		}
 		// Past its idle window the sandbox is as good as gone, and its name
 		// would keep pointing to it until the sweeper ran.
 		if err := deleteIdleCodeSandbox(ctx, s, reg, cfg, existing); err != nil {

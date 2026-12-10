@@ -49,6 +49,9 @@ All services are configured via environment variables. In the variables the API,
 | `SANDBOX_API_KEY_CACHE_TTL` | `15s` | How long each replica remembers a tenant key lookup (`0`–`1m`, `0` = no cache; [how](architecture.md#tenant-key-cache)). A revoked key, or the key of a deleted tenant, still works on other replicas for up to this long |
 | `SANDBOX_API_ENABLE_CORS` | `false` | Enable CORS headers (allow all origins); needed for the browser playground |
 | `SANDBOX_API_CODE_SANDBOXES_ENABLED` | `false` | Serve the [code sandbox](API.md#code-sandboxes) routes. When `false`, they answer `404` |
+| `SANDBOX_API_CODE_MAX_CONCURRENCY` | `32` | Largest `maxConcurrency` a code sandbox can ask for (`1`–`32`); a larger one gets `400` |
+| `SANDBOX_API_CODE_MAX_MEMORY_MB` | `1024` | Largest `memoryMb` a code sandbox can ask for; a larger one gets `400`. At least `64`. Keep it at or below `SANDBOX_RUNNER_CODE_MAX_MEMORY_MB`: the runner refuses more than its own maximum, and the create then fails with `502` |
+| `SANDBOX_API_CODE_MAX_IDLE_TIMEOUT` | `1h` | Largest `idleTimeoutMs` a code sandbox can ask for, as a Go duration of at least `1ms`; a larger one gets `400` |
 | `SANDBOX_API_METRICS_ENABLED` | `false` | When true, expose Prometheus `/metrics` (no `X-Api-Key`; firewall the port it lands on). `SANDBOX_API_METRICS_LISTEN_ADDR` chooses the listener. See [Metrics](#metrics). |
 | `SANDBOX_API_RUNNER_HEARTBEAT_GRACE` | `45s` | How long after the last gRPC heartbeat a runner remains eligible for placement (Go [`time.ParseDuration`](https://pkg.go.dev/time#ParseDuration) syntax, e.g. `45s`, `2m`) |
 | `SANDBOX_API_IDLE_STOP_AFTER` | `1h` | Idle time after which the sweeper stops a sandbox (deletes it if `ephemeral`). `0` disables. Extended by twice `SANDBOX_API_ACTIVITY_WRITE_INTERVAL`, and by four times that before an ephemeral sandbox is deleted ([why](architecture.md#sandbox-activity)) |
@@ -109,7 +112,7 @@ Every instance serves downloads: `SANDBOX_API_VOLUME_LOCAL_URL` names all of the
 | `SANDBOX_RUNNER_MAX_EXEC_TIMEOUT` | `15m` | Largest `timeout_ms` an exec may ask for; a larger one gets `400`. A first estimate: long enough for builds and test suites, and what ends a forgotten command, which keeps running after its stream closes. `0` (no limit) or at least `5m`, the timeout a command gets when it sets none. Keep the API's `SANDBOX_API_MAX_RESPONSE_ACTIVITY` at least this long |
 | `SANDBOX_RUNNER_SANDBOX_KINDS` | `general` | Comma-separated kinds of sandbox the runner creates: `general`, [`code`](API.md#code-sandboxes), or both. The runner refuses a sandbox of another kind. The API then answers `502` for a code sandbox and `500` for a general sandbox. Placement does not try another runner after this refusal, so give all runners the same value. Only the Docker runner supports `code`. The Firecracker runner does not start with it |
 | `SANDBOX_RUNNER_CODE_CPU_PERCENT` | `100` | CPU limit of a code sandbox as a percentage of one core. Read only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code` |
-| `SANDBOX_RUNNER_CODE_MAX_MEMORY_MB` | `1024` | Largest `memoryMb` a code sandbox can ask for; a larger one gets `400`. At least `64`. Read only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code`. Capacity counts sandboxes, not memory: size `SANDBOX_RUNNER_CAPACITY_TOTAL` with this value |
+| `SANDBOX_RUNNER_CODE_MAX_MEMORY_MB` | `1024` | Largest `memoryMb` the runner gives a code sandbox; the API answers `502` for a larger one. Keep it at or above `SANDBOX_API_CODE_MAX_MEMORY_MB`. At least `64`. Read only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code`. Capacity counts sandboxes, not memory: size `SANDBOX_RUNNER_CAPACITY_TOTAL` with this value |
 | `SANDBOX_RUNNER_METRICS_ENABLED` | `false` | When true, expose Prometheus `/metrics` on the runner's HTTP listener (no `X-Api-Key` and no client certificate; firewall the port). See [Metrics](#metrics). |
 | `SANDBOX_RUNNER_REGISTRATION_GRPC_CA_FILE` | *(required)* | CA (PEM) that signed the API registration gRPC server cert |
 | `SANDBOX_RUNNER_REGISTRATION_GRPC_CERT_FILE` | *(required)* | Runner client cert (PEM) for registration mTLS |
@@ -234,7 +237,7 @@ The `code-daemon` runs inside a code sandbox and is reached only by the runner. 
 | --- | --- | --- |
 | `CODE_DAEMON_LOG_LEVEL` | `info` | Minimum log severity (`debug`, `info`, `warn`, `error`; case-insensitive) |
 | `CODE_DAEMON_LISTEN_ADDR` | `:8081` | Listen address |
-| `CODE_DAEMON_MAX_CONCURRENCY` | `1` | Number of lanes (`1`–`32`). A lane runs one task, from upload to completion |
+| `CODE_DAEMON_MAX_CONCURRENCY` | `1` | Number of lanes (`1`–`32`). A lane runs one task, from upload to completion. The runner starts each code sandbox with `1`, whatever the image sets |
 | `CODE_DAEMON_ALLOW_LOCAL_CLIENTS` | `false` | Accept peers from inside the sandbox. Local development only |
 | `CODE_DAEMON_WORK_DIR` | `/work` | Parent of the task directories and working directory of the runtime. Created with mode `0700` if missing |
 | `CODE_DAEMON_RUNTIMES_FILE` | `/etc/code-runtime/runtimes.json` | Runtime registry, shipped in the sandbox image |

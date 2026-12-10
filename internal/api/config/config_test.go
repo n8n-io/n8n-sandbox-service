@@ -1366,3 +1366,51 @@ func TestLoadAPIRejectsInvalidVolumeStoreConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadAPICodeSandboxLimits(t *testing.T) {
+	setRequiredAPIEnv(t)
+	cfg, err := LoadAPI()
+	if err != nil {
+		t.Fatalf("LoadAPI() failed: %v", err)
+	}
+	if cfg.CodeMaxConcurrency != 32 || cfg.CodeMaxMemoryMB != 1024 || cfg.CodeMaxIdleTimeout != time.Hour {
+		t.Fatalf("defaults = %d lanes, %d MB, %s idle; want 32, 1024, 1h", cfg.CodeMaxConcurrency, cfg.CodeMaxMemoryMB, cfg.CodeMaxIdleTimeout)
+	}
+
+	t.Setenv("SANDBOX_API_CODE_MAX_CONCURRENCY", "4")
+	t.Setenv("SANDBOX_API_CODE_MAX_MEMORY_MB", "512")
+	t.Setenv("SANDBOX_API_CODE_MAX_IDLE_TIMEOUT", "90s")
+	cfg, err = LoadAPI()
+	if err != nil {
+		t.Fatalf("LoadAPI() failed: %v", err)
+	}
+	if cfg.CodeMaxConcurrency != 4 || cfg.CodeMaxMemoryMB != 512 || cfg.CodeMaxIdleTimeout != 90*time.Second {
+		t.Fatalf("limits = %d lanes, %d MB, %s idle; want 4, 512, 90s", cfg.CodeMaxConcurrency, cfg.CodeMaxMemoryMB, cfg.CodeMaxIdleTimeout)
+	}
+
+	for name, value := range map[string]string{
+		"SANDBOX_API_CODE_MAX_CONCURRENCY":  "33",
+		"SANDBOX_API_CODE_MAX_MEMORY_MB":    "63",
+		"SANDBOX_API_CODE_MAX_IDLE_TIMEOUT": "999us",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, value)
+			if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("LoadAPI() error = %v, want one that names %s", err, name)
+			}
+		})
+	}
+
+	for name, value := range map[string]string{
+		"SANDBOX_API_CODE_MAX_CONCURRENCY":  "32",
+		"SANDBOX_API_CODE_MAX_MEMORY_MB":    "64",
+		"SANDBOX_API_CODE_MAX_IDLE_TIMEOUT": "1ms",
+	} {
+		t.Run(name+" at its bound", func(t *testing.T) {
+			t.Setenv(name, value)
+			if _, err := LoadAPI(); err != nil {
+				t.Fatalf("LoadAPI() rejected %s=%q: %v", name, value, err)
+			}
+		})
+	}
+}
