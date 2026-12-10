@@ -143,9 +143,13 @@ func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, c
 				slog.WarnContext(r.Context(), "release runner cordon", "runner_id", id, "error", err)
 			case !released:
 				// An admin took the cordon over after the check above, and the
-				// uncordon may have undone theirs.
+				// uncordon may have undone theirs. The client may have given up on
+				// this request by now, and ctx may be spent, so cordon it again
+				// on a context of its own.
 				slog.WarnContext(r.Context(), "runner cordon taken over during an uncordon, cordoning it again", "runner_id", id)
-				if _, err := runnerctl.SetCordon(ctx, run.ControlGRPCAddr, cfg.RunnerAPIKey, runnerControlTLS(cfg), id, true); err != nil {
+				againCtx, cancelAgain := context.WithTimeout(context.WithoutCancel(r.Context()), runnerCordonTimeout)
+				defer cancelAgain()
+				if _, err := runnerctl.SetCordon(againCtx, run.ControlGRPCAddr, cfg.RunnerAPIKey, runnerControlTLS(cfg), id, true); err != nil {
 					slog.ErrorContext(r.Context(), "cordon runner again", "runner_id", id, "error", err)
 				}
 				writeError(w, http.StatusConflict, "runner cordoned by someone else")
