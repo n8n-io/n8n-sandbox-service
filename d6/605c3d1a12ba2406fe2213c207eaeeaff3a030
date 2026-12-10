@@ -1,0 +1,19 @@
+sdk/README.md
+  s_a8f803dc7e261f::t_d313768cbb9e24 179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d6605c3d1a12ba2406fe2213c207eaeeaff3a030",
+  "prompts": {},
+  "sessions": {
+    "s_a8f803dc7e261f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "675f1699-1fd4-4f58-96e1-b2c92a4a51ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
