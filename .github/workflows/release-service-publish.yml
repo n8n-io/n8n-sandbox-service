@@ -105,6 +105,18 @@ jobs:
           dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
           ghcr-token: ${{ github.token }}
 
+      - name: Publish code base image
+        uses: ./.github/actions/docker-publish
+        with:
+          image: n8nio/n8n-sandbox-service-code-base
+          ghcr-image: ghcr.io/n8n-io/n8n-sandbox-service-code-base
+          dockerfile: Dockerfile.code-base
+          version: ${{ steps.version.outputs.version }}
+          extra-tags: stable
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+          ghcr-token: ${{ github.token }}
+
   release-metadata:
     needs: publish-images
     runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
@@ -169,10 +181,11 @@ jobs:
           - \`n8nio/n8n-sandbox-service-runner-dind:${VERSION}\`
           - \`n8nio/n8n-sandbox-service-runner-firecracker:${VERSION}\` (linux/amd64 only)
           - \`n8nio/n8n-sandbox-service-sandbox:${VERSION}\`
+          - \`n8nio/n8n-sandbox-service-code-base:${VERSION}\`
 
-          All four images share this version and are only supported together.
+          All five images share this version and are only supported together.
 
-          Platforms: API, runner-dind, and sandbox — \`linux/amd64\`, \`linux/arm64\`. Firecracker runner — \`linux/amd64\` only.
+          Platforms: API, runner-dind, sandbox, and code base — \`linux/amd64\`, \`linux/arm64\`. Firecracker runner — \`linux/amd64\` only.
 
           ## Firecracker golden build
 

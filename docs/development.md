@@ -44,11 +44,11 @@ make docker-local
 Cross-compile for a specific architecture:
 
 ```bash
-make docker-amd64    # API + runner + sandbox for linux/amd64
-make docker-arm64    # API + runner + sandbox for linux/arm64
+make docker-amd64    # API + runners + sandbox + code base for linux/amd64
+make docker-arm64    # API + runner + sandbox + code base for linux/arm64
 ```
 
-Individual image targets are also available (e.g. `make docker-api-amd64`, `make docker-runner-arm64`, `make docker-sandbox-amd64`). The Firecracker runner is amd64-only and can be built with `make docker-firecracker-runner-amd64`.
+Individual image targets are also available (e.g. `make docker-api-amd64`, `make docker-runner-arm64`, `make docker-sandbox-amd64`, `make docker-code-base-amd64`). The Firecracker runner is amd64-only and can be built with `make docker-firecracker-runner-amd64`.
 
 ## Running locally
 
@@ -110,6 +110,13 @@ The `local` volume store's tests run two stores on one directory, as two API ins
 mount -t nfs -o vers=4.1,nosharecache,lookupcache=positive server:/ /mnt/a
 mount -t nfs -o vers=4.1,nosharecache,lookupcache=positive server:/ /mnt/b
 SANDBOX_TEST_VOLUME_LOCAL_DIRS=/mnt/a,/mnt/b go test -count=1 -run 'Local' ./internal/api/volumestore/
+```
+
+Check that the code base image obeys its contract (user, directories, runtime registry path, libraries for Node.js, no Node.js). CI runs it on the amd64 image. On an arm64 machine:
+
+```bash
+make docker-code-base-arm64
+bash scripts/test-code-base-image.sh n8n-code-base:latest-arm64
 ```
 
 Run the full end-to-end suite (all topologies sequentially):

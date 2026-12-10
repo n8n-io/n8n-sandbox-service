@@ -15,6 +15,7 @@ on:
           - n8n-sandbox-service-runner-dind
           - n8n-sandbox-service-runner-firecracker
           - n8n-sandbox-service-sandbox
+          - n8n-sandbox-service-code-base
       digest:
         description: "Manifest digest the tags should point at (sha256:...)"
         required: true

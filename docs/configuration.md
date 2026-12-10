@@ -131,7 +131,7 @@ These variables are parsed by the Docker/sysbox runner entrypoint.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE` | *(required with general sandboxes)* | Docker image used for general sandbox containers. Pulled at startup only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `general`. The runner is not ready until the pull succeeds |
-| `SANDBOX_RUNNER_DOCKER_CODE_IMAGE` | *(required with code sandboxes)* | Docker image used for code sandbox containers. It runs the [code daemon](#code-daemon) on port `8081`. Pulled at startup only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code`. The runner is not ready until the pull succeeds |
+| `SANDBOX_RUNNER_DOCKER_CODE_IMAGE` | *(required with code sandboxes)* | Docker image used for code sandbox containers. The published [code base image](RELEASE.md#code-base-image) holds no runtime. It runs the [code daemon](#code-daemon) on port `8081`. Pulled at startup only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code`. The runner is not ready until the pull succeeds |
 | `SANDBOX_RUNNER_DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon endpoint used by the runner; must be `unix://` |
 | `SANDBOX_RUNNER_ENABLE_CGROUPS` | `true` | Whether Docker resource limits are applied |
 | `SANDBOX_RUNNER_DOCKER_PRUNE_OLD_IMAGES` | `true` | After the startup pull, remove other tags of the configured image repositories that do not point at a configured image. Docker keeps an image a container still uses, and images pulled by digest are not removed. `false` keeps old images, so a persistent Docker data root grows with every release |
@@ -240,7 +240,7 @@ The `code-daemon` runs inside a code sandbox and is reached only by the runner. 
 | `CODE_DAEMON_MAX_CONCURRENCY` | `1` | Number of lanes (`1`–`32`). A lane runs one task, from upload to completion. The runner starts each code sandbox with `1`, whatever the image sets |
 | `CODE_DAEMON_ALLOW_LOCAL_CLIENTS` | `false` | Accept peers from inside the sandbox. Local development only |
 | `CODE_DAEMON_WORK_DIR` | `/work` | Parent of the task directories and working directory of the runtime. Created with mode `0700` if missing |
-| `CODE_DAEMON_RUNTIMES_FILE` | `/etc/code-runtime/runtimes.json` | Runtime registry, shipped in the sandbox image |
+| `CODE_DAEMON_RUNTIMES_FILE` | `/etc/code-runtime/runtimes.json` | Runtime registry. The code base image sets `/mnt/code-runtime/runtimes.json` |
 | `CODE_DAEMON_RUNTIME` | `n8n-js` | Registry entry to run |
 | `CODE_DAEMON_MAX_TASK_TIMEOUT` | `1m` | Upper bound of a task's execution timeout (`1ms`–`15m`, Go [`time.ParseDuration`](https://pkg.go.dev/time#ParseDuration) syntax). Each task must set `spec.timeoutMs`. A larger value is lowered to this bound. Upload and runtime startup have separate deadlines. Keep the API's `SANDBOX_API_MAX_RESPONSE_ACTIVITY` at least this long |
 | `CODE_DAEMON_OUTPUT_TTL` | `5m` | How long the daemon keeps the output files of a finished task (`1ms`–`24h`) |

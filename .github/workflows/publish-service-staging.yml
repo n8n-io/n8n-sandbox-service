@@ -164,6 +164,7 @@ jobs:
           - \`${REGISTRY}/n8n-sandbox-service-runner-dind-dev:${VERSION}\`
           - \`${REGISTRY}/n8n-sandbox-service-runner-firecracker-dev:${VERSION}\`
           - \`${REGISTRY}/n8n-sandbox-service-sandbox-dev:${VERSION}\`
+          - \`${REGISTRY}/n8n-sandbox-service-code-base-dev:${VERSION}\`
 
           Each image is also tagged with the full commit SHA. The golden-build bundle
           pins the sandbox image by digest, so deploy these candidates together.
