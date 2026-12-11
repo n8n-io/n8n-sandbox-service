@@ -24,6 +24,8 @@ func TestSandboxFilterWhere(t *testing.T) {
 		{KindFilter(KindCode, KindGeneral), "id = $1", []any{"id"}},
 		{SandboxFilter{Kinds: AllKinds(), TenantID: "t"}, "id = $1 AND tenant_id = $2", []any{"id", "t"}},
 		{SandboxFilter{Kinds: []Kind{KindCode}, TenantID: "t"}, "id = $1 AND kind IN ($2) AND tenant_id = $3", []any{"id", "code", "t"}},
+		{SandboxFilter{Kinds: AllKinds(), Draining: true}, "id = $1 AND sandboxes.draining_since <> 0", []any{"id"}},
+		{SandboxFilter{Kinds: []Kind{KindCode}, TenantID: "t", Draining: true}, "id = $1 AND kind IN ($2) AND tenant_id = $3 AND sandboxes.draining_since <> 0", []any{"id", "code", "t"}},
 	} {
 		cond, args, err := tc.f.where([]string{"id = $1"}, []any{"id"}, pg)
 		if err != nil || cond != tc.wantCond || !slices.Equal(args, tc.wantArgs) {
@@ -539,6 +541,25 @@ func testSetCodeSandboxGroupsDraining(t *testing.T, s SandboxStore, tenantA, ten
 		firstOfGroup1: now, ofGroup2: now, ofGroup3: 0, withoutGroup: 0,
 		drainedBefore: now - 100, general: 0, ofOtherTenant: 0,
 	})
+
+	// The filter of draining sandboxes selects them and no other sandbox, in
+	// List and in Count.
+	drainingOfTenantA := SandboxFilter{Kinds: []Kind{KindCode}, TenantID: tenantA, Draining: true}
+	listed, err := s.List(drainingOfTenantA)
+	if err != nil {
+		t.Fatalf("list draining sandboxes: %v", err)
+	}
+	listedIDs := make([]string, len(listed))
+	for i, rec := range listed {
+		listedIDs[i] = rec.ID
+	}
+	slices.Sort(listedIDs)
+	if want := []string{firstOfGroup1, ofGroup2, drainedBefore}; !slices.Equal(listedIDs, want) {
+		t.Fatalf("listed draining sandboxes %v, want %v", listedIDs, want)
+	}
+	if n, err := s.Count(drainingOfTenantA); err != nil || n != 3 {
+		t.Fatalf("count of draining sandboxes = %d err=%v, want 3", n, err)
+	}
 
 	// A repeat changes nothing. Each sandbox keeps its first time.
 	if got := setDraining([]string{"g1", "g2"}, now+50); len(got) != 0 {
