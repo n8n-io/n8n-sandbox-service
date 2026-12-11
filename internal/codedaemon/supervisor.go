@@ -1,5 +1,5 @@
 // This file starts the shared runtime on demand, stops it on Close, and
-// dispatches tasks to it.
+// registers tasks with it.
 
 package codedaemon
 
@@ -87,10 +87,10 @@ func (s *supervisor) close() {
 	}
 }
 
-// dispatch registers a result receiver before sending the start command to the shared runtime.
-// It calls markDispatched after registration and before the send, so the task
-// ID stays reserved even if the send fails.
-func (s *supervisor) dispatch(ctx context.Context, id, dir string, timeout time.Duration, markDispatched func(id string)) (*execution, error) {
+// register starts the shared runtime if needed and registers a result
+// receiver for the task. The caller then sends the start command with
+// execution.start.
+func (s *supervisor) register(ctx context.Context, id string, timeout time.Duration) (*execution, error) {
 	w, err := s.getWorker(ctx)
 	if err != nil {
 		return nil, err
@@ -98,15 +98,5 @@ func (s *supervisor) dispatch(ctx context.Context, id, dir string, timeout time.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	x, err := w.register(id, time.Now().Add(timeout))
-	if err != nil {
-		return nil, err
-	}
-	markDispatched(id)
-	if err := w.send(workerMessage{Type: messageTypeStart, TaskID: id, Dir: dir, Deadline: x.deadline.UnixMilli()}, time.Now().Add(time.Second)); err != nil {
-		w.kill() // a partial command leaves the shared protocol unusable
-		x.close()
-		return nil, err
-	}
-	return x, nil
+	return w.register(id, time.Now().Add(timeout))
 }
