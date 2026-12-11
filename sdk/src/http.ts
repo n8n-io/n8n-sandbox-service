@@ -2,7 +2,7 @@ import axios, { type AxiosInstance, type Method, isAxiosError, isCancel } from "
 import type { Readable } from "node:stream";
 import { destroyStreams } from "./code-tasks/multipart";
 import { RequestTimeoutError, SandboxServiceError, createErrorFromResponse } from "./errors";
-import type { RetryOptions } from "./types";
+import type { RequestOptions, RetryOptions } from "./types";
 
 /**
  * When to retry a failed request:
@@ -12,11 +12,10 @@ import type { RetryOptions } from "./types";
  */
 export type RetryMode = "never" | "idempotent" | "always";
 
-export interface RequestOptions {
+export interface HttpRequestOptions extends RequestOptions {
   data?: unknown;
   params?: Record<string, string>;
   headers?: Record<string, string>;
-  signal?: AbortSignal;
   /** Default `idempotent`. */
   retry?: RetryMode;
   /** Sets no request timeout, such as for an upload whose duration depends on its size. */
@@ -88,7 +87,7 @@ export class HttpClient {
     this.requestTimeoutMs = toRequestTimeoutMs(requestTimeoutMs);
   }
 
-  async requestJson<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
+  async requestJson<T>(method: Method, path: string, options: HttpRequestOptions = {}): Promise<T> {
     const { data } = await this.requestJsonWithStatus<T>(method, path, options);
     return data;
   }
@@ -96,7 +95,7 @@ export class HttpClient {
   async requestJsonWithStatus<T>(
     method: Method,
     path: string,
-    options: RequestOptions = {},
+    options: HttpRequestOptions = {},
   ): Promise<{ data: T; status: number }> {
     return this.withRetry(
       async () =>
@@ -120,7 +119,7 @@ export class HttpClient {
   async requestStream(
     method: Method,
     path: string,
-    options: RequestOptions = {},
+    options: HttpRequestOptions = {},
   ): Promise<{ stream: Readable; status: number }> {
     return this.withRetry(
       async () => {
@@ -151,7 +150,7 @@ export class HttpClient {
   async requestBuffer(
     method: Method,
     path: string,
-    options: Omit<RequestOptions, "data"> = {},
+    options: Omit<HttpRequestOptions, "data"> = {},
   ): Promise<Buffer> {
     return this.withRetry(
       async () =>
@@ -183,7 +182,7 @@ export class HttpClient {
     );
   }
 
-  async requestVoid(method: Method, path: string, options: RequestOptions = {}): Promise<void> {
+  async requestVoid(method: Method, path: string, options: HttpRequestOptions = {}): Promise<void> {
     return this.withRetry(
       async () =>
         this.withinRequestTimeout(options, async (signal) => {
@@ -211,7 +210,7 @@ export class HttpClient {
     method: Method,
     path: string,
     openBody: () => Readable,
-    options: Omit<RequestOptions, "data" | "withoutRequestTimeout"> = {},
+    options: Omit<HttpRequestOptions, "data" | "withoutRequestTimeout"> = {},
   ): Promise<{ data: T; status: number }> {
     return this.withRetry(
       async () => {
@@ -244,7 +243,7 @@ export class HttpClient {
    * @throws {RequestTimeoutError} when the timeout aborted the attempt
    */
   private async withinRequestTimeout<T>(
-    { signal, withoutRequestTimeout }: Pick<RequestOptions, "signal" | "withoutRequestTimeout">,
+    { signal, withoutRequestTimeout }: Pick<HttpRequestOptions, "signal" | "withoutRequestTimeout">,
     send: (signal: AbortSignal | undefined) => Promise<T>,
   ): Promise<T> {
     if (withoutRequestTimeout || this.requestTimeoutMs === 0) return send(signal);

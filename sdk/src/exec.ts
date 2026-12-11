@@ -3,7 +3,7 @@ import { delay } from "./delay";
 import { SandboxServiceError, InvalidStreamEventError } from "./errors";
 import { ExecStreamConsumer } from "./exec-stream-consumer";
 import type { HttpClient } from "./http";
-import type { ExecRequest, ExecResult } from "./types";
+import type { ExecRequest, ExecResult, RequestOptions } from "./types";
 
 const MAX_RESUME_RETRIES = 10;
 const RESUME_DELAY_MS = 250;
@@ -22,6 +22,7 @@ export async function exec(
   request: ExecRequest,
 ): Promise<ExecResult> {
   const execId = randomUUID();
+  const { signal } = request;
   const consumer = new ExecStreamConsumer(request.onStdout, request.onStderr);
   let retries = 0;
   // Whether a POST may have reached the sandbox: one returned a stream, or failed without
@@ -29,14 +30,14 @@ export async function exec(
   let mayHaveStarted = false;
 
   const onError = async (error: unknown) => {
-    if (request.abortSignal?.aborted) {
-      await deleteExecution(http, id, execId).catch(() => {});
-      throw error;
+    if (signal?.aborted) {
+      void deleteExecution(http, id, execId).catch(() => {});
+      throw toAbortError(error, signal);
     }
     if (consumer.isDone) return;
     if (!isTransientError(error)) throw error;
     if (++retries > MAX_RESUME_RETRIES) throw error;
-    await delay(RESUME_DELAY_MS);
+    await delay(RESUME_DELAY_MS, signal);
   };
 
   // For when retries on a 429 run out: if the command may be running, cancel it in the
@@ -57,7 +58,7 @@ export async function exec(
           timeout_ms: request.timeoutMs,
           exec_id: execId,
         },
-        signal: request.abortSignal,
+        signal,
       });
       mayHaveStarted = true;
       await consumer.consume(stream);
@@ -66,10 +67,10 @@ export async function exec(
       // If we received events, switch to resume via GET; otherwise retry POST.
       if (consumer.lastSeq >= 0) break;
       if (++retries > MAX_RESUME_RETRIES) break;
-      await delay(RESUME_DELAY_MS);
+      await delay(RESUME_DELAY_MS, signal);
     } catch (error) {
       // The client has already re-posted the same exec_id as its policy allows.
-      if (isLimited(error) && !request.abortSignal?.aborted) {
+      if (isLimited(error) && !signal?.aborted) {
         cancelIfStarted();
         throw error;
       }
@@ -86,15 +87,15 @@ export async function exec(
       if (consumer.lastSeq >= 0) params.after = String(consumer.lastSeq);
       const { stream } = await http.requestStream("GET", `/sandboxes/${id}/executions/${execId}`, {
         params,
-        signal: request.abortSignal,
+        signal,
       });
       await consumer.consume(stream);
       if (consumer.isDone) break;
       if (++retries > MAX_RESUME_RETRIES) break;
-      await delay(RESUME_DELAY_MS);
+      await delay(RESUME_DELAY_MS, signal);
     } catch (error) {
       // The client has already retried this GET as its policy allows.
-      if (isLimited(error) && !request.abortSignal?.aborted) {
+      if (isLimited(error) && !signal?.aborted) {
         cancelIfStarted();
         throw error;
       }
@@ -111,6 +112,7 @@ export async function resumeExecution(
   sandboxId: string,
   execId: string,
   afterSeq?: number,
+  options: RequestOptions = {},
 ): Promise<ExecResult> {
   const params: Record<string, string> = { follow: "true" };
   if (afterSeq !== undefined) {
@@ -122,20 +124,34 @@ export async function resumeExecution(
     `/sandboxes/${sandboxId}/executions/${execId}`,
     {
       params,
+      signal: options.signal,
     },
   );
 
   const consumer = new ExecStreamConsumer();
-  await consumer.consume(stream);
+  await consumer.consume(stream).catch((error: unknown) => {
+    throw toAbortError(error, options.signal);
+  });
   return consumer.result();
+}
+
+/** Returns the abort error when `signal` is aborted, else `error`. */
+function toAbortError(error: unknown, signal: AbortSignal | undefined): unknown {
+  if (signal?.aborted) {
+    return new SandboxServiceError("Request aborted", 0);
+  }
+  return error;
 }
 
 export async function deleteExecution(
   http: HttpClient,
   sandboxId: string,
   execId: string,
+  options: RequestOptions = {},
 ): Promise<void> {
-  await http.requestVoid("DELETE", `/sandboxes/${sandboxId}/executions/${execId}`);
+  await http.requestVoid("DELETE", `/sandboxes/${sandboxId}/executions/${execId}`, {
+    signal: options.signal,
+  });
 }
 
 function isTransientError(error: unknown): boolean {

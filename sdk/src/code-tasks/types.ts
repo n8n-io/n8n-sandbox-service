@@ -1,11 +1,11 @@
 import type { Readable } from "node:stream";
-import type { FileContent } from "../types";
+import type { FileContent, RequestOptions } from "../types";
 
 /** Runtime of a code sandbox. */
 export type CodeRuntime = "n8n-js" | "n8n-python";
 
 /** Options for creating a code sandbox. */
-export interface CreateCodeSandboxOptions {
+export interface CreateCodeSandboxOptions extends RequestOptions {
   /**
    * Chosen by the caller: 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`,
    * `_`, `:` and `-`. Creates of one name return the same sandbox while its
@@ -31,8 +31,6 @@ export interface CreateCodeSandboxOptions {
   /** Not applied yet. More than the service maximum fails with `400`. */
   idleTimeoutMs?: number;
   maxAgeMs?: number;
-  /** Aborts the create and its retries. Not sent to the service. */
-  signal?: AbortSignal;
 }
 
 /**
@@ -92,7 +90,7 @@ export interface CodeTaskBinaryInput {
 }
 
 /** Options for running a code task. */
-export interface RunCodeTaskOptions {
+export interface RunCodeTaskOptions extends RequestOptions {
   spec: CodeTaskSpec;
   /**
    * JSON content of the task, sent as the `task.json` input. A stream is sent
