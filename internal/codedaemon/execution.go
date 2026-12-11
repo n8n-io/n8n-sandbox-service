@@ -5,23 +5,37 @@ package codedaemon
 
 import (
 	"context"
+	"sync"
 	"time"
 )
 
 // cancelGrace covers sending the cancel command and waiting for the runtime's reply.
 const cancelGrace = 5 * time.Second
 
+// executionState is the stage of an execution. It only moves forward.
+type executionState int
+
+const (
+	executionRunning  executionState = iota // the runtime runs the task
+	executionStopping                       // the daemon sends or has sent a cancel command
+	executionFinished                       // the runtime reported the task's end, or the worker exited
+)
+
 // execution is one task dispatched to the shared runtime. It receives the
-// task's "done" or "error" message until close unregisters it.
+// task's "done" or "error" message until close unregisters it. The worker
+// finds it under worker.mu, but calls its methods without that lock.
 type execution struct {
 	worker          *worker
 	id              string
 	result          chan workerMessage // closed on worker failure; any buffered result is still readable
 	deadline        time.Time          // Set at dispatch, after the worker is ready.
-	cancelRequested chan struct{}      // closed when an explicit cancel is requested; protected by worker.mu
+	cancelRequested chan struct{}      // closed when an explicit cancel is requested
 	cancelAck       chan struct{}      // buffers the runtime's acknowledgement without blocking the reader
-	finished        bool               // set when the runtime reports the task's end; protected by worker.mu
-	cancelSent      bool               // set before the cancel command is sent; protected by worker.mu
+
+	mu           sync.Mutex
+	state        executionState
+	cancelSent   bool // a cancel command was sent; a cancel reply is accepted only then
+	resultClosed bool // result was closed, so no more messages can go in
 }
 
 func newExecution(w *worker, id string, deadline time.Time) *execution {
@@ -96,7 +110,7 @@ func resultOutcome(msg workerMessage, ok bool) executionOutcome {
 // the grace period.
 func (x *execution) sendCancel() (workerMessage, bool) {
 	w := x.worker
-	w.markCancelSent(x)
+	x.markCancelSent()
 	deadline := time.Now().Add(cancelGrace)
 	if w.send(workerMessage{Type: messageTypeCancel, TaskID: x.id}, deadline) == nil {
 		timer := time.NewTimer(time.Until(deadline))
@@ -130,10 +144,31 @@ func (x *execution) bufferedResult() (workerMessage, bool) {
 	}
 }
 
-// deliver keeps the first terminal message and drops any later one. The
-// worker calls it with its lock held, so it cannot race with workerExited.
+// markCancelSent lets the execution accept the runtime's cancel reply.
+func (x *execution) markCancelSent() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.cancelSent = true
+	if x.state == executionRunning {
+		x.state = executionStopping
+	}
+}
+
+// isFinished reports whether the runtime reported the task's end.
+func (x *execution) isFinished() bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.state == executionFinished
+}
+
+// deliver keeps the first terminal message and drops any later one.
 func (x *execution) deliver(msg workerMessage) {
-	x.finished = true
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.resultClosed {
+		return
+	}
+	x.state = executionFinished
 	select {
 	case x.result <- msg:
 	default:
@@ -141,9 +176,10 @@ func (x *execution) deliver(msg workerMessage) {
 }
 
 // acknowledgeCancel records the runtime's cancel reply. It ignores a reply
-// to a cancel that the daemon did not send. The worker calls it with its lock
-// held.
+// to a cancel that the daemon did not send.
 func (x *execution) acknowledgeCancel() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
 	if !x.cancelSent {
 		return
 	}
@@ -153,21 +189,29 @@ func (x *execution) acknowledgeCancel() {
 	}
 }
 
-// requestCancel signals watch to stop the task. The worker calls it with its
-// lock held. It returns true only for the first request.
+// requestCancel signals watch to stop the task. It returns false if the
+// task already finished. A repeated request is accepted but has no effect.
 func (x *execution) requestCancel() bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.state == executionFinished {
+		return false
+	}
 	select {
 	case <-x.cancelRequested:
-		return false
 	default:
 		close(x.cancelRequested)
-		return true
 	}
+	return true
 }
 
-// workerExited tells watch that no result will come. The worker calls it once,
-// with its lock held, after the control reader has delivered any final message.
+// workerExited tells watch that no result will come. The worker calls it once
+// after the control reader has delivered any final message.
 func (x *execution) workerExited() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.state = executionFinished
+	x.resultClosed = true
 	close(x.result)
 }
 
