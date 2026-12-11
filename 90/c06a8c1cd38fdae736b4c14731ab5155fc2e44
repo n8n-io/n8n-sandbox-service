@@ -1,0 +1,21 @@
+docs/limits.md
+  s_fd02556cca7010::t_3b744849470acc 72
+docs/API.md
+  s_fd02556cca7010::t_3b744849470acc 912
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "90c06a8c1cd38fdae736b4c14731ab5155fc2e44",
+  "prompts": {},
+  "sessions": {
+    "s_fd02556cca7010": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dd4a5d6b-6669-4531-a053-55fc3e4ac4be",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

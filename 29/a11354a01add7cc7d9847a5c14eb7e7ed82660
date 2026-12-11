@@ -1,0 +1,21 @@
+internal/api/handlers_code.go
+  s_4e8c1be6b3943d::t_21dd8a65a4df33 405-413
+internal/api/handlers_code_runtime_volume_test.go
+  s_4e8c1be6b3943d::t_697d8337266c34 80-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "29a11354a01add7cc7d9847a5c14eb7e7ed82660",
+  "prompts": {},
+  "sessions": {
+    "s_4e8c1be6b3943d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a5040fd0-3671-490a-b71d-57ec9f32f073",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+internal/codedaemon/admission.go
+  s_3c3f855c807549::t_4a016d11797163 13-14,100
+internal/codetask/taskid.go
+  s_3c3f855c807549::t_d397a701b77790 1-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "975ce8c2c1c0f4d754b9b2778b4afdf60709ac7e",
+  "prompts": {},
+  "sessions": {
+    "s_3c3f855c807549": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "edf0a0a8-06af-45ac-9847-2371e8dc5566",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

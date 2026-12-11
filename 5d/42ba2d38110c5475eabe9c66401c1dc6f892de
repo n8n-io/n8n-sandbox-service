@@ -1,0 +1,19 @@
+docs/RELEASE.md
+  s_71c3e6cbe659ae::t_3d7eafa3977654 95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5d42ba2d38110c5475eabe9c66401c1dc6f892de",
+  "prompts": {},
+  "sessions": {
+    "s_71c3e6cbe659ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ee010ed2-47ed-46de-bc6f-188b3040075c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

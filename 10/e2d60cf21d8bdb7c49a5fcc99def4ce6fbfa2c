@@ -1,0 +1,21 @@
+e2e/tests/code-sandbox.spec.ts
+  s_280a0c6deb70ad::t_953c3c8a9441d1 50-56
+  s_280a0c6deb70ad::t_d9b49da39e21ed 136-150
+  s_280a0c6deb70ad::t_54d7ff21117fe8 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "10e2d60cf21d8bdb7c49a5fcc99def4ce6fbfa2c",
+  "prompts": {},
+  "sessions": {
+    "s_280a0c6deb70ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2cc84ec6-87e7-4efd-ad7a-dcf9181b2c9a",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

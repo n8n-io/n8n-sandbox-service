@@ -1,0 +1,19 @@
+docs/API.md
+  s_3c3f855c807549::t_7e092e793bdae6 998
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "d492470ab8d745fa086eda8ce92fe73a8bde5b19",
+  "prompts": {},
+  "sessions": {
+    "s_3c3f855c807549": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "edf0a0a8-06af-45ac-9847-2371e8dc5566",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

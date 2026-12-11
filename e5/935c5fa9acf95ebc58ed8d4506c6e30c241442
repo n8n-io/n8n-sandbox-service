@@ -1,0 +1,33 @@
+internal/codedaemon/daemon.go
+  s_551401f73f6248::t_ad5dc45c18c15f 18
+  s_551401f73f6248::t_5712995f140925 65
+  s_551401f73f6248::t_3082a9e219d7b0 46
+internal/codedaemon/drain.go
+  s_551401f73f6248::t_1592b60c29ebbc 67
+  s_551401f73f6248::t_bdab5b3dc4c374 1-66,68-76
+internal/codedaemon/admission_test.go
+  s_551401f73f6248::t_273a7673e51c41 122-125
+  s_551401f73f6248::t_dba82612e0f79d 105
+internal/codedaemon/drain_test.go
+  s_551401f73f6248::t_2c403d3cbf77d4 123-137
+  s_551401f73f6248::t_a76be92894cbb8 1-89,94-122,138-198
+  s_551401f73f6248::t_ff02075b30c6bc 90-93
+internal/codedaemon/handle_task.go
+  s_551401f73f6248::t_bb037a2aae76ad 19-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e5935c5fa9acf95ebc58ed8d4506c6e30c241442",
+  "prompts": {},
+  "sessions": {
+    "s_551401f73f6248": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52f165d0-bdca-4cf5-9b83-11ca6900374e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

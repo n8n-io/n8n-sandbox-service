@@ -1,0 +1,23 @@
+sdk/src/types.ts
+  s_a8f803dc7e261f::t_d68197533ef3fa 172-173
+sdk/test/shared-volumes.test.ts
+  s_a8f803dc7e261f::t_d68197533ef3fa 488-508
+sdk/src/shared-volumes.ts
+  s_a8f803dc7e261f::t_bc052edbdd2f5e 66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "180015b9ae3b83d9c649b9a9cce26d7f63fe48d6",
+  "prompts": {},
+  "sessions": {
+    "s_a8f803dc7e261f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "675f1699-1fd4-4f58-96e1-b2c92a4a51ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+docs/API.md
+  s_663944441f15fa::t_956947ce7a7776 919
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "14d25babdd370d278fafdff927f6f0ceee7a94fa",
+  "prompts": {},
+  "sessions": {
+    "s_663944441f15fa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8cbe6018-d467-43e9-ab6b-2c6dbdaee5fa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+docs/configuration.md
+  s_4e8c1be6b3943d::t_db9c3f8ee9773b 51
+sdk/src/code-tasks/types.ts
+  s_4e8c1be6b3943d::t_db9c3f8ee9773b 19-21
+sdk/README.md
+  s_4e8c1be6b3943d::t_db9c3f8ee9773b 98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9f5ae904c512fb7dd1205cad9309868e5a4cf326",
+  "prompts": {},
+  "sessions": {
+    "s_4e8c1be6b3943d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a5040fd0-3671-490a-b71d-57ec9f32f073",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

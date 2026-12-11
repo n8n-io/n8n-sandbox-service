@@ -1,0 +1,19 @@
+internal/api/handlers_code_proxy_test.go
+  s_280a0c6deb70ad::t_5d153673727d60 140-173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c98cb024b3b6d8766c2f7c0cee0379ea38d61e9c",
+  "prompts": {},
+  "sessions": {
+    "s_280a0c6deb70ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2cc84ec6-87e7-4efd-ad7a-dcf9181b2c9a",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

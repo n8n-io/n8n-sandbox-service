@@ -1,0 +1,27 @@
+internal/codedaemon/staging_test.go
+  s_3c3f855c807549::t_168b8007e6d378 14-15
+  s_3c3f855c807549::t_4a016d11797163 179
+internal/codedaemon/results.go
+  s_3c3f855c807549::t_4a016d11797163 13-14,91
+internal/codedaemon/staging.go
+  s_3c3f855c807549::t_ed855d7b7ecc40 13-14
+  s_3c3f855c807549::t_4a016d11797163 64
+internal/codetask/filepath.go
+  s_3c3f855c807549::t_ed855d7b7ecc40 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e749540fceedf055012ba242548294c20a6d1a4a",
+  "prompts": {},
+  "sessions": {
+    "s_3c3f855c807549": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "edf0a0a8-06af-45ac-9847-2371e8dc5566",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

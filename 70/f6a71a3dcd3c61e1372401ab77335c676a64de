@@ -1,0 +1,19 @@
+docs/limits.md
+  s_b2ec3f05c0f5e3::t_2b5b4dab8c4f7f 73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "70f6a71a3dcd3c61e1372401ab77335c676a64de",
+  "prompts": {},
+  "sessions": {
+    "s_b2ec3f05c0f5e3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c7e4e0f-e58e-41f0-b8da-ebbf487881d6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

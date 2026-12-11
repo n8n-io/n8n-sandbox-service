@@ -1,0 +1,29 @@
+sdk/README.md
+  s_3147e4635f56c3::t_142a2bf58fd4b9 156
+  s_3147e4635f56c3::t_db7b277489924e 154
+sdk/src/types.ts
+  s_3147e4635f56c3::t_e6be1e8e759bcb 110-148,290-296
+sdk/test/shared-volumes.test.ts
+  s_3147e4635f56c3::t_7ab9a75e778e00 203-224
+sdk/src/shared-volumes.ts
+  s_3147e4635f56c3::t_6bb88ccd334ac2 26-27
+  s_3147e4635f56c3::t_ea42a3215cc6dd 23-24,32-100
+sdk/src/client.ts
+  s_3147e4635f56c3::t_e6be1e8e759bcb 29,41-42,134-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e7796223e832c2ff516d5e03960503eb9b67869d",
+  "prompts": {},
+  "sessions": {
+    "s_3147e4635f56c3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d6bd591b-d428-48a4-9844-3661cf43f6a6",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
