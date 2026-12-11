@@ -36,7 +36,7 @@ export async function exec(
 
   const onError = async (error: unknown) => {
     if (signal?.aborted) {
-      await deleteExecution(http, id, execId).catch(() => {});
+      void deleteExecution(http, id, execId).catch(() => {});
       throw toAbortError(error, signal);
     }
     if (consumer.isDone) return;

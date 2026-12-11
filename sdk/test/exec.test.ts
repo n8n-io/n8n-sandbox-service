@@ -425,6 +425,20 @@ describe("exec", () => {
       { signal: undefined },
     );
   });
+
+  it("fails on abort without waiting for the execution delete", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const mockHttp = {
+      requestStream: vi.fn().mockRejectedValue(new Error("aborted")),
+      requestVoid: vi.fn().mockReturnValue(new Promise(() => {})),
+    } as unknown as HttpClient;
+
+    await expect(
+      exec(mockHttp, "sandbox-1", { command: "sleep 100", signal: controller.signal }),
+    ).rejects.toMatchObject({ status: 0, message: "Request aborted" });
+    expect(mockHttp.requestVoid).toHaveBeenCalledOnce();
+  });
 });
 
 describe("resumeExecution", () => {
