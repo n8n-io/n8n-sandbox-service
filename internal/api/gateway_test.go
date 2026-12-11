@@ -15,6 +15,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
 func TestGatewayHandlesSandboxList(t *testing.T) {
@@ -262,9 +263,39 @@ func TestGatewayMetricsEndpointDisabledReturns404(t *testing.T) {
 	}
 }
 
-func TestGatewayServesCodeSandboxesOnlyWhenEnabled(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
+var generalAndCodeKinds = runnerruntime.Kinds{runnerruntime.KindGeneral: {}, runnerruntime.KindCode: {}}
+
+func TestGatewayServesOnlyTheConfiguredSandboxKinds(t *testing.T) {
+	// An invalid body or id gets 400 from the handler, so 404 means no route.
+	type route struct{ method, path string }
+	codeRoutes := []route{
+		{http.MethodPost, "/code/sandboxes"},
+		{http.MethodPost, "/code/sandboxes/not-a-uuid/tasks"},
+		{http.MethodDelete, "/code/sandboxes/not-a-uuid"},
+		{http.MethodDelete, "/code/sandboxes/names/not*a*name"},
+		{http.MethodDelete, "/code/sandboxes/not-a-uuid/tasks/t_1"},
+		{http.MethodGet, "/code/sandboxes/not-a-uuid/tasks/t_1/outputs/result.json"},
+	}
+	generalRoutes := []route{
+		{http.MethodPost, "/sandboxes"},
+		{http.MethodGet, "/sandboxes/not-a-uuid"},
+		{http.MethodDelete, "/sandboxes/not-a-uuid"},
+		{http.MethodPost, "/sandboxes/not-a-uuid/executions"},
+		{http.MethodGet, "/sandboxes/not-a-uuid/files"},
+		{http.MethodGet, "/sandboxes/not-a-uuid/stat"},
+	}
+
+	for _, tc := range []struct {
+		name                  string
+		kinds                 runnerruntime.Kinds
+		wantGeneral, wantCode bool
+	}{
+		{name: "default", kinds: nil, wantGeneral: true},
+		{name: "general", kinds: runnerruntime.Kinds{runnerruntime.KindGeneral: {}}, wantGeneral: true},
+		{name: "code", kinds: runnerruntime.Kinds{runnerruntime.KindCode: {}}, wantCode: true},
+		{name: "general,code", kinds: generalAndCodeKinds, wantGeneral: true, wantCode: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			s, err := store.New(":memory:")
 			if err != nil {
 				t.Fatalf("create store: %v", err)
@@ -272,35 +303,37 @@ func TestGatewayServesCodeSandboxesOnlyWhenEnabled(t *testing.T) {
 			defer s.Close()
 
 			router, err := NewGatewayRouter(s, &config.APIConfig{
-				APIKeys:              map[string]struct{}{"public-key": {}},
-				MaxFileBytes:         1024,
-				CodeSandboxesEnabled: enabled,
+				APIKeys:      map[string]struct{}{"public-key": {}},
+				MaxFileBytes: 1024,
+				SandboxKinds: tc.kinds,
 			}, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
 			if err != nil {
 				t.Fatalf("create gateway router: %v", err)
 			}
 
-			// An invalid body or id gets 400 from the handler, so 404 means no route.
-			for _, route := range []struct{ method, path string }{
-				{http.MethodPost, "/code/sandboxes"},
-				{http.MethodPost, "/code/sandboxes/not-a-uuid/tasks"},
-				{http.MethodDelete, "/code/sandboxes/not-a-uuid"},
-				{http.MethodDelete, "/code/sandboxes/names/not*a*name"},
-				{http.MethodDelete, "/code/sandboxes/not-a-uuid/tasks/t_1"},
-				{http.MethodGet, "/code/sandboxes/not-a-uuid/tasks/t_1/outputs/result.json"},
-			} {
-				req := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))
-				req.Header.Set("X-Api-Key", "public-key")
-				rr := httptest.NewRecorder()
-				router.ServeHTTP(rr, req)
+			check := func(routes []route, served bool) {
+				t.Helper()
+				for _, r := range routes {
+					req := httptest.NewRequest(r.method, r.path, strings.NewReader("{}"))
+					req.Header.Set("X-Api-Key", "public-key")
+					rr := httptest.NewRecorder()
+					router.ServeHTTP(rr, req)
 
-				want := http.StatusNotFound
-				if enabled {
-					want = http.StatusBadRequest
+					if got := rr.Code != http.StatusNotFound; got != served {
+						t.Fatalf("%s %s: served = %t (status %d), want %t: %s", r.method, r.path, got, rr.Code, served, rr.Body.String())
+					}
 				}
-				if rr.Code != want {
-					t.Fatalf("%s %s: expected %d, got %d: %s", route.method, route.path, want, rr.Code, rr.Body.String())
-				}
+			}
+			check(codeRoutes, tc.wantCode)
+			check(generalRoutes, tc.wantGeneral)
+
+			// GET /sandboxes has no invalid input, so check it on its own.
+			req := httptest.NewRequest(http.MethodGet, "/sandboxes", nil)
+			req.Header.Set("X-Api-Key", "public-key")
+			rr := httptest.NewRecorder()
+			router.ServeHTTP(rr, req)
+			if served := rr.Code == http.StatusOK; served != tc.wantGeneral {
+				t.Fatalf("GET /sandboxes: status %d, want served = %t", rr.Code, tc.wantGeneral)
 			}
 		})
 	}

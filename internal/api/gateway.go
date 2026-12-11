@@ -15,6 +15,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/codetask"
 	"github.com/n8n-io/sandbox-service/internal/limits"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
@@ -60,22 +61,27 @@ func NewGatewayRouter(s store.SandboxStore, cfg *config.APIConfig, reg registry.
 		maxDeletes = maxExecutionDeletesPerTenant
 	}
 	limitTenantDeletes := tenantLimit(limits.NewKeyedLimiter(maxDeletes), rec)
-	mux.HandleFunc("GET /sandboxes", handleListSandboxes(s))
-	// A create holds its slot until the runner is done, even after the client
-	// has gone, so a burst of creates is bounded like any other request.
+	servesGeneral := cfg.ServesSandboxKind(runnerruntime.KindGeneral)
+	servesCode := cfg.ServesSandboxKind(runnerruntime.KindCode)
 	// Without a volume store, no volume is found.
 	attacher := volumes.NewAttacher(nil, nil, volume.KindTar)
 	if options.sharedVolumes != nil {
 		attacher = options.sharedVolumes.Attacher()
 	}
-	mux.HandleFunc("POST /sandboxes", limitTenant(handleCreateSandbox(s, s, reg, cfg, rec, quota, attacher)))
-	if cfg.CodeSandboxesEnabled {
+	if servesGeneral {
+		mux.HandleFunc("GET /sandboxes", handleListSandboxes(s))
+		// A create holds its slot until the runner is done, even after the
+		// client has gone, so a burst of creates is bounded like any other
+		// request.
+		mux.HandleFunc("POST /sandboxes", limitTenant(handleCreateSandbox(s, s, reg, cfg, rec, quota, attacher)))
+		mux.HandleFunc("GET /sandboxes/{id}", handleGetSandbox(s, cfg))
+		mux.HandleFunc("DELETE /sandboxes/{id}", handleDeleteSandbox(s, cfg, rec))
+	}
+	if servesCode {
 		mux.HandleFunc("POST /code/sandboxes", limitTenant(handleCreateCodeSandbox(s, s, reg, cfg, rec, quota, &singleflight.Group{}, attacher)))
 		mux.HandleFunc("DELETE /code/sandboxes/{id}", handleDeleteCodeSandbox(s, reg, cfg, rec))
 		mux.HandleFunc("DELETE /code/sandboxes/names/{name}", handleDeleteCodeSandboxByName(s, reg, cfg, rec))
 	}
-	mux.HandleFunc("GET /sandboxes/{id}", handleGetSandbox(s, cfg))
-	mux.HandleFunc("DELETE /sandboxes/{id}", handleDeleteSandbox(s, cfg, rec))
 
 	mux.HandleFunc("GET /admin/tenants", handleListTenants(s))
 	mux.HandleFunc("POST /admin/tenants", handleCreateTenant(s, cfg))
@@ -96,21 +102,23 @@ func NewGatewayRouter(s store.SandboxStore, cfg *config.APIConfig, reg registry.
 	uploadProxy := limitTenant(sandboxProxy(proxyRoute{limitBody: true}))
 	deleteExecutionProxy := limitTenantDeletes(sandboxProxy(proxyRoute{neverWakes: true}))
 
-	mux.HandleFunc("POST /sandboxes/{id}/executions", proxy)
-	mux.HandleFunc("GET /sandboxes/{id}/executions/{exec_id}", proxy)
-	mux.HandleFunc("DELETE /sandboxes/{id}/executions/{exec_id}", deleteExecutionProxy)
-	mux.HandleFunc("POST /sandboxes/{id}/files/copy", proxy)
-	mux.HandleFunc("POST /sandboxes/{id}/files/move", proxy)
-	mux.HandleFunc("GET /sandboxes/{id}/files", proxy)
-	mux.HandleFunc("GET /sandboxes/{id}/files/content", proxy)
-	mux.HandleFunc("PUT /sandboxes/{id}/files", uploadProxy)
-	mux.HandleFunc("POST /sandboxes/{id}/files", uploadProxy)
-	mux.HandleFunc("POST /sandboxes/{id}/files/archive", uploadProxy)
-	mux.HandleFunc("DELETE /sandboxes/{id}/files", proxy)
-	mux.HandleFunc("POST /sandboxes/{id}/mkdir", proxy)
-	mux.HandleFunc("GET /sandboxes/{id}/stat", proxy)
+	if servesGeneral {
+		mux.HandleFunc("POST /sandboxes/{id}/executions", proxy)
+		mux.HandleFunc("GET /sandboxes/{id}/executions/{exec_id}", proxy)
+		mux.HandleFunc("DELETE /sandboxes/{id}/executions/{exec_id}", deleteExecutionProxy)
+		mux.HandleFunc("POST /sandboxes/{id}/files/copy", proxy)
+		mux.HandleFunc("POST /sandboxes/{id}/files/move", proxy)
+		mux.HandleFunc("GET /sandboxes/{id}/files", proxy)
+		mux.HandleFunc("GET /sandboxes/{id}/files/content", proxy)
+		mux.HandleFunc("PUT /sandboxes/{id}/files", uploadProxy)
+		mux.HandleFunc("POST /sandboxes/{id}/files", uploadProxy)
+		mux.HandleFunc("POST /sandboxes/{id}/files/archive", uploadProxy)
+		mux.HandleFunc("DELETE /sandboxes/{id}/files", proxy)
+		mux.HandleFunc("POST /sandboxes/{id}/mkdir", proxy)
+		mux.HandleFunc("GET /sandboxes/{id}/stat", proxy)
+	}
 
-	if cfg.CodeSandboxesEnabled {
+	if servesCode {
 		codeProxy := codeSandboxProxyHandler(s, cfg, runnerTransport, activity)
 		mux.HandleFunc("POST /code/sandboxes/{id}/tasks", limitTenant(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", maxBody: codetask.MaxBodyBytes(cfg.MaxTaskInputBytes)})))
 		mux.HandleFunc("DELETE /code/sandboxes/{id}/tasks/{taskId}", limitTenantDeletes(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", withTaskID: true})))
