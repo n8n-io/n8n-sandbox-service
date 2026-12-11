@@ -136,53 +136,53 @@ func (w *worker) isStopped() bool {
 
 // register adds a result receiver for the task. It fails if the worker is
 // stopping or the task ID is already active.
-func (w *worker) register(id string, deadline time.Time) (*execution, error) {
+func (w *worker) register(taskID string, deadline time.Time) (*execution, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.isStopped() {
 		return nil, errWorkerUnavailable
 	}
-	if _, exists := w.executionsByTaskID[id]; exists {
+	if _, exists := w.executionsByTaskID[taskID]; exists {
 		return nil, errDuplicateTask
 	}
-	x := newExecution(w, id, deadline)
-	w.executionsByTaskID[id] = x
+	x := newExecution(w, taskID, deadline)
+	w.executionsByTaskID[taskID] = x
 	return x, nil
 }
 
 // unregister removes the task's result receiver without stopping the worker.
-func (w *worker) unregister(id string) {
+func (w *worker) unregister(taskID string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	delete(w.executionsByTaskID, id)
+	delete(w.executionsByTaskID, taskID)
 }
 
-// lookup returns the registered execution for the task, or nil.
-func (w *worker) lookup(id string) *execution {
+// lookupExecution returns the registered execution for the task, or nil.
+func (w *worker) lookupExecution(taskID string) *execution {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.executionsByTaskID[id]
+	return w.executionsByTaskID[taskID]
 }
 
 // deliver passes a terminal message to the task's receiver, if it is still registered.
 func (w *worker) deliver(msg workerMessage) {
-	if x := w.lookup(msg.TaskID); x != nil {
+	if x := w.lookupExecution(msg.TaskID); x != nil {
 		x.deliver(msg)
 	}
 }
 
 // acknowledgeCancel passes the runtime's cancel reply to the task's receiver,
 // if it is still registered.
-func (w *worker) acknowledgeCancel(id string) {
-	if x := w.lookup(id); x != nil {
+func (w *worker) acknowledgeCancel(taskID string) {
+	if x := w.lookupExecution(taskID); x != nil {
 		x.acknowledgeCancel()
 	}
 }
 
 // requestCancel signals a running task. It returns false if the task is not
 // registered or has already finished.
-func (w *worker) requestCancel(id string) bool {
-	x := w.lookup(id)
+func (w *worker) requestCancel(taskID string) bool {
+	x := w.lookupExecution(taskID)
 	return x != nil && x.requestCancel()
 }
 
