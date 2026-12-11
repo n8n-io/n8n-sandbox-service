@@ -1,0 +1,36 @@
+e2e/code-runtime/runtimes.json
+  s_71c3e6cbe659ae::t_d26602ca29f9b7 2
+e2e/tests/code-sandbox.spec.ts
+  s_71c3e6cbe659ae::t_aea72c424b2096 8-12,39-40
+  s_71c3e6cbe659ae::t_05323137f003e0 1-2,42-45,59-66
+  s_71c3e6cbe659ae::t_5e2f0c8a3ba893 46-49,52-58
+e2e/README.md
+  s_71c3e6cbe659ae::t_05323137f003e0 17
+Makefile
+  s_71c3e6cbe659ae::t_d26602ca29f9b7 158-160,162-164
+  s_71c3e6cbe659ae::t_21d9fdf89e3812 16
+e2e/run-all.sh
+  s_71c3e6cbe659ae::t_21d9fdf89e3812 22
+e2e/code-runtime/Dockerfile
+  s_71c3e6cbe659ae::t_d26602ca29f9b7 1,3-5,7,9-10,12-17,19-20
+e2e/run.sh
+  s_71c3e6cbe659ae::t_21d9fdf89e3812 18-21,79,119,242
+.dockerignore
+  s_71c3e6cbe659ae::t_c3d8577ff7254d 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "10ebde927a35ebe9182e2f7be853303d43873c44",
+  "prompts": {},
+  "sessions": {
+    "s_71c3e6cbe659ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ee010ed2-47ed-46de-bc6f-188b3040075c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
