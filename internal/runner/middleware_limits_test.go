@@ -176,6 +176,30 @@ func TestSandboxLimitOffLeavesExecutionDeletesUnlimited(t *testing.T) {
 	lr.hold(t, maxExecutionDeletesPerSandbox+1, http.MethodDelete, "/sandboxes/"+proxyTestSandboxID+"/executions/exec-1", "")
 }
 
+// A drain waits for the requests that fill the sandbox limit, so it is
+// counted apart from them and takes none of their slots. Its own limit is
+// bounded.
+func TestSandboxLimitCountsDrainsApart(t *testing.T) {
+	lr := newLimitTestRunner(t, func(c *config.Config) { c.MaxInflightPerSandbox = 1 })
+	sandbox := "/sandboxes/" + proxyTestSandboxID
+
+	releaseExec := lr.hold(t, 1, http.MethodPost, sandbox+"/executions", `{"command":"sleep 60"}`)
+	lr.hold(t, maxDrainsPerSandbox, http.MethodPost, sandbox+"/drain", "")
+
+	if rr := lr.call(http.MethodPost, sandbox+"/drain", ""); rr.Code != http.StatusTooManyRequests {
+		t.Fatalf("drain past its own limit: status = %d, want 429: %s", rr.Code, rr.Body.String())
+	}
+
+	releaseExec()
+	lr.hold(t, 1, http.MethodPost, sandbox+"/executions", `{"command":"sleep 60"}`)
+}
+
+func TestSandboxLimitOffLeavesDrainsUnlimited(t *testing.T) {
+	lr := newLimitTestRunner(t, func(c *config.Config) { c.MaxInflightPerSandbox = 0 })
+
+	lr.hold(t, maxDrainsPerSandbox+1, http.MethodPost, "/sandboxes/"+proxyTestSandboxID+"/drain", "")
+}
+
 // A guest can starve its own daemon, and a DELETE waiting on it holds a slot
 // in the runner and the API, so the wait is bounded.
 func TestDeleteExecutionGivesUpOnAStalledDaemon(t *testing.T) {

@@ -81,13 +81,21 @@ func deleteHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Ru
 	}
 }
 
+// DrainHandler serves POST /sandboxes/{id}/drain of code sandboxes. The
+// request has no time limit, because the daemon answers when it runs no task.
+// A sandbox that is not running gets 204 without a wake. The runner keeps no
+// record of a drain, so a sandbox that starts again accepts tasks.
+func DrainHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.RunnerRecorder) http.HandlerFunc {
+	return proxyHandler(rt, cfg, rec, noBodyCap, writeDrained)
+}
+
 // noBodyCap is the maxBody of a route whose body proxyHandler leaves uncapped.
 const noBodyCap = -1
 
 // maxBody caps the request body; noBodyCap leaves it uncapped, and 0 refuses
 // any body. A nil notRunning starts a sandbox that is not running for the
 // request. Otherwise notRunning answers the request without starting it. Only
-// the delete handlers set it; see DeleteExecutionHandler for why.
+// the delete and drain handlers set it; see DeleteExecutionHandler for why.
 func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.RunnerRecorder, maxBody int64, notRunning func(http.ResponseWriter)) http.HandlerFunc {
 	proxy := &httputil.ReverseProxy{
 		Transport: runnerruntime.NoProxyTransport,

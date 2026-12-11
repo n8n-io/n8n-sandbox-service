@@ -57,6 +57,13 @@ func NewRouter(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Runner
 		maxDeletes = maxExecutionDeletesPerSandbox
 	}
 	limitSandboxDeletes := sandboxLimit(limits.NewKeyedLimiter(maxDeletes), rec)
+	// Drains have a limit of their own too. A drain waits for the requests
+	// that fill the sandbox limit, so it must not need a slot of that limit.
+	maxDrains := 0
+	if cfg.MaxInflightPerSandbox > 0 {
+		maxDrains = maxDrainsPerSandbox
+	}
+	limitSandboxDrains := sandboxLimit(limits.NewKeyedLimiter(maxDrains), rec)
 	proxy := limitSandbox(ProxyHandler(rt, cfg, rec))
 	uploadProxy := limitSandbox(UploadProxyHandler(rt, cfg, rec))
 
@@ -76,6 +83,7 @@ func NewRouter(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Runner
 	mux.HandleFunc("POST /sandboxes/{id}/tasks", limitSandbox(TaskProxyHandler(rt, cfg, rec)))
 	mux.HandleFunc("DELETE /sandboxes/{id}/tasks/{task_id}", limitSandboxDeletes(DeleteTaskHandler(rt, cfg, rec)))
 	mux.HandleFunc("GET /sandboxes/{id}/tasks/{task_id}/outputs/{path...}", proxy)
+	mux.HandleFunc("POST /sandboxes/{id}/drain", limitSandboxDrains(DrainHandler(rt, cfg, rec)))
 
 	// Apply middleware (outermost first)
 	var handler http.Handler = mux
