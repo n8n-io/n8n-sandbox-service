@@ -5,6 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_SCRIPT="${ROOT}/scripts/firecracker.ee/build-rootfs-template.sh"
 SANDBOX_IMAGE="${SANDBOX_IMAGE:-n8n-sandbox:golden-build-self-test}"
+CODE_BASE_IMAGE="${CODE_BASE_IMAGE:-n8n-code-base:golden-build-self-test}"
 FIRECRACKER_ROOTFS_SIZE_MB="${FIRECRACKER_ROOTFS_SIZE_MB:-2048}"
 
 if [[ "$(uname -m)" != "x86_64" ]]; then
@@ -27,8 +28,22 @@ maybe_sudo() {
 	fi
 }
 
+# Fails unless a path in an ext4 image has the owner and the mode given.
+# debugfs prints "Mode:  0700" and "User:  1000   Group:  1000" (spacing varies).
+expect_inode() {
+	local image=$1 path=$2 owner=$3 mode=$4 info
+	info="$(debugfs -R "stat ${path}" "$image" 2>/dev/null || true)"
+	if ! grep -Eq "User:[[:space:]]+${owner%:*}[[:space:]]+Group:[[:space:]]+${owner#*:}[[:space:]]" <<<"$info" ||
+		! grep -Eq "Mode:[[:space:]]+${mode}[[:space:]]" <<<"$info"; then
+		echo "ERROR: ${path} in ${image##*/} must be ${owner} with mode ${mode}" >&2
+		printf '%s\n' "$info" >&2
+		exit 1
+	fi
+}
+
 work="$(mktemp -d)"
 template_dir="${work}/template"
+code_template_dir="${work}/code-template"
 # build-rootfs-template.sh writes TEMPLATE_DIR as root, so cleanup must escalate
 # when the CI runner is a different uid.
 trap 'maybe_sudo rm -rf "$work"' EXIT
@@ -73,6 +88,46 @@ fi
 if ! grep -Eq 'User:[[:space:]]*1000[[:space:]]+Group:[[:space:]]*1000' <<<"$workspace"; then
 	echo "ERROR: /home/user/workspace/package.json must be owned by 1000:1000 (daemon drops privileges)" >&2
 	printf '%s\n' "$workspace" >&2
+	exit 1
+fi
+
+echo "==> Building code base image ${CODE_BASE_IMAGE} from Dockerfile.code-base..."
+docker build -f "${ROOT}/Dockerfile.code-base" -t "$CODE_BASE_IMAGE" "$ROOT"
+
+echo "==> Running build-rootfs-template.sh on the code base image..."
+FIRECRACKER_CI_VMLINUX="${template_dir}/vmlinux" \
+	SANDBOX_IMAGE="$CODE_BASE_IMAGE" \
+	FIRECRACKER_ROOTFS_SIZE_MB="$FIRECRACKER_ROOTFS_SIZE_MB" \
+	TEMPLATE_DIR="$code_template_dir" \
+	bash "$BUILD_SCRIPT"
+
+code_rootfs="${code_template_dir}/rootfs.ext4"
+expect_inode "$code_rootfs" /usr/local/bin/code-daemon 0:0 0755
+# The code daemon runs as uid 1000 and writes the task files to /work.
+expect_inode "$code_rootfs" /work 1000:1000 0700
+expect_inode "$code_rootfs" /home/user 1000:1000 0755
+expect_inode "$code_rootfs" /mnt/code-runtime 0:0 0755
+
+echo "==> Refusing an image whose /work is a symlink..."
+canary="${work}/host-canary"
+install -d -m 0755 "$canary"
+canary_before="$(stat -c '%u:%g %a' "$canary")"
+printf 'FROM %s\nUSER 0:0\nRUN rmdir /work && ln -s %s /work\n' "$CODE_BASE_IMAGE" "$canary" |
+	docker build -q -t "${CODE_BASE_IMAGE}-symlinked-work" - >/dev/null
+if symlink_error="$(FIRECRACKER_CI_VMLINUX="${template_dir}/vmlinux" \
+	SANDBOX_IMAGE="${CODE_BASE_IMAGE}-symlinked-work" \
+	TEMPLATE_DIR="${work}/symlinked-work-template" \
+	bash "$BUILD_SCRIPT" 2>&1)"; then
+	echo "ERROR: build-rootfs-template.sh accepted an image whose /work is a symlink" >&2
+	exit 1
+fi
+if ! grep -q '/work in the image is a symlink' <<<"$symlink_error"; then
+	echo "ERROR: build-rootfs-template.sh failed on a symlinked /work for another reason:" >&2
+	printf '%s\n' "$symlink_error" >&2
+	exit 1
+fi
+if [[ "$(stat -c '%u:%g %a' "$canary")" != "$canary_before" ]]; then
+	echo "ERROR: build-rootfs-template.sh changed the host directory that /work points to" >&2
 	exit 1
 fi
 
