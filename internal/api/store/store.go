@@ -146,6 +146,7 @@ type SandboxRecord struct {
 	Egress                string // Outbound network policy: "public" or "none"; fixed at creation
 	Kind                  Kind   // Required on create
 	Name                  string // Code sandboxes: chosen by the client, unique per tenant among those not draining
+	Group                 string // Code sandboxes: chosen by the client, "" = no group
 	OptionsHash           string // Code sandboxes: hash of the options the sandbox was created with
 	IdleTimeoutMs         int64  // Code sandboxes: 0 = not set
 	MaxAgeMs              int64  // Code sandboxes: 0 = not set
@@ -275,6 +276,7 @@ func scanRecord(row scanner) (*SandboxRecord, error) {
 		&r.Egress,
 		&r.Kind,
 		&r.Name,
+		&r.Group,
 		&r.OptionsHash,
 		&r.IdleTimeoutMs,
 		&r.MaxAgeMs,

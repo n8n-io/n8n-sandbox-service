@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS sandboxes (
 	egress                    TEXT NOT NULL DEFAULT 'public',
 	kind                      VARCHAR(32) NOT NULL DEFAULT 'general' CONSTRAINT sandboxes_kind_check CHECK (kind IN ('general', 'code')),
 	name                      VARCHAR(128) NOT NULL DEFAULT '',
+	sandbox_group             VARCHAR(128) NOT NULL DEFAULT '',
 	options_hash              VARCHAR(512) NOT NULL DEFAULT '',
 	idle_timeout_ms           BIGINT NOT NULL DEFAULT 0,
 	max_age_ms                BIGINT NOT NULL DEFAULT 0,
@@ -77,6 +78,7 @@ const postgresAddEgressCol = `ALTER TABLE sandboxes ADD COLUMN IF NOT EXISTS egr
 const postgresAddCodeSandboxCols = `ALTER TABLE sandboxes
 	ADD COLUMN IF NOT EXISTS kind VARCHAR(32) NOT NULL DEFAULT 'general' CONSTRAINT sandboxes_kind_check CHECK (kind IN ('general', 'code')),
 	ADD COLUMN IF NOT EXISTS name VARCHAR(128) NOT NULL DEFAULT '',
+	ADD COLUMN IF NOT EXISTS sandbox_group VARCHAR(128) NOT NULL DEFAULT '',
 	ADD COLUMN IF NOT EXISTS options_hash VARCHAR(512) NOT NULL DEFAULT '',
 	ADD COLUMN IF NOT EXISTS idle_timeout_ms BIGINT NOT NULL DEFAULT 0,
 	ADD COLUMN IF NOT EXISTS max_age_ms BIGINT NOT NULL DEFAULT 0,
@@ -87,6 +89,7 @@ const postgresAddCodeSandboxCols = `ALTER TABLE sandboxes
 const postgresCommentCodeSandboxCols = `
 COMMENT ON COLUMN sandboxes.kind IS 'Sandbox kind: general or code';
 COMMENT ON COLUMN sandboxes.name IS 'Code sandboxes: name chosen by the client. Unique per tenant among code sandboxes that are not draining';
+COMMENT ON COLUMN sandboxes.sandbox_group IS 'Code sandboxes: group chosen by the client. Empty for none';
 COMMENT ON COLUMN sandboxes.options_hash IS 'Code sandboxes: hash of the options the sandbox was created with';
 COMMENT ON COLUMN sandboxes.idle_timeout_ms IS 'Code sandboxes: delete after this many milliseconds without activity. 0 = not set';
 COMMENT ON COLUMN sandboxes.max_age_ms IS 'Code sandboxes: drain this many milliseconds after creation. 0 = not set';
@@ -97,6 +100,10 @@ COMMENT ON COLUMN sandboxes.volumes IS 'JSON array of the volumes the create ask
 // A name points to at most one code sandbox per tenant that is not draining.
 const postgresSandboxCodeNameIndex = `CREATE UNIQUE INDEX IF NOT EXISTS ` + codeNameIndex + `
 	ON sandboxes (tenant_id, name) WHERE kind = 'code' AND draining_since = 0`
+
+// General sandboxes have no group, so the index leaves them out.
+const postgresSandboxGroupIndex = `CREATE INDEX IF NOT EXISTS sandboxes_group_idx
+	ON sandboxes (tenant_id, sandbox_group) WHERE kind = 'code'`
 
 // One statement, so the ACCESS EXCLUSIVE lock is taken once per startup.
 // cordoned_by and cordoned_at: who cordoned the runner through the API (admin

@@ -66,8 +66,8 @@ func openTestPostgresStore(t *testing.T) *PostgresStore {
 }
 
 // Rows from before the code sandbox columns existed read back as general-kind
-// sandboxes without a name or lifetime settings. Runs in its own database,
-// since it changes the schema.
+// sandboxes without a name, a group or lifetime settings. Runs in its own
+// database, since it changes the schema.
 func TestPostgresCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	cfg := testPostgresConfig(t)
 	admin, err := sql.Open("pgx", cfg.DSN())
@@ -86,8 +86,8 @@ func TestPostgresCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 		t.Fatalf("NewPostgres: %v", err)
 	}
 	// Roll the schema back to before the columns and plant a row there.
-	if _, err := s.db.Exec(`DROP INDEX ` + codeNameIndex + `;
-		ALTER TABLE sandboxes DROP COLUMN kind, DROP COLUMN name, DROP COLUMN options_hash,
+	if _, err := s.db.Exec(`DROP INDEX ` + codeNameIndex + `, sandboxes_group_idx;
+		ALTER TABLE sandboxes DROP COLUMN kind, DROP COLUMN name, DROP COLUMN sandbox_group, DROP COLUMN options_hash,
 			DROP COLUMN idle_timeout_ms, DROP COLUMN max_age_ms, DROP COLUMN draining_since`); err != nil {
 		t.Fatalf("roll back schema: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestPostgresCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("get legacy row: got=%v err=%v", got, err)
 	}
-	if got.Kind != KindGeneral || got.Name != "" || got.OptionsHash != "" ||
+	if got.Kind != KindGeneral || got.Name != "" || got.Group != "" || got.OptionsHash != "" ||
 		got.IdleTimeoutMs != 0 || got.MaxAgeMs != 0 || got.DrainingSince != 0 {
 		t.Fatalf("legacy row: %+v, want general kind and zero code sandbox fields", got)
 	}
