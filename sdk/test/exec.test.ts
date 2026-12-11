@@ -368,6 +368,7 @@ describe("exec", () => {
     expect(mockHttp.requestVoid).toHaveBeenCalledWith(
       "DELETE",
       `/sandboxes/sandbox-1/executions/${calls[0][2].data.exec_id}`,
+      { signal: undefined },
     );
   });
 
@@ -390,6 +391,7 @@ describe("exec", () => {
     expect(mockHttp.requestVoid).toHaveBeenCalledWith(
       "DELETE",
       `/sandboxes/sandbox-1/executions/${calls[0][2].data.exec_id}`,
+      { signal: undefined },
     );
   });
 
@@ -413,14 +415,29 @@ describe("exec", () => {
 
     await exec(mockHttp, "sandbox-1", {
       command: "sleep 100",
-      abortSignal: controller.signal,
+      signal: controller.signal,
     }).catch(() => {});
 
     // Should cancel using the client-defined exec_id, not the one from the started event
     expect(mockHttp.requestVoid).toHaveBeenCalledWith(
       "DELETE",
       expect.stringMatching(/^\/sandboxes\/sandbox-1\/executions\/.+$/),
+      { signal: undefined },
     );
+  });
+
+  it("fails on abort without waiting for the execution delete", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const mockHttp = {
+      requestStream: vi.fn().mockRejectedValue(new Error("aborted")),
+      requestVoid: vi.fn().mockReturnValue(new Promise(() => {})),
+    } as unknown as HttpClient;
+
+    await expect(
+      exec(mockHttp, "sandbox-1", { command: "sleep 100", signal: controller.signal }),
+    ).rejects.toMatchObject({ status: 0, message: "Request aborted" });
+    expect(mockHttp.requestVoid).toHaveBeenCalledOnce();
   });
 });
 
