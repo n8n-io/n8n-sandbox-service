@@ -225,18 +225,22 @@ func TestPublishOfAClientWhoseRequestEnds(t *testing.T) {
 	data := validTar(t)
 	next := make(chan struct{}, 1)
 	next <- struct{}{}
+	stop := make(chan struct{})
+	var stopOnce sync.Once
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
 		_, err := env.service.Publish(ctx, PublishRequest{
-			SHA256: digestOf(data), SizeBytes: int64(len(data)), Body: &chunkedReader{data: data, piece: 512, next: next}, Role: RoleVolumePublisher,
+			SHA256: digestOf(data), SizeBytes: int64(len(data)), Role: RoleVolumePublisher,
+			Body:      &chunkedReader{data: data, piece: 512, next: next, stop: stop},
+			Interrupt: func() { stopOnce.Do(func() { close(stop) }) },
 		})
 		done <- err
 	}()
-	time.Sleep(50 * time.Millisecond)
+	// The reader took the first piece and now waits for the second.
+	waitFor(t, func() bool { return len(next) == 0 })
 	cancel()
-	close(next)
-	if err := <-done; !errors.Is(err, ErrUpload) {
+	if err := publishError(t, done); !errors.Is(err, ErrUpload) {
 		t.Fatalf("Publish() = %v, want ErrUpload", err)
 	}
 	env.assertNothingLeft(t)
