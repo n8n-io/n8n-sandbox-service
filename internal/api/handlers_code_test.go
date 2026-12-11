@@ -215,6 +215,8 @@ func TestCreateCodeSandboxRejectsInvalidRequests(t *testing.T) {
 		"dot dot name":      strings.Replace(codeCreateBody, `"scope-1"`, `".."`, 1),
 		"bad group":         codeCreateBodyInGroup("a/b"),
 		"long group":        codeCreateBodyInGroup(strings.Repeat("a", 129)),
+		"dot group":         codeCreateBodyInGroup("."),
+		"dot dot group":     codeCreateBodyInGroup(".."),
 		"bad runtime":       strings.Replace(codeCreateBody, `"n8n-js"`, `"bash"`, 1),
 		"no version":        strings.Replace(codeCreateBody, `"2.42.0"`, `""`, 1),
 		"bad version":       strings.Replace(codeCreateBody, `"2.42.0"`, `"2 42"`, 1),
