@@ -112,7 +112,7 @@ func NewGatewayRouter(s store.SandboxStore, cfg *config.APIConfig, reg registry.
 
 	if cfg.CodeSandboxesEnabled {
 		codeProxy := codeSandboxProxyHandler(s, cfg, runnerTransport, activity)
-		mux.HandleFunc("POST /code/sandboxes/{id}/tasks", limitTenant(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", maxBody: codetask.MaxBodyBytes(cfg.MaxTaskInputBytes)})))
+		mux.HandleFunc("POST /code/sandboxes/{id}/tasks", limitTenant(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", maxBody: codetask.MaxBodyBytes(cfg.MaxTaskInputBytes), refusesDraining: true})))
 		mux.HandleFunc("DELETE /code/sandboxes/{id}/tasks/{taskId}", limitTenantDeletes(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", withTaskID: true})))
 		mux.HandleFunc("GET /code/sandboxes/{id}/tasks/{taskId}/outputs/{path...}", limitTenant(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", withOutputFile: true})))
 	}
