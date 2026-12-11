@@ -1,32 +1,20 @@
-# Code sandbox image for e2e tests only. It is not published.
+# Code runtime volume for e2e tests only. It is not published.
 #
-# It holds the code daemon and the test runtime in runtime.cjs. Build it from
-# the repository root:
+# It holds Node.js and the test runtime in runtime.cjs, in the layout of
+# docs/code-runtime-volume.md. The build exports the volume as runtime.tar.
+# Build it from the repository root:
 #
-#   docker buildx build -f e2e/code-runtime/Dockerfile .
+#   docker buildx build -f e2e/code-runtime/Dockerfile --output type=local,dest=<dir> e2e/code-runtime
 
-FROM golang:1.27-bookworm AS builder
+# The code base image is Debian bookworm. This Node.js binary links its glibc.
+FROM node:24-bookworm-slim AS volume
 
-WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
-COPY . .
+WORKDIR /volume
+COPY runtimes.json runtime.cjs ./
+RUN install -D -m 0755 /usr/local/bin/node bin/node \
+    && chmod 0644 runtimes.json runtime.cjs \
+    && tar --create --file /runtime.tar --format=ustar --sort=name --mtime=@0 \
+        --owner=0 --group=0 --numeric-owner bin runtime.cjs runtimes.json
 
-RUN CGO_ENABLED=0 GOOS=linux go build -o /out/code-daemon ./cmd/code-daemon
-
-FROM node:24-bookworm-slim
-
-# The runner starts sandboxes as 1000:1000 with HOME=/home/user. The daemon
-# needs its work directory, /work by default, to be writable by that user.
-RUN mkdir -p /work /home/user && chown 1000:1000 /work /home/user && chmod 700 /work
-
-COPY --from=builder /out/code-daemon /usr/local/bin/code-daemon
-COPY e2e/code-runtime/runtimes.json /etc/code-runtime/runtimes.json
-COPY e2e/code-runtime/runtime.cjs /opt/code-runtime/runtime.cjs
-
-USER 1000:1000
-WORKDIR /work
-
-EXPOSE 8081
-
-CMD ["/usr/local/bin/code-daemon"]
+FROM scratch
+COPY --from=volume /runtime.tar /
