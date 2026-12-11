@@ -37,7 +37,7 @@ export async function exec(
   const onError = async (error: unknown) => {
     if (signal?.aborted) {
       await deleteExecution(http, id, execId).catch(() => {});
-      throw error;
+      throw toAbortError(error, signal);
     }
     if (consumer.isDone) return;
     if (!isTransientError(error)) throw error;
@@ -134,8 +134,18 @@ export async function resumeExecution(
   );
 
   const consumer = new ExecStreamConsumer();
-  await consumer.consume(stream);
+  await consumer.consume(stream).catch((error: unknown) => {
+    throw toAbortError(error, options.signal);
+  });
   return consumer.result();
+}
+
+/** Returns the abort error when `signal` is aborted, else `error`. */
+function toAbortError(error: unknown, signal: AbortSignal | undefined): unknown {
+  if (signal?.aborted) {
+    return new SandboxServiceError("Request aborted", 0);
+  }
+  return error;
 }
 
 export async function deleteExecution(

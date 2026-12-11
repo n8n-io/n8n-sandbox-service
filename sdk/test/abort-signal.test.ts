@@ -88,6 +88,41 @@ describe("abort signal", () => {
     expect(requests).toBe(1);
   });
 
+  it("fails resumeExecution with an abort error when the signal aborts during the stream", async () => {
+    const abort = new AbortController();
+    server = await startTestServer((_request, response) => {
+      response.writeHead(200, { "Content-Type": "application/x-ndjson" });
+      // The stream stays open without an exit event.
+      response.write('{"seq":0,"type":"started","exec_id":"exec-1"}\n');
+      setTimeout(() => abort.abort(), 20);
+    });
+    const client = new SandboxClient({ baseUrl: server.baseUrl, apiKey: "key" });
+
+    await expect(
+      client.resumeExecution(sandboxId, "exec-1", undefined, { signal: abort.signal }),
+    ).rejects.toMatchObject({ status: 0, message: "Request aborted" });
+  });
+
+  it("fails exec with an abort error when the signal aborts during the stream", async () => {
+    const abort = new AbortController();
+    server = await startTestServer((request, response) => {
+      if (request.method === "POST") {
+        response.writeHead(200, { "Content-Type": "application/x-ndjson" });
+        // The stream stays open without an exit event.
+        response.write('{"seq":0,"type":"started","exec_id":"exec-1"}\n');
+        setTimeout(() => abort.abort(), 20);
+        return;
+      }
+      response.writeHead(204);
+      response.end();
+    });
+    const client = new SandboxClient({ baseUrl: server.baseUrl, apiKey: "key" });
+
+    await expect(
+      client.exec(sandboxId, { command: "true", signal: abort.signal }),
+    ).rejects.toMatchObject({ status: 0, message: "Request aborted" });
+  });
+
   it.each([
     ["signal", (signal: AbortSignal) => ({ signal })],
     ["abortSignal", (abortSignal: AbortSignal) => ({ abortSignal })],
