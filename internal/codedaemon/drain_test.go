@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -82,6 +84,59 @@ func expectDone(t *testing.T, dec *json.Decoder) {
 	var event decodedEvent
 	if err := decodeSkippingHeartbeats(dec, &event); err != nil || event.Type != "done" {
 		t.Fatalf("event = %+v, %v; want done", event, err)
+	}
+}
+
+// expectDrainWaits fails if the drain answers in the next 50 ms.
+func expectDrainWaits(t *testing.T, status <-chan int) {
+	t.Helper()
+	select {
+	case got := <-status:
+		t.Fatalf("the drain answered %d, want it to wait", got)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// awaitOutputWait returns when a drain waits for the output store to be empty.
+func awaitOutputWait(t *testing.T, d *Daemon) {
+	t.Helper()
+	isWaiting := func() bool {
+		d.outputs.mu.Lock()
+		defer d.outputs.mu.Unlock()
+		return d.outputs.emptied != nil
+	}
+	for start := time.Now(); !isWaiting(); time.Sleep(time.Millisecond) {
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("no drain waited for the outputs")
+		}
+	}
+}
+
+// runTaskWithOutputs runs a task that ends with outputs and returns its
+// terminal event.
+func runTaskWithOutputs(t *testing.T, client *http.Client, url, id string) decodedEvent {
+	t.Helper()
+	event := runTask(t, client, url, id)
+	if event.Type != "done" || len(event.Outputs) == 0 || event.OutputExpiresAt == nil {
+		t.Fatalf("task %s = %+v, want done with outputs", id, event)
+	}
+	return event
+}
+
+// removeOutputs sends the DELETE of a finished task, which removes its outputs.
+func removeOutputs(t *testing.T, client *http.Client, url, id string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, url+"/tasks/"+id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete of the finished task %s: status = %d, want 204", id, res.StatusCode)
 	}
 }
 
@@ -195,4 +250,115 @@ func TestDrainContinuesWhenCallerLeaves(t *testing.T) {
 	cancelTask(t, client, srv.URL, "finish-on-cancel")
 	expectDone(t, running)
 	expectDrained(t, startDrain(t.Context(), client, srv.URL))
+}
+
+// A drain also waits until the daemon keeps no task outputs. While it waits,
+// the daemon serves the outputs and the task DELETE, and refuses new tasks.
+func TestDrainWaitsForKeptOutputs(t *testing.T) {
+	d := testDaemon(t, Config{})
+	srv := httptest.NewServer(d.Handler())
+	t.Cleanup(srv.Close)
+	client := &http.Client{Timeout: 10 * time.Second}
+	runTaskWithOutputs(t, client, srv.URL, "kept")
+
+	first := startDrain(t.Context(), client, srv.URL)
+	awaitDraining(t, d)
+	second := startDrain(t.Context(), client, srv.URL)
+	expectTaskRefused(t, d, client, srv.URL, "late")
+	expectDrainWaits(t, first)
+	res, err := client.Get(srv.URL + "/tasks/kept/outputs/result.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("output of a draining daemon: status = %d, want 200", res.StatusCode)
+	}
+
+	removeOutputs(t, client, srv.URL, "kept")
+	expectDrained(t, first)
+	expectDrained(t, second)
+	expectTaskRefused(t, d, client, srv.URL, "later")
+}
+
+// Outputs that no DELETE removes expire, and the drain answers then.
+func TestDrainAnswersWhenKeptOutputsExpire(t *testing.T) {
+	d := testDaemon(t, Config{OutputTTL: 500 * time.Millisecond})
+	srv := httptest.NewServer(d.Handler())
+	t.Cleanup(srv.Close)
+	client := &http.Client{Timeout: 10 * time.Second}
+	expiresAt := *runTaskWithOutputs(t, client, srv.URL, "expiring").OutputExpiresAt
+
+	expectDrained(t, startDrain(t.Context(), client, srv.URL))
+	if time.Now().Before(expiresAt) {
+		t.Fatal("the drain answered before the outputs expired")
+	}
+}
+
+// The outputs of a task count before its task request stops counting. So a
+// drain that waits for a running task goes on to wait for the outputs of that
+// task.
+func TestDrainWaitsForOutputsOfTaskThatEndsDuringDrain(t *testing.T) {
+	d := testDaemon(t, Config{})
+	srv := httptest.NewServer(d.Handler())
+	t.Cleanup(srv.Close)
+	client := &http.Client{Timeout: 10 * time.Second}
+	running := beginTask(t, client, srv.URL, "outputs-on-release")
+
+	drain := startDrain(t.Context(), client, srv.URL)
+	awaitDraining(t, d)
+	if err := os.WriteFile(filepath.Join(d.cfg.WorkDir, "release"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	expectDone(t, running)
+	expectDrainWaits(t, drain)
+
+	removeOutputs(t, client, srv.URL, "outputs-on-release")
+	expectDrained(t, drain)
+}
+
+func TestDrainDoesNotWaitAfterTaskWithoutOutputs(t *testing.T) {
+	d := testDaemon(t, Config{})
+	srv := httptest.NewServer(d.Handler())
+	t.Cleanup(srv.Close)
+	client := &http.Client{Timeout: 10 * time.Second}
+	if event := runTask(t, client, srv.URL, "no-outputs"); event.Type != "done" || len(event.Outputs) != 0 {
+		t.Fatalf("task = %+v, want done with no outputs", event)
+	}
+
+	expectDrained(t, startDrain(t.Context(), client, srv.URL))
+}
+
+// The request of a drain that waits for outputs also ends when its caller
+// leaves. The daemon stays draining and still waits for the outputs.
+func TestDrainThatWaitsForOutputsEndsWhenCallerLeaves(t *testing.T) {
+	d := testDaemon(t, Config{})
+	srv := httptest.NewServer(d.Handler())
+	t.Cleanup(srv.Close)
+	client := &http.Client{Timeout: 10 * time.Second}
+	runTaskWithOutputs(t, client, srv.URL, "kept")
+
+	ctx, leave := context.WithCancel(t.Context())
+	answer := httptest.NewRecorder()
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		d.Handler().ServeHTTP(answer, httptest.NewRequest(http.MethodPost, "/drain", nil).WithContext(ctx))
+	}()
+	awaitOutputWait(t, d)
+	leave()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the drain request did not end when its caller left")
+	}
+	if answer.Code != http.StatusServiceUnavailable {
+		t.Fatalf("abandoned drain: status = %d, want 503", answer.Code)
+	}
+
+	drain := startDrain(t.Context(), client, srv.URL)
+	expectTaskRefused(t, d, client, srv.URL, "late")
+	expectDrainWaits(t, drain)
+	removeOutputs(t, client, srv.URL, "kept")
+	expectDrained(t, drain)
 }
