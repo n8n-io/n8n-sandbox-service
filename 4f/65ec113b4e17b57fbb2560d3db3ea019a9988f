@@ -1,0 +1,22 @@
+internal/codedaemon/doc.go
+  h_8fb27e0cdf6d1e 7
+internal/codedaemon/supervisor.go
+  h_8fb27e0cdf6d1e 16,27,130-131,140
+internal/codedaemon/supervisor_test.go
+  h_8fb27e0cdf6d1e 91-106
+internal/codedaemon/worker.go
+  h_8fb27e0cdf6d1e 175-179
+internal/codedaemon/worker_test.go
+  h_8fb27e0cdf6d1e 43-44,50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4f65ec113b4e17b57fbb2560d3db3ea019a9988f",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
