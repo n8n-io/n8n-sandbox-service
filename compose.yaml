@@ -109,6 +109,9 @@ services:
         condition: service_healthy
       sandbox-push:
         condition: service_completed_successfully
+      # Code sandbox creates fail with 422 until the runtime is published.
+      code-runtime-publish:
+        condition: service_completed_successfully
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
