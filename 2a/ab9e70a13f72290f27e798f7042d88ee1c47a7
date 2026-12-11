@@ -1,0 +1,22 @@
+internal/codedaemon/admission.go
+  h_8fb27e0cdf6d1e 36
+internal/codedaemon/handle_task.go
+  h_8fb27e0cdf6d1e 23,28-29,64,74,81-82,86,96,99,104-105
+internal/codedaemon/tasks.go
+  h_8fb27e0cdf6d1e 3-28,62,66,69-70,82,88,94,102,112,120,129,146
+internal/codedaemon/tasks_test.go
+  h_8fb27e0cdf6d1e 10,14-17
+internal/codedaemon/worker_test.go
+  h_8fb27e0cdf6d1e 176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2aab9e70a13f72290f27e798f7042d88ee1c47a7",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
