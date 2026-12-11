@@ -249,6 +249,15 @@ func (s *SQLiteStore) ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*Sand
 	return s.querySandboxRecords(query, cutoff, ephemeral)
 }
 
+func (s *SQLiteStore) ListCodeSandboxesDrainingSince(cutoff int64) ([]*SandboxRecord, error) {
+	query := `SELECT ` + sqliteSandboxCols + `
+		FROM sandboxes
+		WHERE sandboxes.kind = 'code'
+		  AND sandboxes.draining_since <> 0
+		  AND sandboxes.draining_since <= ?`
+	return s.querySandboxRecords(query, cutoff)
+}
+
 func (s *SQLiteStore) querySandboxRecords(query string, args ...any) ([]*SandboxRecord, error) {
 	return scanSandboxRecords(s.db.Query(query, args...))
 }

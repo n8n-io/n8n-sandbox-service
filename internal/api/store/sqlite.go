@@ -101,6 +101,11 @@ func NewSQLite(dbPath string, useWal bool) (*SQLiteStore, error) {
 		return nil, fmt.Errorf("store: sandboxes group index: %w", err)
 	}
 
+	if _, err := db.Exec(sqliteSandboxDrainingIndex); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: sandboxes draining index: %w", err)
+	}
+
 	if _, err := db.Exec(sqliteBackfillAdminTenantID); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: backfill admin tenant_id: %w", err)
