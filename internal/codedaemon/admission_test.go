@@ -41,10 +41,11 @@ func taskRequest(t *testing.T, spec string, files map[string]string) *http.Reque
 func TestAdmissionAcceptsLongestTaskID(t *testing.T) {
 	d := New(Config{MaxConcurrency: 1})
 	r := taskRequest(t, `{"taskId":"`+strings.Repeat("x", 128)+`","timeoutMs":60000}`, nil)
-	if _, mr := d.admit(httptest.NewRecorder(), r); mr == nil {
+	task, mr := d.admit(httptest.NewRecorder(), r)
+	if mr == nil {
 		t.Fatal("spec with the longest task ID was not admitted")
 	}
-	d.releaseLane()
+	task.end()
 }
 
 func TestAdmissionRejectsInvalidSpec(t *testing.T) {
@@ -71,7 +72,8 @@ func TestAdmissionRejectsInvalidSpec(t *testing.T) {
 func TestAdmissionRejectsBeforeReadingInputPart(t *testing.T) {
 	d := New(Config{MaxConcurrency: 1})
 	r := taskRequest(t, `{"taskId":"first","timeoutMs":60000}`, nil)
-	if _, mr := d.admit(httptest.NewRecorder(), r); mr == nil {
+	first, mr := d.admit(httptest.NewRecorder(), r)
+	if mr == nil {
 		t.Fatal("first request was not admitted")
 	}
 	const boundary = "test-boundary"
@@ -84,12 +86,13 @@ func TestAdmissionRejectsBeforeReadingInputPart(t *testing.T) {
 	if _, mr := d.admit(w, r); mr != nil || w.Code != http.StatusTooManyRequests {
 		t.Fatalf("saturated admission status = %d", w.Code)
 	}
-	d.releaseLane()
+	first.end()
 	r = taskRequest(t, `{"taskId":"second","timeoutMs":60000}`, nil)
-	if _, mr := d.admit(httptest.NewRecorder(), r); mr == nil {
+	second, mr := d.admit(httptest.NewRecorder(), r)
+	if mr == nil {
 		t.Fatal("released lane was not reusable")
 	}
-	d.releaseLane()
+	second.end()
 }
 
 func TestAdmissionClosesHTTP1ConnectionWithUnfinishedUpload(t *testing.T) {
@@ -109,8 +112,8 @@ func TestAdmissionClosesHTTP1ConnectionWithUnfinishedUpload(t *testing.T) {
 				d.lanes <- struct{}{}
 			}
 			var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if _, mr := d.admit(w, r); mr != nil {
-					d.releaseLane()
+				if task, mr := d.admit(w, r); mr != nil {
+					task.end()
 					w.WriteHeader(http.StatusOK)
 				}
 			})

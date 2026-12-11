@@ -4,7 +4,9 @@
 //
 //   - Each admitted task ID has one task in the registry. Its state only
 //     moves forward: reserved, running, publishing, ended. Only an ID that
-//     was never dispatched is freed for reuse.
+//     was never dispatched is freed for reuse. The task owns its lane and
+//     directory. It frees them when it ends, unless the output store took
+//     the directory.
 //   - All tasks share one worker. The supervisor starts it on first use and
 //     never restarts it. Once it stops, the daemon is unhealthy.
 //   - A deadline, a cancel request, or a closed task stream stops a task. The

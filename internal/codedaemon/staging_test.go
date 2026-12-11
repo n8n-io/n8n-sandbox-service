@@ -131,7 +131,6 @@ func TestInputLimits(t *testing.T) {
 			if mr == nil {
 				t.Fatal("request not admitted")
 			}
-			defer d.releaseLane()
 			defer task.end()
 			_, err := d.stageInputs(mr)
 			if !errors.Is(err, tc.want) {
@@ -161,7 +160,6 @@ func TestInputDirectoryLimit(t *testing.T) {
 			if mr == nil {
 				t.Fatal("request not admitted")
 			}
-			defer d.releaseLane()
 			defer task.end()
 			dir, err := d.stageInputs(mr)
 			if !errors.Is(err, tc.want) {

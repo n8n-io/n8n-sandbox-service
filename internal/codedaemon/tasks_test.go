@@ -50,6 +50,7 @@ func TestTaskEndFreesOnlyUndispatchedID(t *testing.T) {
 	}
 	dispatched.dispatched()
 	dispatched.end()
+	dispatched.end() // a second call does nothing
 	if _, err := registry.reserve(taskSpec{TaskID: "used"}); !errors.Is(err, errDuplicateTask) {
 		t.Fatalf("dispatched ID reused: %v", err)
 	}
