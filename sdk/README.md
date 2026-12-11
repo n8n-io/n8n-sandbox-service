@@ -91,7 +91,13 @@ A `RequestTimeoutError` is a `SandboxServiceError` with `status` `0`, so it is r
 
 The timeout covers the transfer of the body, so it also applies to file reads and writes. Set a higher value or `0` on a client that makes slow transfers.
 
-The timeout does not apply to `exec`, `resumeExecution` and `runCodeTask`, because their responses are streams. For `exec` and `runCodeTask`, use their abort signal. It also does not apply to `writeFiles` and to the upload of `publishSharedVolume`, because the time of an upload depends on its size.
+The timeout does not apply to `exec`, `resumeExecution` and `runCodeTask`, because their responses are streams. For these, use their abort signal. It also does not apply to `writeFiles` and to the upload of `publishSharedVolume`, because the time of an upload depends on its size.
+
+Each method that sends a request takes an optional `signal`, in its options object or in a last `options` argument. For `exec`, `abortSignal` still works but is deprecated. Aborting it stops the request and its retries, and the method fails with a `SandboxServiceError` with `status` `0`. The service can still complete a request that was sent.
+
+```ts
+await client.getSandbox(sandbox.id, { signal: AbortSignal.timeout(5_000) });
+```
 
 ### Code sandboxes
 
@@ -212,7 +218,7 @@ setTimeout(() => controller.abort(), 5000);
 
 const result = await client.exec(sandbox.id, {
   command: 'sleep 60',
-  abortSignal: controller.signal,
+  signal: controller.signal,
 });
 ```
 

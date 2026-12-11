@@ -368,6 +368,7 @@ describe("exec", () => {
     expect(mockHttp.requestVoid).toHaveBeenCalledWith(
       "DELETE",
       `/sandboxes/sandbox-1/executions/${calls[0][2].data.exec_id}`,
+      { signal: undefined },
     );
   });
 
@@ -390,6 +391,7 @@ describe("exec", () => {
     expect(mockHttp.requestVoid).toHaveBeenCalledWith(
       "DELETE",
       `/sandboxes/sandbox-1/executions/${calls[0][2].data.exec_id}`,
+      { signal: undefined },
     );
   });
 
@@ -420,6 +422,7 @@ describe("exec", () => {
     expect(mockHttp.requestVoid).toHaveBeenCalledWith(
       "DELETE",
       expect.stringMatching(/^\/sandboxes\/sandbox-1\/executions\/.+$/),
+      { signal: undefined },
     );
   });
 });

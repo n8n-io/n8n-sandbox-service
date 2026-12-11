@@ -20,6 +20,12 @@ export interface SandboxClientOptions {
   requestTimeoutMs?: number;
 }
 
+/** Options that each SDK method that sends a request accepts. */
+export interface RequestOptions {
+  /** Aborts the request and its retries. */
+  signal?: AbortSignal;
+}
+
 /**
  * Outbound network policy of a sandbox.
  * - `public`: the public internet; private and link-local ranges are blocked.
@@ -39,7 +45,7 @@ export type SandboxVolumeRequest = (
 };
 
 /** Options for creating a sandbox. */
-export interface CreateSandboxOptions {
+export interface CreateSandboxOptions extends RequestOptions {
   /** UUID to create or reuse. The service generates one when omitted. */
   id?: string;
   /**
@@ -155,9 +161,7 @@ export type PublishSharedVolumeOptions = (
    * and ending with a letter or digit). A name never moves to another digest.
    */
   name?: string;
-  /** Aborts the requests and their retries. */
-  signal?: AbortSignal;
-};
+} & RequestOptions;
 
 export interface PublishedSharedVolume {
   /** False when the service already had the digest. */
@@ -166,11 +170,9 @@ export interface PublishedSharedVolume {
 }
 
 /** Options for listing shared volumes. */
-export interface ListSharedVolumesOptions {
+export interface ListSharedVolumesOptions extends RequestOptions {
   /** Return only the ready volume with this name (at most one), or `[]`. */
   name?: string;
-  /** Aborts the request and its retries. */
-  signal?: AbortSignal;
 }
 
 /** Metadata for a sandbox instance. */
@@ -219,7 +221,7 @@ export interface FileStat {
 }
 
 /** Request payload for executing a command in a sandbox. */
-export interface ExecRequest {
+export interface ExecRequest extends RequestOptions {
   /** Shell command to execute (run via `/bin/sh -c`). */
   command: string;
   /** Environment variables to set for the command. */
@@ -228,7 +230,10 @@ export interface ExecRequest {
   workdir?: string;
   /** Maximum execution time in milliseconds. Defaults to 5 minutes. */
   timeoutMs?: number;
-  /** Signal to abort the running command. */
+  /**
+   * Signal to abort the running command. `signal` wins when both are set.
+   * @deprecated Use `signal`.
+   */
   abortSignal?: AbortSignal;
   /** Called with each chunk of stdout data as it arrives. */
   onStdout?: (data: string) => void;
@@ -255,7 +260,7 @@ export interface ExecResult {
 export type FileContent = string | Buffer | Uint8Array;
 
 /** Options for listing files in a sandbox directory. */
-export interface ListFilesOptions {
+export interface ListFilesOptions extends RequestOptions {
   /** Directory path to list. Defaults to root. */
   path?: string;
   /** List files recursively. */
@@ -280,7 +285,7 @@ export interface MoveFileRequest {
 }
 
 /** Options for deleting a file or directory. */
-export interface DeleteFileOptions {
+export interface DeleteFileOptions extends RequestOptions {
   /** Remove non-empty directories. */
   recursive?: boolean;
   /** Ignore "not found" errors. */
