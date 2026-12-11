@@ -226,6 +226,20 @@ Related series:
   create: `create sandbox failed: runner control create` or
   `create sandbox failed: runner did not apply the requested volumes`. Check
   that `SANDBOX_API_VOLUME_BUILD` matches the runners.
+- `sandbox_code_sandbox_drains_started_total` — code sandboxes that
+  [`POST /code/sandbox-drains`](API.md#post-codesandbox-drains) made draining.
+  A repeated request adds nothing, and a request that fails adds nothing.
+- `sandbox_code_sandbox_drains_ended_total{result}` — draining code sandboxes
+  that the API deleted: `drained` (the code drainer, when the daemon had
+  drained or the runner no longer had the sandbox), `timeout` (the drain
+  timeout sweep) or `other` (a client delete by id or by name, a create by
+  name that deletes the sandbox as idle, or the idle sweeper). Each of these
+  deletes holds the sandbox lock, so a sandbox counts one time. It does not
+  count when a task output or task `DELETE` request finds that the runner no
+  longer has it, and the API then removes its record.
+- `sandbox_code_sandboxes_draining` — draining code sandboxes in the API
+  store now. Each API replica reports the number for all replicas, so read it
+  with `max`, not `sum`.
 - `sandbox_container_operation_duration_seconds{operation}` — the totals the
   steps add up to, a recovery's under `operation="recover"` like its steps.
 - `sandbox_http_request_duration_seconds{role,route,method}` — end-to-end per
