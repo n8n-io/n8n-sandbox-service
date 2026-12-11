@@ -30,7 +30,7 @@ The bundle ships (sources under `scripts/firecracker.ee/`):
 - Firecracker release pin and install (`firecracker-release.sh`, sourced by the
   installer; the runner image installs from the same file)
 - Firecracker CI kernel download (`firecracker-ci-assets.sh`)
-- Rootfs template build from sandbox OCI image (`build-rootfs-template.sh`)
+- Rootfs template build from the sandbox or the code base OCI image (`build-rootfs-template.sh`)
 - Golden snapshot creation (`create-golden-snapshot.sh`)
 - Host NAT / forwarding (`configure-host-nat.sh`)
 - Pre-built `bin/sandbox-daemon` at package time
@@ -66,6 +66,7 @@ firecracker-golden-build/
 | `bundle_version` | Label of this tarball. Equals `version` on a service release; on a staging prerelease it is the staging label (`{version}-staging.{sha}`). |
 | `git_sha` | Commit the bundle was built from. This, not `version`, is the pin to correlate with the commit the container images were built from. |
 | `sandbox_image.ref` | Authoritative pin for the guest rootfs: a digest ref (`repository@sha256:…`) of the image the publishing run pushed, so `tag` is empty. Release bundles pin the Docker Hub repository, staging bundles the GHCR `-dev` one. |
+| `code_base_image.ref` | Pin for the code base rootfs, set as `sandbox_image.ref` is. |
 | `go_version` | Go release that built `bin/sandbox-daemon`, read back from the binary (e.g. `1.27.1`). |
 
 Staging bundles are the case to be careful with: nothing is published at `version`
@@ -115,6 +116,14 @@ Guest userspace comes from the sandbox image pinned in `MANIFEST.json`
 service bundle's `bin/sandbox-daemon` as `/sandbox-daemon` (PID 1). After the
 staged tree is normalized to `root:root`, `/home/user` is restored to `1000:1000`
 so the daemon (which drops privileges) can write the workspace.
+
+The same script builds the code base rootfs from the code base image pinned in
+`MANIFEST.json` (`code_base_image.ref`). It is one rootfs for all n8n versions:
+the runtime comes from the [runtime volume](docs/code-runtime-volume.md). Give it
+its own `TEMPLATE_DIR`. `/work` is restored to `1000:1000` with mode `0700`, so
+the code daemon can write the task files. The rootfs holds the files of the image
+only, not its config: the guest init must set `CODE_DAEMON_RUNTIMES_FILE`, the
+user and the work directory. No runner starts this rootfs yet.
 
 `vmlinux` is installed `root:root` with mode `0444` and must stay that way: the
 runner binds it read-only into every jail and fails admission unless it is owned
@@ -169,10 +178,10 @@ Package locally:
 ./scripts/package-firecracker-golden-build.sh --version "$(tr -d '[:space:]' < VERSION)"
 ```
 
-`sandbox_image.ref` defaults to `n8nio/n8n-sandbox-service-sandbox:{VERSION}` for local packaging. The release and staging workflows set `SANDBOX_IMAGE_REF` to the digest ref of the sandbox image they just pushed; `repository` and `tag` in the manifest derive from it, with `tag` empty for a digest ref, and anything after `@` that is not a full `sha256:` digest is rejected.
+`sandbox_image.ref` defaults to `n8nio/n8n-sandbox-service-sandbox:{VERSION}` for local packaging. The release and staging workflows set `SANDBOX_IMAGE_REF` to the digest ref of the sandbox image they just pushed; `repository` and `tag` in the manifest derive from it, with `tag` empty for a digest ref, and anything after `@` that is not a full `sha256:` digest is rejected. `code_base_image` works the same way with `CODE_BASE_IMAGE_REF`, default `n8nio/n8n-sandbox-service-code-base:{VERSION}`.
 
-CI runs `scripts/test-firecracker-golden-build-bundle.sh` (rootfs build, resolv.conf
-check, tarball layout, executable entrypoints, daemon built with the Go in
+CI runs `scripts/test-firecracker-golden-build-bundle.sh` (sandbox and code base
+rootfs builds, resolv.conf check, image pins, tarball layout, executable entrypoints, daemon built with the Go in
 `go.mod`). Release workflows attach the tarball to `service/v*` GitHub Releases.
 
 ## Copy-on-release rule
