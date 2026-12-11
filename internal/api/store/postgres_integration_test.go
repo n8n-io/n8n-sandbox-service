@@ -243,6 +243,119 @@ func TestPostgresCodeSandboxNames(t *testing.T) {
 	testCodeSandboxNames(t, openTestPostgresStore(t), uuid.New().String(), uuid.New().String())
 }
 
+func TestPostgresSetCodeSandboxGroupsDraining(t *testing.T) {
+	testSetCodeSandboxGroupsDraining(t, openTestPostgresStore(t), uuid.New().String(), uuid.New().String())
+}
+
+// API pods can set the same groups draining at the same time, while they
+// write their activity batches. No statement must deadlock, and only one
+// call makes each sandbox draining.
+func TestPostgresSetCodeSandboxGroupsDrainingConcurrentCalls(t *testing.T) {
+	testConcurrentSetCodeSandboxGroupsDraining(t, openTestPostgresStore(t), true)
+}
+
+// The store asks for READ COMMITTED itself, so no call fails when the default
+// isolation of the server is REPEATABLE READ. RecordActivity does not ask for
+// it, so this test writes no activity.
+func TestPostgresSetCodeSandboxGroupsDrainingUnderRepeatableRead(t *testing.T) {
+	cfg := testPostgresConfig(t)
+	admin, err := sql.Open("pgx", cfg.DSN())
+	if err != nil {
+		t.Fatalf("open admin conn: %v", err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	cfg.Database = "repeatable_read_" + strings.ReplaceAll(uuid.New().String(), "-", "")
+	if _, err := admin.Exec(`CREATE DATABASE ` + cfg.Database); err != nil {
+		t.Fatalf("create database: %v", err)
+	}
+	t.Cleanup(func() { _, _ = admin.Exec(`DROP DATABASE IF EXISTS ` + cfg.Database + ` WITH (FORCE)`) })
+	if _, err := admin.Exec(`ALTER DATABASE ` + cfg.Database + ` SET default_transaction_isolation = 'repeatable read'`); err != nil {
+		t.Fatalf("set the default isolation: %v", err)
+	}
+	s, err := NewPostgres(cfg)
+	if err != nil {
+		t.Fatalf("NewPostgres: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	testConcurrentSetCodeSandboxGroupsDraining(t, s, false)
+}
+
+func testConcurrentSetCodeSandboxGroupsDraining(t *testing.T, s *PostgresStore, withActivity bool) {
+	t.Helper()
+	tenantID := uuid.New().String()
+	if err := s.CreateTenant(&Tenant{ID: tenantID, Name: "t", CreatedAt: 1}); err != nil {
+		t.Fatalf("create tenant: %v", err)
+	}
+	t.Cleanup(func() { _ = s.DeleteTenant(tenantID) })
+
+	// The groups alternate, so the order of the ids is not the order of the
+	// group index.
+	groups := []string{"g0", "g1"}
+	ids := make([]string, 200)
+	for i := range ids {
+		ids[i] = tenantID + "-" + strconv.Itoa(i)
+		if err := s.Create(&SandboxRecord{
+			Kind: KindCode, ID: ids[i], Status: "running", CreatedAt: 1, LastActiveAt: 1,
+			TenantID: tenantID, Name: "n" + strconv.Itoa(i), Group: groups[i%len(groups)],
+		}); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		t.Cleanup(func() { _ = s.Delete(ids[i]) })
+	}
+	slices.Sort(ids)
+
+	const pods, rounds = 4, 100
+	for round := range rounds {
+		madeDrainingByPod := make([][]*SandboxRecord, pods)
+		errs := make(chan error, 2*pods)
+		var wg sync.WaitGroup
+		for pod := range pods {
+			wg.Go(func() {
+				recs, err := s.SetCodeSandboxGroupsDraining(context.Background(), tenantID, groups, int64(1+pod))
+				if err != nil {
+					errs <- err
+				}
+				madeDrainingByPod[pod] = recs
+			})
+			if !withActivity {
+				continue
+			}
+			wg.Go(func() {
+				batch := make(map[string]int64, len(ids))
+				for _, id := range ids {
+					batch[id] = int64(1000 + round)
+				}
+				if err := s.RecordActivity(context.Background(), batch); err != nil {
+					errs <- err
+				}
+			})
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatalf("round %d: %v", round, err)
+		}
+
+		var madeDraining []string
+		for pod, recs := range madeDrainingByPod {
+			for _, rec := range recs {
+				if rec.DrainingSince != int64(1+pod) {
+					t.Fatalf("round %d: pod %d got %s with draining_since %d", round, pod, rec.ID, rec.DrainingSince)
+				}
+				madeDraining = append(madeDraining, rec.ID)
+			}
+		}
+		slices.Sort(madeDraining)
+		if !slices.Equal(madeDraining, ids) {
+			t.Fatalf("round %d: %d sandboxes made draining, want each of the %d once", round, len(madeDraining), len(ids))
+		}
+
+		if _, err := s.db.Exec(`UPDATE sandboxes SET draining_since = 0 WHERE tenant_id = $1`, tenantID); err != nil {
+			t.Fatalf("round %d: reset: %v", round, err)
+		}
+	}
+}
+
 func TestPostgresKindScoping(t *testing.T) {
 	testKindScoping(t, openTestPostgresStore(t), uuid.New().String(), uuid.New().String())
 }
