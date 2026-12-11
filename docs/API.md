@@ -907,7 +907,7 @@ Return the current code sandbox of a name, or create one. The client picks the n
 **Request body fields:**
 
 - `name` (required) — 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and `-`, not only dots. A name points to at most one current sandbox per tenant. Other tenants can use the same name.
-- `group` (optional) — 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and `-`. Left out or empty means no group. The service stores the group, but does not use it yet.
+- `group` (optional) — follows the rule of `name`. Left out or empty means no group. The service stores the group, but does not use it yet.
 - `runtime` (required) — `n8n-js` or `n8n-python`.
 - `runtimeVersion` (required) — up to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `+` and `-`. The last character is a letter or a digit.
 - `maxConcurrency` (required) — number of lanes, greater than `0` and at most `SANDBOX_API_CODE_MAX_CONCURRENCY`. A lane runs one task at a time.
