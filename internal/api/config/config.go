@@ -54,8 +54,8 @@ const (
 const (
 	defaultIdleSweepConcurrency = 8
 	// Caps sweep connections per replica. The documented two-replica
-	// deployment stays under the default max_connections=100 with 8 left for
-	// other clients: 2 * (25 store + 5 lock headroom + 16) = 92.
+	// deployment stays under the default max_connections=100 with 4 left for
+	// other clients: 2 * (25 store + 5 lock headroom + 2 drain deletes + 16) = 96.
 	maxIdleSweepConcurrency = 16
 	// Postgres sandbox-lock connections kept free for the request path while
 	// the sweeper holds its full concurrency worth.
@@ -503,7 +503,7 @@ func LoadAPI() (*APIConfig, error) {
 	if err := envvar.IntBetween("SANDBOX_API_IDLE_SWEEP_CONCURRENCY", &cfg.IdleSweepConcurrency, 1, maxIdleSweepConcurrency); err != nil {
 		return nil, err
 	}
-	cfg.Postgres.LockPoolSize = cfg.IdleSweepConcurrency + sandboxLockRequestHeadroom
+	cfg.Postgres.LockPoolSize = cfg.IdleSweepConcurrency + CodeDrainDeleteConcurrency + sandboxLockRequestHeadroom
 
 	if err := envvar.PositiveDuration("SANDBOX_API_ORPHAN_REAP_BUFFER", &cfg.OrphanReapBuffer); err != nil {
 		return nil, err
