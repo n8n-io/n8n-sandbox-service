@@ -57,7 +57,7 @@ func TestCodeDrainSweepDeletesOnlySandboxesPastTheDrainTimeout(t *testing.T) {
 			stillDraining := seedCodeSandbox(t, s, store.AdminTenantID, "still-draining", addr, now.Add(-codeDrainTimeout+time.Second).Unix())
 			notDraining := seedCodeSandbox(t, s, store.AdminTenantID, "not-draining", addr, 0)
 
-			sweepCodeDrainTimeouts(context.Background(), listFrom(s), registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
+			sweepCodeDrainTimeouts(context.Background(), listFrom(s), registry.New(45*time.Second), cfg, runnerControlTLS(cfg), nil, now)
 
 			if _, deleted := fake.calls(); !slices.Equal(deleted, []string{timedOut}) {
 				t.Fatalf("runner deletes = %v, want [%s]", deleted, timedOut)
@@ -121,7 +121,7 @@ func TestCodeDrainSweepLeavesOnlyARunnerThatDoesNotAnswer(t *testing.T) {
 				onHealthy = append(onHealthy, seedCodeSandbox(t, s, store.AdminTenantID, "timed-out", healthyAddr, timedOutSince))
 			}
 
-			sweepCodeDrainTimeouts(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
+			sweepCodeDrainTimeouts(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), nil, now)
 
 			if got := deletes.Load(); got != tc.wantDeletes {
 				t.Fatalf("deletes sent to the failing runner = %d, want %d", got, tc.wantDeletes)
@@ -152,7 +152,7 @@ func TestCodeDrainSweepLeavesARunnerAfterAFailedLock(t *testing.T) {
 		seedCodeSandbox(t, s, store.AdminTenantID, "timed-out", addr, now.Add(-codeDrainTimeout).Unix())
 	}
 
-	sweepCodeDrainTimeouts(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
+	sweepCodeDrainTimeouts(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), nil, now)
 
 	if got := s.locks.Load(); got != 1 {
 		t.Fatalf("sandbox locks asked for = %d, want 1", got)
@@ -170,7 +170,7 @@ func TestCodeDrainSweepStopsWhenCtxEnds(t *testing.T) {
 
 	ended, cancel := context.WithCancel(context.Background())
 	cancel()
-	sweepCodeDrainTimeouts(ended, s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
+	sweepCodeDrainTimeouts(ended, s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), nil, now)
 
 	if got := s.locks.Load(); got != 0 {
 		t.Fatalf("sandbox locks asked for = %d, want 0", got)
@@ -216,7 +216,7 @@ func TestCodeDrainSweepDeletesOneSandboxAtATime(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		sweepCodeDrainTimeouts(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
+		sweepCodeDrainTimeouts(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), nil, now)
 	}()
 
 	waitFor(t, "the first delete", func() bool { return inFlight.Load() > 0 })
@@ -246,7 +246,7 @@ func TestRunCodeDrainSweepsWithIdleSweeperOff(t *testing.T) {
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		RunCodeDrainSweeps(ctx, s, registry.New(45*time.Second), drainSweepConfig())
+		RunCodeDrainSweeps(ctx, s, registry.New(45*time.Second), drainSweepConfig(), nil)
 	}()
 	// Before the interval is restored, so the sweeps never read it meanwhile.
 	t.Cleanup(func() {

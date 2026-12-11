@@ -232,7 +232,7 @@ func mustGet(t *testing.T, s store.SandboxStore, id string) *store.SandboxRecord
 // tests cover the config gating as well as each sweep's own logic.
 func runSweep(t *testing.T, s store.SandboxStore, cfg *config.APIConfig, now time.Time) {
 	t.Helper()
-	if err := sweepIdleSandboxes(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now); err != nil {
+	if err := sweepIdleSandboxes(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), nil, now); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 }

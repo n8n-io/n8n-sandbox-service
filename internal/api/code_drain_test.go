@@ -24,6 +24,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/config"
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/metrics"
 	"github.com/n8n-io/sandbox-service/internal/sandboxproxy"
 )
 
@@ -42,7 +43,7 @@ func newTestCodeDrainer(t *testing.T) (*CodeDrainer, store.SandboxStore, context
 	s := newSweepStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	drainer, err := NewCodeDrainer(ctx, s, registry.New(45*time.Second), idleSweepConfig())
+	drainer, err := NewCodeDrainer(ctx, s, registry.New(45*time.Second), idleSweepConfig(), metrics.NewAPIRecorder(true))
 	if err != nil {
 		t.Fatalf("create drainer: %v", err)
 	}
@@ -698,7 +699,7 @@ func TestNewCodeDrainerFailsWithoutItsRunnerTLSFiles(t *testing.T) {
 			cfg := idleSweepConfig()
 			tc.breakTLS(cfg)
 
-			drainer, err := NewCodeDrainer(context.Background(), newSweepStore(t), registry.New(45*time.Second), cfg)
+			drainer, err := NewCodeDrainer(context.Background(), newSweepStore(t), registry.New(45*time.Second), cfg, nil)
 
 			if err == nil || drainer != nil {
 				t.Fatalf("NewCodeDrainer = %v, %v, want an error and no drainer", drainer, err)
