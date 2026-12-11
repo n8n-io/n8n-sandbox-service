@@ -2,7 +2,7 @@ import axios, { type AxiosInstance, type Method, isAxiosError, isCancel } from "
 import type { Readable } from "node:stream";
 import { destroyStreams } from "./code-tasks/multipart";
 import { RequestTimeoutError, SandboxServiceError, createErrorFromResponse } from "./errors";
-import type { RetryOptions } from "./types";
+import type { RequestOptions, RetryOptions } from "./types";
 
 /**
  * When to retry a failed request:
@@ -12,11 +12,10 @@ import type { RetryOptions } from "./types";
  */
 export type RetryMode = "never" | "idempotent" | "always";
 
-export interface HttpRequestOptions {
+export interface HttpRequestOptions extends RequestOptions {
   data?: unknown;
   params?: Record<string, string>;
   headers?: Record<string, string>;
-  signal?: AbortSignal;
   /** Default `idempotent`. */
   retry?: RetryMode;
   /** Sets no request timeout, such as for an upload whose duration depends on its size. */
