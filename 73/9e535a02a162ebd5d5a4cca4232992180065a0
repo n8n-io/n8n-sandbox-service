@@ -1,0 +1,22 @@
+docs/API.md
+  h_8fb27e0cdf6d1e 976
+internal/codedaemon/handle_task.go
+  h_8fb27e0cdf6d1e 73
+internal/codedaemon/outputs_test.go
+  h_8fb27e0cdf6d1e 159-173
+sdk/README.md
+  h_8fb27e0cdf6d1e 115
+sdk/src/code-tasks/types.ts
+  h_8fb27e0cdf6d1e 115-116,123-124,134-140,150-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "739e535a02a162ebd5d5a4cca4232992180065a0",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
