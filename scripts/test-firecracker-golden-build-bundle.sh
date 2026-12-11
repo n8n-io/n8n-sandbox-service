@@ -41,6 +41,19 @@ expect_inode() {
 	fi
 }
 
+# Fails unless the image pin of a manifest is the repository and the tag or
+# digest given.
+expect_image_pin() {
+	local manifest_json=$1 key=$2 repository=$3 tag=$4 ref=$5 got want
+	got="$(jq -c ".${key}" <<<"$manifest_json")"
+	want="$(jq -cn --arg repository "$repository" --arg tag "$tag" --arg ref "$ref" \
+		'{repository: $repository, tag: $tag, ref: $ref}')"
+	if [[ "$got" != "$want" ]]; then
+		echo "ERROR: MANIFEST.json ${key}: want ${want}, got ${got}" >&2
+		exit 1
+	fi
+}
+
 work="$(mktemp -d)"
 template_dir="${work}/template"
 code_template_dir="${work}/code-template"
@@ -176,6 +189,38 @@ elif [[ "$sandbox_ref" != "$sandbox_repo" && "$sandbox_ref" != "${sandbox_repo}@
 fi
 if [[ "$(jq -r .firecracker_rootfs_size_mb "$manifest")" != "$FIRECRACKER_ROOTFS_SIZE_MB" ]]; then
 	echo "ERROR: expected firecracker_rootfs_size_mb ${FIRECRACKER_ROOTFS_SIZE_MB}" >&2
+	exit 1
+fi
+# Default pin: the code base image of the release version.
+code_base_repository=n8nio/n8n-sandbox-service-code-base
+expect_image_pin "$(cat "$manifest")" code_base_image "$code_base_repository" \
+	"$release_version" "${code_base_repository}:${release_version}"
+
+echo "==> Packaging golden-build bundle with digest pins..."
+digest="sha256:$(printf '%064d' 0)"
+sandbox_repository=ghcr.io/n8n-io/n8n-sandbox-service-sandbox-dev
+code_base_repository=ghcr.io/n8n-io/n8n-sandbox-service-code-base-dev
+FIRECRACKER_ROOTFS_SIZE_MB="$FIRECRACKER_ROOTFS_SIZE_MB" \
+	SANDBOX_IMAGE_REF="${sandbox_repository}@${digest}" \
+	CODE_BASE_IMAGE_REF="${code_base_repository}@${digest}" \
+	bash "${ROOT}/scripts/package-firecracker-golden-build.sh" \
+	--version "ci-self-test-digest" \
+	--output "${work}/bundle-digest.tar.gz"
+digest_manifest="$(tar -xzOf "${work}/bundle-digest.tar.gz" firecracker-golden-build/MANIFEST.json)"
+expect_image_pin "$digest_manifest" sandbox_image "$sandbox_repository" "" "${sandbox_repository}@${digest}"
+expect_image_pin "$digest_manifest" code_base_image "$code_base_repository" "" "${code_base_repository}@${digest}"
+
+# An empty digest from a failed lookup must not be packaged.
+if bad_digest_error="$(CODE_BASE_IMAGE_REF="${code_base_repository}@" \
+	bash "${ROOT}/scripts/package-firecracker-golden-build.sh" \
+	--version "ci-self-test-bad-digest" \
+	--output "${work}/bundle-bad-digest.tar.gz" 2>&1)"; then
+	echo "ERROR: packaging accepted a code base image ref without a digest" >&2
+	exit 1
+fi
+if ! grep -q 'CODE_BASE_IMAGE_REF digest must be' <<<"$bad_digest_error"; then
+	echo "ERROR: packaging failed on a code base image ref without a digest, for another reason:" >&2
+	printf '%s\n' "$bad_digest_error" >&2
 	exit 1
 fi
 

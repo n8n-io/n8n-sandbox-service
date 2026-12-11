@@ -47,27 +47,36 @@ if [[ -z "$OUTPUT" ]]; then
 	OUTPUT="${ROOT}/dist/firecracker-golden-build-${VERSION}.tar.gz"
 fi
 
+# Prints the repository and the tag of an image ref, separated by a space. The
+# tag is empty for a digest ref and for a ref without a tag. Fails when the
+# digest is not a full sha256.
+image_ref_parts() {
+	local name=$1 ref=$2
+	if [[ "$ref" == *@* ]]; then
+		# A digest ref is what the release workflows pass; anything after @ that is not
+		# a full sha256 (an empty digest from a failed lookup, say) must not be packaged.
+		if [[ ! "${ref##*@}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+			echo "ERROR: ${name} digest must be sha256:<64 hex>: ${ref}" >&2
+			return 1
+		fi
+		echo "${ref%@*}"
+	elif [[ "${ref##*/}" == *:* ]]; then
+		echo "${ref%:*} ${ref##*:}"
+	else
+		echo "$ref"
+	fi
+}
+
 RELEASE_VERSION="$(tr -d '[:space:]' <"${ROOT}/VERSION")"
 SANDBOX_IMAGE_REPOSITORY="${SANDBOX_IMAGE_REPOSITORY:-n8nio/n8n-sandbox-service-sandbox}"
 SANDBOX_IMAGE_TAG="${SANDBOX_IMAGE_TAG:-${RELEASE_VERSION}}"
 SANDBOX_IMAGE_REF="${SANDBOX_IMAGE_REF:-${SANDBOX_IMAGE_REPOSITORY}:${SANDBOX_IMAGE_TAG}}"
+CODE_BASE_IMAGE_REF="${CODE_BASE_IMAGE_REF:-n8nio/n8n-sandbox-service-code-base:${RELEASE_VERSION}}"
 # Manifest repository/tag must describe the same image as ref (the pin consumers pull).
-if [[ "$SANDBOX_IMAGE_REF" == *@* ]]; then
-	# A digest ref is what the release workflows pass; anything after @ that is not
-	# a full sha256 (an empty digest from a failed lookup, say) must not be packaged.
-	if [[ ! "${SANDBOX_IMAGE_REF##*@}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-		echo "ERROR: SANDBOX_IMAGE_REF digest must be sha256:<64 hex>: ${SANDBOX_IMAGE_REF}" >&2
-		exit 1
-	fi
-	SANDBOX_IMAGE_REPOSITORY="${SANDBOX_IMAGE_REF%@*}"
-	SANDBOX_IMAGE_TAG=""
-elif [[ "${SANDBOX_IMAGE_REF##*/}" == *:* ]]; then
-	SANDBOX_IMAGE_REPOSITORY="${SANDBOX_IMAGE_REF%:*}"
-	SANDBOX_IMAGE_TAG="${SANDBOX_IMAGE_REF##*:}"
-else
-	SANDBOX_IMAGE_REPOSITORY="$SANDBOX_IMAGE_REF"
-	SANDBOX_IMAGE_TAG=""
-fi
+sandbox_image_parts="$(image_ref_parts SANDBOX_IMAGE_REF "$SANDBOX_IMAGE_REF")"
+read -r SANDBOX_IMAGE_REPOSITORY SANDBOX_IMAGE_TAG <<<"$sandbox_image_parts"
+code_base_image_parts="$(image_ref_parts CODE_BASE_IMAGE_REF "$CODE_BASE_IMAGE_REF")"
+read -r CODE_BASE_IMAGE_REPOSITORY CODE_BASE_IMAGE_TAG <<<"$code_base_image_parts"
 GIT_SHA="$(git -C "$ROOT" rev-parse HEAD)"
 GIT_SHA_SHORT="$(git -C "$ROOT" rev-parse --short HEAD)"
 GIT_REF="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
@@ -126,6 +135,11 @@ cat >"${BUNDLE}/MANIFEST.json" <<EOF
     "repository": "${SANDBOX_IMAGE_REPOSITORY}",
     "tag": "${SANDBOX_IMAGE_TAG}",
     "ref": "${SANDBOX_IMAGE_REF}"
+  },
+  "code_base_image": {
+    "repository": "${CODE_BASE_IMAGE_REPOSITORY}",
+    "tag": "${CODE_BASE_IMAGE_TAG}",
+    "ref": "${CODE_BASE_IMAGE_REF}"
   },
   "entrypoints": {
     "install_runner_host": "scripts/install-runner-host.sh",
