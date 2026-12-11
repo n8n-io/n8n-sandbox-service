@@ -1,0 +1,50 @@
+internal/codedaemon/config.go
+  h_8fb27e0cdf6d1e 1-2,23-26,43-47,51-54,73-79
+internal/codedaemon/config_test.go
+  h_8fb27e0cdf6d1e 98-126
+internal/codedaemon/daemon.go
+  h_8fb27e0cdf6d1e 33-38
+internal/codedaemon/doc.go
+  h_8fb27e0cdf6d1e 5-10,16-18
+internal/codedaemon/execution.go
+  h_8fb27e0cdf6d1e 52,64,74,76-77,163-164,166-168
+internal/codedaemon/execution_test.go
+  h_8fb27e0cdf6d1e 14,26-36
+internal/codedaemon/handle_cancel_test.go
+  h_8fb27e0cdf6d1e 114,125,127,134-141
+internal/codedaemon/handle_task.go
+  h_8fb27e0cdf6d1e 28,50-54,56,59
+internal/codedaemon/handle_task_test.go
+  h_8fb27e0cdf6d1e 195-251
+internal/codedaemon/oom.go
+  h_8fb27e0cdf6d1e 1-33
+internal/codedaemon/recycle_test.go
+  h_8fb27e0cdf6d1e 1-91
+internal/codedaemon/results.go
+  h_8fb27e0cdf6d1e 46-53
+internal/codedaemon/runtime_log.go
+  h_8fb27e0cdf6d1e 1-2,7,40,53-55,61-66
+internal/codedaemon/runtime_log_test.go
+  h_8fb27e0cdf6d1e 32-46
+internal/codedaemon/supervisor.go
+  h_8fb27e0cdf6d1e 1-2,8,15,21,30-31,47-49,52-73,81,121,124,127-129
+internal/codedaemon/worker.go
+  h_8fb27e0cdf6d1e 13,23-27,38-43,46-47,59,84-86,93-94,114,116,128-142,144-149,151,175-184,186,190,198-202,206-208,211-230
+internal/codedaemon/worker_control.go
+  h_8fb27e0cdf6d1e 30-31,40-41,56-58,109-112,125
+internal/codedaemon/worker_test.go
+  h_8fb27e0cdf6d1e 108-113,127-130,132,141,179-200,332-335
+sdk/src/code-tasks/types.ts
+  h_8fb27e0cdf6d1e 122,128-129,131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4da1af0e86c099fef65db1dcdc772653d1d2bee4",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
