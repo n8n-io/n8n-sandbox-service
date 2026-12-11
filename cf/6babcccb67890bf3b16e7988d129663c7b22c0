@@ -1,0 +1,32 @@
+docs/API.md
+  h_8fb27e0cdf6d1e 922
+docs/configuration.md
+  h_8fb27e0cdf6d1e 51
+e2e/run.sh
+  h_8fb27e0cdf6d1e 161
+internal/api/config/config.go
+  h_8fb27e0cdf6d1e 7,23,43-44,169-172,285-309,462
+internal/api/config/config_test.go
+  h_8fb27e0cdf6d1e 13,923-938,940-953,955,957-964,966,968-975
+internal/api/gateway.go
+  h_8fb27e0cdf6d1e 18,64-65,71-80,105-119,121
+internal/api/gateway_test.go
+  h_8fb27e0cdf6d1e 18,266-298,306-308,314-324,327-337
+internal/api/handlers_code_proxy_test.go
+  h_8fb27e0cdf6d1e 42
+internal/api/handlers_tenants_test.go
+  h_8fb27e0cdf6d1e 28-32
+internal/api/ttl_test.go
+  h_8fb27e0cdf6d1e 188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf6babcccb67890bf3b16e7988d129663c7b22c0",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
