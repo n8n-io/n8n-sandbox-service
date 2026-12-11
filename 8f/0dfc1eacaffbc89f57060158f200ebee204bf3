@@ -1,0 +1,27 @@
+internal/codedaemon/worker_test.go
+  s_551401f73f6248::t_79452cb6c2f1d3 105-110
+internal/codedaemon/drain.go
+  s_551401f73f6248::t_fb1615e7b0edb7 7
+  s_551401f73f6248::t_26032f01468dd4 61-62
+  s_551401f73f6248::t_9ab20e3bb1b51a 65-67,69,74-80
+internal/codedaemon/drain_test.go
+  s_551401f73f6248::t_091be488e8fdb9 90-142
+  s_551401f73f6248::t_5484bc1df3b76d 8-9
+  s_551401f73f6248::t_544b2b727c07c5 254-364
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8f0dfc1eacaffbc89f57060158f200ebee204bf3",
+  "prompts": {},
+  "sessions": {
+    "s_551401f73f6248": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52f165d0-bdca-4cf5-9b83-11ca6900374e",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
