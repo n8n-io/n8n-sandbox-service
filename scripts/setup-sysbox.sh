@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SYSBOX_VERSION="0.7.1"
-SYSBOX_BASE_URL="https://downloads.nestybox.com/sysbox/releases/v${SYSBOX_VERSION}"
+SYSBOX_BASE_URL="https://github.com/nestybox/sysbox/releases/download/v${SYSBOX_VERSION}"
 MANUAL_INSTALL_URL="https://github.com/nestybox/sysbox/blob/master/docs/user-guide/install-package.md"
 SHA256_AMD64="9d6d5484f980d0a17f86c492c1262015c2afb66280bdb97215b79fde6a0261c5"
 SHA256_ARM64="04ca894ae0b53f0fa54eaacc173ce40363c9a95ea5450f773716a84ef650a69b"
@@ -129,7 +129,7 @@ ensure_br_netfilter() {
 
 download_sysbox() {
 	local arch="$1"
-	local filename="sysbox-ce_${SYSBOX_VERSION}-0.linux_${arch}.deb"
+	local filename="sysbox-ce_${SYSBOX_VERSION}.linux_${arch}.deb"
 	local url="${SYSBOX_BASE_URL}/${filename}"
 	local expected_sha
 
@@ -234,7 +234,7 @@ main() {
 			echo "    br_netfilter: not loaded — would modprobe and persist"
 		fi
 
-		local filename="sysbox-ce_${SYSBOX_VERSION}-0.linux_${arch}.deb"
+		local filename="sysbox-ce_${SYSBOX_VERSION}.linux_${arch}.deb"
 		echo "==> [DRY RUN] Would download ${filename} from ${SYSBOX_BASE_URL}/${filename}"
 		echo "==> [DRY RUN] Would stop/remove running Docker containers (if any)"
 
