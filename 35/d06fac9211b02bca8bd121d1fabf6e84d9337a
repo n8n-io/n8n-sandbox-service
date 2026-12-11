@@ -1,0 +1,19 @@
+docs/observability.md
+  s_551401f73f6248::t_a08f1cc55380fe 235-239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "35d06fac9211b02bca8bd121d1fabf6e84d9337a",
+  "prompts": {},
+  "sessions": {
+    "s_551401f73f6248": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52f165d0-bdca-4cf5-9b83-11ca6900374e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
