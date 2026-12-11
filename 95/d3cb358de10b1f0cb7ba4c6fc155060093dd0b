@@ -1,0 +1,14 @@
+compose.yaml
+  h_8fb27e0cdf6d1e 112-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "95d3cb358de10b1f0cb7ba4c6fc155060093dd0b",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
