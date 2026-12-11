@@ -1,0 +1,35 @@
+.github/actions/dev-image-build-push/action.yml
+  s_78d3460791854a::t_a2ed4cc74b27b3 7-9
+  s_78d3460791854a::t_85e78b9219a568 82-85,87,89
+  s_78d3460791854a::t_a261f8ff51f48d 18-20
+  s_78d3460791854a::t_65becb27f9583b 78-81,86,88,90-91
+scripts/package-firecracker-golden-build.sh
+  s_78d3460791854a::t_853cdc01cd6cd2 139-143
+  s_78d3460791854a::t_2d96ba8d860efb 50-69,74,76-79
+.github/workflows/publish-service-staging.yml
+  s_78d3460791854a::t_82fa1e69c9b59a 173
+  s_78d3460791854a::t_a626768e488d84 127-128,133,137
+  s_78d3460791854a::t_a0695c68cf088c 110-112
+.github/workflows/release-service-publish.yml
+  s_78d3460791854a::t_a626768e488d84 23,110,160,165,168
+scripts/test-firecracker-golden-build-bundle.sh
+  s_78d3460791854a::t_55343ebe051242 46,53-56
+  s_78d3460791854a::t_b4d9b43c6f3b50 44-45,47-52,195-197,201-202,204-205,210-211,214,217,219-223
+  s_78d3460791854a::t_fab70d51e0bbe7 194,198-200,203,206-209,212-213,215-216,218,224-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "bbde08ee8a394c270cf8902c0f0530810a832525",
+  "prompts": {},
+  "sessions": {
+    "s_78d3460791854a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0701e64f-78e2-4ed7-88e7-3db57fba81c8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
