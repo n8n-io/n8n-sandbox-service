@@ -20,6 +20,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       sandbox_digest: ${{ steps.sandbox-image.outputs.digest }}
+      code_base_digest: ${{ steps.code-base-image.outputs.digest }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
@@ -106,6 +107,7 @@ jobs:
           ghcr-token: ${{ github.token }}
 
       - name: Publish code base image
+        id: code-base-image
         uses: ./.github/actions/docker-publish
         with:
           image: n8nio/n8n-sandbox-service-code-base
@@ -155,13 +157,15 @@ jobs:
           git tag "${TAG}"
           git push origin "${TAG}"
 
-      # The bundle pins the guest userspace by the digest the publish job pushed,
+      # The bundle pins the guest userspace by the digests the publish job pushed,
       # so a later move of the version tag cannot change what hosts bake.
       - name: Package Firecracker golden build tarball
         env:
           SANDBOX_DIGEST: ${{ needs.publish-images.outputs.sandbox_digest }}
+          CODE_BASE_DIGEST: ${{ needs.publish-images.outputs.code_base_digest }}
         run: |
           SANDBOX_IMAGE_REF="n8nio/n8n-sandbox-service-sandbox@${SANDBOX_DIGEST}" \
+          CODE_BASE_IMAGE_REF="n8nio/n8n-sandbox-service-code-base@${CODE_BASE_DIGEST}" \
             ./scripts/package-firecracker-golden-build.sh \
             --version "${VERSION}" \
             --output "dist/firecracker-golden-build-${VERSION}.tar.gz"

@@ -4,8 +4,9 @@ inputs:
   tags:
     required: true
     description: >
-      Space-separated tags to push every image under. The sandbox digest is read
-      back under the first one, so make it a tag no other run pushes.
+      Space-separated tags to push every image under. The sandbox and code base
+      digests are read back under the first one, so make it a tag no other run
+      pushes.
   ghcr-token:
     required: true
     description: Token with packages:write on the -dev packages
@@ -14,6 +15,9 @@ outputs:
   sandbox-digest:
     description: Digest of the sandbox image this run pushed
     value: ${{ steps.build.outputs.sandbox_digest }}
+  code-base-digest:
+    description: Digest of the code base image this run pushed
+    value: ${{ steps.build.outputs.code_base_digest }}
 
 runs:
   using: composite
@@ -71,10 +75,17 @@ runs:
           }' --args "${tag_list[@]}" > "$bake_file"
         docker buildx bake --file "$bake_file" --push
 
-        sandbox_digest="$(docker buildx imagetools inspect --format '{{json .Manifest}}' \
-          "${REGISTRY}/n8n-sandbox-service-sandbox-dev:${tag_list[0]}" | jq -r '.digest')"
-        if [[ ! "$sandbox_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-          echo "::error::Could not read the digest of n8n-sandbox-service-sandbox-dev:${tag_list[0]}, got '${sandbox_digest}'."
-          exit 1
-        fi
-        echo "sandbox_digest=${sandbox_digest}" >> "$GITHUB_OUTPUT"
+        # Writes the digest of a package under the first tag to the step output
+        # given. Fails when the digest cannot be read.
+        output_pushed_digest() {
+          local output=$1 package=$2 digest
+          digest="$(docker buildx imagetools inspect --format '{{json .Manifest}}' \
+            "${REGISTRY}/${package}:${tag_list[0]}" | jq -r '.digest')"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not read the digest of ${package}:${tag_list[0]}, got '${digest}'."
+            exit 1
+          fi
+          echo "${output}=${digest}" >> "$GITHUB_OUTPUT"
+        }
+        output_pushed_digest sandbox_digest n8n-sandbox-service-sandbox-dev
+        output_pushed_digest code_base_digest n8n-sandbox-service-code-base-dev
