@@ -907,7 +907,7 @@ Return the current code sandbox of a name, or create one. The client picks the n
 **Request body fields:**
 
 - `name` (required) — 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and `-`, not only dots. A name points to at most one current sandbox per tenant. Other tenants can use the same name.
-- `group` (optional) — follows the rule of `name`. Left out or empty means no group. The service stores the group, but does not use it yet.
+- `group` (optional) — follows the rule of `name`. Left out or empty means no group. [`POST /code/sandbox-drains`](#post-codesandbox-drains) drains the sandboxes of a group.
 - `runtime` (required) — `n8n-js` or `n8n-python`.
 - `runtimeVersion` (required) — up to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `+` and `-`. The last character is a letter or a digit.
 - `maxConcurrency` (required) — number of lanes, greater than `0` and at most `SANDBOX_API_CODE_MAX_CONCURRENCY`. A lane runs one task at a time.
@@ -1042,6 +1042,35 @@ Delete all code sandboxes of a name in the caller's tenant: the current sandbox 
 ```bash
 curl -X DELETE http://localhost:8080/code/sandboxes/names/scope-1 \
   -H "X-Api-Key: YOUR_API_KEY"
+```
+
+### POST /code/sandbox-drains
+
+Drain all code sandboxes of the caller's tenant that are in one of the groups. With an admin key, the tenant is `__admin__`.
+
+```json
+{ "groups": ["abc:e:42", "abc:e:43"] }
+```
+
+**Request body fields:**
+
+- `groups` (required) — 1 to 100 groups. Each one follows the rule of `name`. A group that is in the list two times counts as two.
+
+Unknown fields return `400`. A group with no sandbox is not an error. A sandbox with no group is in no group. A repeated request is safe: a sandbox that is draining stays as it is.
+
+A draining sandbox no longer holds its name, so the next create of the name makes a new sandbox. It takes no new task (`410`). Its running tasks finish, and their output files stay until a task `DELETE` or until they expire. Then the service deletes the sandbox. It deletes a sandbox that stays draining for 30 minutes, and this stops its tasks. A delete by id or by name deletes a draining sandbox at once. A draining sandbox counts toward the tenant's `max_sandboxes` quota until it is deleted.
+
+**Response:** `202 Accepted` with no body, when the sandboxes are draining. The response does not wait for their tasks.
+
+**Errors:** `400` invalid request body, no group, more than 100 groups or an invalid group, `401` missing or unknown API key, `403` provisioner or scaler key, `429` [too many requests in progress](#http-429--too-many-requests-in-progress), `500` the service could not make the sandboxes draining (retry)
+
+**Example:**
+
+```bash
+curl -X POST http://localhost:8080/code/sandbox-drains \
+  -H "X-Api-Key: YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"groups":["abc:e:42","abc:e:43"]}'
 ```
 
 ---

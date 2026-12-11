@@ -72,6 +72,7 @@ The API emits exactly one `request` event per request, whatever the outcome:
 | `method`, `path`, `query`, `status`, `duration_ms` | Always present |
 | `tenant_id` | Present for tenant-authenticated requests |
 | `sandbox_id`, `runner_id` | Present on create and on proxied sandbox routes |
+| `sandbox_ids` | Present on a code sandbox delete by name and on a code sandbox drain: the sandboxes that the request deleted or made draining |
 | `ttfb_ms` | Proxied routes: time until the runner's response headers arrived. For a streamed exec this is time to first byte, not the full response |
 
 ### Runner: one event per sandbox lifecycle operation
