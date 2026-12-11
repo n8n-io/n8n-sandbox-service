@@ -105,7 +105,7 @@ func TestCancelAfterTaskFinishedKeepsRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for start := time.Now(); !isFinished(taskExecution); time.Sleep(time.Millisecond) {
+	for start := time.Now(); !taskExecution.isFinished(); time.Sleep(time.Millisecond) {
 		if time.Since(start) > 5*time.Second {
 			t.Fatal("the runtime did not report the result")
 		}
@@ -120,12 +120,6 @@ func TestCancelAfterTaskFinishedKeepsRuntime(t *testing.T) {
 	if !daemon.supervisor.isHealthy() || taskExecution.worker.isStopped() {
 		t.Fatal("late cancel stopped the runtime")
 	}
-}
-
-func isFinished(taskExecution *execution) bool {
-	taskExecution.worker.mu.Lock()
-	defer taskExecution.worker.mu.Unlock()
-	return taskExecution.finished
 }
 
 func TestTaskThatFinishesDuringCancelReportsResult(t *testing.T) {
@@ -185,7 +179,7 @@ func TestUnsolicitedCancelReplyIsIgnored(t *testing.T) {
 	if len(taskExecution.cancelAck) != 0 {
 		t.Fatal("kept a cancel reply before the cancel was sent")
 	}
-	taskExecution.cancelSent = true
+	taskExecution.markCancelSent()
 	taskExecution.acknowledgeCancel()
 	if len(taskExecution.cancelAck) != 1 {
 		t.Fatal("dropped the reply to a sent cancel")

@@ -30,7 +30,9 @@ type worker struct {
 	stopOnce  sync.Once
 	writeGate chan struct{} // holds one token while a control command is being written
 
-	mu                 sync.Mutex // guards execution registration, delivery, and cleanup; only worker methods lock it
+	// mu guards only the routing map. Do not call into an execution while
+	// holding it.
+	mu                 sync.Mutex
 	executionsByTaskID map[string]*execution
 }
 
@@ -155,11 +157,16 @@ func (w *worker) unregister(id string) {
 	delete(w.executionsByTaskID, id)
 }
 
-// deliver passes a terminal message to the task's receiver, if it is still registered.
-func (w *worker) deliver(msg workerMessage) {
+// lookup returns the registered execution for the task, or nil.
+func (w *worker) lookup(id string) *execution {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if taskExecution := w.executionsByTaskID[msg.TaskID]; taskExecution != nil {
+	return w.executionsByTaskID[id]
+}
+
+// deliver passes a terminal message to the task's receiver, if it is still registered.
+func (w *worker) deliver(msg workerMessage) {
+	if taskExecution := w.lookup(msg.TaskID); taskExecution != nil {
 		taskExecution.deliver(msg)
 	}
 }
@@ -167,41 +174,30 @@ func (w *worker) deliver(msg workerMessage) {
 // acknowledgeCancel passes the runtime's cancel reply to the task's receiver,
 // if it is still registered.
 func (w *worker) acknowledgeCancel(id string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if taskExecution := w.executionsByTaskID[id]; taskExecution != nil {
+	if taskExecution := w.lookup(id); taskExecution != nil {
 		taskExecution.acknowledgeCancel()
 	}
-}
-
-// markCancelSent lets the task accept the runtime's cancel reply.
-func (w *worker) markCancelSent(taskExecution *execution) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	taskExecution.cancelSent = true
 }
 
 // requestCancel signals a running task. It returns false if the task is not
 // registered or has already finished.
 func (w *worker) requestCancel(id string) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	taskExecution := w.executionsByTaskID[id]
-	if taskExecution == nil || taskExecution.finished {
-		return false
-	}
-	taskExecution.requestCancel()
-	return true
+	taskExecution := w.lookup(id)
+	return taskExecution != nil && taskExecution.requestCancel()
 }
 
 // releaseExecutions ends all registered executions after the worker exits.
 func (w *worker) releaseExecutions() {
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	executions := make([]*execution, 0, len(w.executionsByTaskID))
 	for _, taskExecution := range w.executionsByTaskID {
-		taskExecution.workerExited()
+		executions = append(executions, taskExecution)
 	}
 	clear(w.executionsByTaskID)
+	w.mu.Unlock()
+	for _, taskExecution := range executions {
+		taskExecution.workerExited()
+	}
 }
 
 // send serializes control writes. The deadline covers both waiting and writing.
