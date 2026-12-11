@@ -38,6 +38,7 @@ A sandbox has no maximum lifetime; it lives as long as it is used.
 | Idle time before a stopped sandbox is deleted; requests get `404` from then on | 24 h | `SANDBOX_API_IDLE_DELETE_AFTER` |
 | Extra wait before a delete | 1 min | `SANDBOX_API_IDLE_DELETE_SAFETY_BUFFER` |
 | How often the sweeper checks | 1 min | `SANDBOX_API_IDLE_SWEEP_INTERVAL` |
+| Time a code sandbox stays draining before the API deletes it | 30 min, checked every minute | fixed |
 
 Exec, file and code sandbox task requests the sandbox served count as use, `GET /sandboxes/{id}` does not ([details](API.md#get-sandboxesid)). Use is recorded when a response starts, so a command that runs longer than the idle stop window can be stopped mid-run.
 
@@ -130,7 +131,7 @@ The tar and image limits keep a runner's download within `SANDBOX_RUNNER_VOLUME_
 
 The API sets no deadline on its request-path database calls or on a runner's response headers, so a database or runner that hangs holds requests until their clients give up.
 
-Each API replica uses at most 25 database connections, 1 with SQLite, and a request waits for a free one. With Postgres it opens up to `SANDBOX_API_IDLE_SWEEP_CONCURRENCY` + 5 more (13 by default) for sandbox locks. A create that names an `id`, a `DELETE /sandboxes/{id}` and a code sandbox delete each hold one until they finish (a delete by name holds one for each sandbox in turn), and a sweep holds up to `SANDBOX_API_IDLE_SWEEP_CONCURRENCY`, leaving 5 for requests on the sweeping replica; further ones wait. Size Postgres `max_connections` for both pools on every replica.
+Each API replica uses at most 25 database connections, 1 with SQLite, and a request waits for a free one. With Postgres it opens up to `SANDBOX_API_IDLE_SWEEP_CONCURRENCY` + 5 more (13 by default) for sandbox locks. A create that names an `id`, a `DELETE /sandboxes/{id}` and a code sandbox delete each hold one until they finish (a delete by name holds one for each sandbox in turn), the drain timeout sweep holds one while it deletes a sandbox, and an idle sweep holds up to `SANDBOX_API_IDLE_SWEEP_CONCURRENCY`, leaving 4 for requests on the sweeping replica; further ones wait. Size Postgres `max_connections` for both pools on every replica.
 
 ## Resources per sandbox
 
