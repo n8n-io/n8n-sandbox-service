@@ -28,11 +28,12 @@ type taskSpec struct {
 	TimeoutMs            int64  `json:"timeoutMs"`            // Required execution limit; the service cap applies when it is larger.
 }
 
-// admit validates the first multipart part and tries to reserve a lane without
-// waiting. On success, the caller holds the lane through upload and execution.
-// On rejection, do not advance the multipart reader or close a part: either
-// can consume data from the upload being refused.
-func (d *Daemon) admit(w http.ResponseWriter, r *http.Request) (taskSpec, *multipart.Reader) {
+// admit validates the first multipart part, registers the task, and tries to
+// reserve a lane without waiting. On success, the caller holds the lane through
+// upload and execution, and calls task.end when done. On rejection, do not
+// advance the multipart reader or close a part: either can consume data from
+// the upload being refused.
+func (d *Daemon) admit(w http.ResponseWriter, r *http.Request) (*task, *multipart.Reader) {
 	// For HTTP/1, net/http by default reads any unread request body before it
 	// writes the response. A rejection would then wait for the whole upload it
 	// refuses. Full duplex lets the error go out while the client is still sending.
@@ -42,34 +43,35 @@ func (d *Daemon) admit(w http.ResponseWriter, r *http.Request) (taskSpec, *multi
 	mr, err := r.MultipartReader()
 	if err != nil {
 		rejectAdmission(w, r, "expected multipart/form-data", http.StatusBadRequest)
-		return taskSpec{}, nil
+		return nil, nil
 	}
 	part, err := mr.NextPart()
 	if err != nil || part.FormName() != "spec" {
 		rejectAdmission(w, r, "first part must be spec", http.StatusBadRequest)
-		return taskSpec{}, nil
+		return nil, nil
 	}
 	spec, err := readTaskSpec(part)
 	if err != nil {
 		rejectAdmission(w, r, "invalid task spec", http.StatusBadRequest)
-		return taskSpec{}, nil
+		return nil, nil
 	}
-	if err := d.reserveTask(spec.TaskID); err != nil {
+	admitted, err := d.tasks.reserve(spec)
+	if err != nil {
 		stopUnreadUpload(w, r)
 		writeTaskRejection(w, http.StatusConflict, "duplicate_task", err.Error())
-		return taskSpec{}, nil
+		return nil, nil
 	}
 	// d.lanes is a semaphore: its capacity is the lane count and each token in it
 	// is a taken lane. The send succeeds only if a lane is free. With a default
 	// case it never blocks, so a full sandbox answers 429 instead of queueing.
 	select {
 	case d.lanes <- struct{}{}:
-		return spec, mr
+		return admitted, mr
 	default:
-		d.releaseTask(spec.TaskID)
+		admitted.end()
 		stopUnreadUpload(w, r)
 		writeTaskRejection(w, http.StatusTooManyRequests, "sandbox_full", "no free lane")
-		return taskSpec{}, nil
+		return nil, nil
 	}
 }
 
