@@ -15,6 +15,8 @@ echo "==> Using compose.tls.yaml (mTLS required)."
 ARCH=$(uname -m | sed 's/aarch64/arm64/' | sed 's/x86_64/amd64/')
 echo "==> Building images for ${ARCH} ..."
 ARCH="${ARCH}" docker compose -f compose.yaml --profile build build
+echo "==> Building the e2e code runtime volume for ${ARCH} ..."
+make "code-runtime-e2e-${ARCH}"
 
 echo "==> Starting services ..."
 exec bash scripts/docker-compose-local.sh up "$@"

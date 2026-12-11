@@ -22,6 +22,13 @@ services:
       dockerfile: Dockerfile.sandbox
     image: n8n-sandbox:latest-${ARCH}
 
+  code-base-image:
+    profiles: ["build"]
+    build:
+      context: .
+      dockerfile: Dockerfile.code-base
+    image: n8n-code-base:latest-${ARCH}
+
   sandbox-push:
     image: docker:29.9.2-cli
     depends_on:
@@ -34,7 +41,29 @@ services:
       - -c
       - >-
         docker tag n8n-sandbox:latest-${ARCH} localhost:5050/n8n-sandbox:latest-${ARCH} &&
-        docker push localhost:5050/n8n-sandbox:latest-${ARCH}
+        docker push localhost:5050/n8n-sandbox:latest-${ARCH} &&
+        docker tag n8n-code-base:latest-${ARCH} localhost:5050/n8n-code-base:latest-${ARCH} &&
+        docker push localhost:5050/n8n-code-base:latest-${ARCH}
+    networks:
+      - sandbox
+
+  # Publishes the e2e code runtime (make code-runtime-e2e-${ARCH}) as the
+  # runtime volume of n8n-js 0.0.0-e2e.
+  code-runtime-publish:
+    image: curlimages/curl:8.24.0
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - ./bin/code-runtime-e2e-${ARCH}/runtime.tar:/runtime.tar:ro
+      - ./scripts/publish-local-code-runtime.sh:/publish.sh:ro
+    environment:
+      SANDBOX_API_BASE: http://n8n-sandbox-service-api-local:8080
+      SANDBOX_API_KEY: test
+      RUNTIME_TAR: /runtime.tar
+      RUNTIME_NAME: code-runtime-n8n-js-0.0.0-e2e
+    entrypoint: sh
+    command: ["/publish.sh"]
     networks:
       - sandbox
 
@@ -48,9 +77,14 @@ services:
       - "8080:8080"
     environment:
       SANDBOX_API_KEYS: test
+      SANDBOX_API_VOLUME_PUBLISHER_KEYS: ptest
       SANDBOX_API_RUNNER_REGISTRATION_TOKEN: ${REG_TOKEN:-local-reg-token}
       SANDBOX_API_RUNNER_API_KEY: ${RUNNER_API_KEY:-runner-local-key}
       SANDBOX_API_ENABLE_CORS: "true"
+      SANDBOX_API_CODE_SANDBOXES_ENABLED: "true"
+      # Code sandboxes need a volume store for their runtime volumes.
+      SANDBOX_API_VOLUME_STORE: local
+      SANDBOX_API_VOLUME_LOCAL_URL: https://n8n-sandbox-service-api-local:8443
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/healthz"]
       interval: 2s
@@ -75,11 +109,16 @@ services:
         condition: service_healthy
       sandbox-push:
         condition: service_completed_successfully
+      # Code sandbox creates fail with 422 until the runtime is published.
+      code-runtime-publish:
+        condition: service_completed_successfully
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
       SANDBOX_RUNNER_API_KEYS: ${RUNNER_API_KEY:-runner-local-key}
       SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE: registry:5000/n8n-sandbox:latest-${ARCH}
+      SANDBOX_RUNNER_SANDBOX_KINDS: general,code
+      SANDBOX_RUNNER_DOCKER_CODE_IMAGE: registry:5000/n8n-code-base:latest-${ARCH}
       SANDBOX_RUNNER_DOCKER_INSECURE_REGISTRIES: registry:5000
       SANDBOX_RUNNER_API_GRPC_ADDR: n8n-sandbox-service-api-local:9090
       SANDBOX_RUNNER_REGISTRATION_TOKEN: ${REG_TOKEN:-local-reg-token}
@@ -111,6 +150,8 @@ services:
     environment:
       SANDBOX_RUNNER_API_KEYS: ${RUNNER_API_KEY:-runner-local-key}
       SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE: registry:5000/n8n-sandbox:latest-${ARCH}
+      SANDBOX_RUNNER_SANDBOX_KINDS: general,code
+      SANDBOX_RUNNER_DOCKER_CODE_IMAGE: registry:5000/n8n-code-base:latest-${ARCH}
       SANDBOX_RUNNER_DOCKER_INSECURE_REGISTRIES: registry:5000
       SANDBOX_RUNNER_API_GRPC_ADDR: n8n-sandbox-service-api-local:9090
       SANDBOX_RUNNER_REGISTRATION_TOKEN: ${REG_TOKEN:-local-reg-token}
