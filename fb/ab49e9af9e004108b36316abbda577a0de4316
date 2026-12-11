@@ -1,0 +1,26 @@
+internal/runner/grpc_control_test.go
+  s_d584aaec084c07::t_9a22f0174724cb 238-241,267-269
+  s_d584aaec084c07::t_5ab7b2aebd5849 242,265,295-296
+internal/runner/runtime/runtime.go
+  s_d584aaec084c07::t_552f4d7e465cc9 87-88
+internal/runner/runtime/code.go
+  s_d584aaec084c07::t_552f4d7e465cc9 38-39
+internal/runner/runtime/code_test.go
+  s_d584aaec084c07::t_5ab7b2aebd5849 42-49,79,84,89,94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "fbab49e9af9e004108b36316abbda577a0de4316",
+  "prompts": {},
+  "sessions": {
+    "s_d584aaec084c07": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a6493737-d45c-4e55-806b-69f3450c5708",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
