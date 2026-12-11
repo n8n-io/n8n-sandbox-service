@@ -1,0 +1,21 @@
+scripts/firecracker-golden-build/README.md
+  s_78d3460791854a::t_5ae69270f1bd58 59
+BUNDLE.md
+  s_78d3460791854a::t_5ae69270f1bd58 82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5fa22a3f9b9c5b78f740b2a644c56ddfa24c2674",
+  "prompts": {},
+  "sessions": {
+    "s_78d3460791854a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0701e64f-78e2-4ed7-88e7-3db57fba81c8",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

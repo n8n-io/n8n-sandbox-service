@@ -1,0 +1,19 @@
+sdk/test/exec.test.ts
+  s_b6282a52cd4ce3::t_a1b96bd6a67520 428-440
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "312ef2c0920c32c7ca6dd3783295a5a762a13544",
+  "prompts": {},
+  "sessions": {
+    "s_b6282a52cd4ce3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73e8f03f-d10f-4355-99ee-864ff50e37e1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
