@@ -131,7 +131,7 @@ The tar and image limits keep a runner's download within `SANDBOX_RUNNER_VOLUME_
 
 The API sets no deadline on its request-path database calls or on a runner's response headers, so a database or runner that hangs holds requests until their clients give up.
 
-Each API replica uses at most 25 database connections, 1 with SQLite, and a request waits for a free one. With Postgres it opens up to `SANDBOX_API_IDLE_SWEEP_CONCURRENCY` + 5 more (13 by default) for sandbox locks. A create that names an `id`, a `DELETE /sandboxes/{id}` and a code sandbox delete each hold one until they finish (a delete by name holds one for each sandbox in turn), the drain timeout sweep holds one while it deletes a sandbox, and an idle sweep holds up to `SANDBOX_API_IDLE_SWEEP_CONCURRENCY`, leaving 4 for requests on the sweeping replica; further ones wait. Size Postgres `max_connections` for both pools on every replica.
+Each API replica uses at most 25 database connections, 1 with SQLite, and a request waits for a free one. With Postgres it opens up to `SANDBOX_API_IDLE_SWEEP_CONCURRENCY` + 7 more (15 by default) for sandbox locks. A create that names an `id`, a `DELETE /sandboxes/{id}` and a code sandbox delete each hold one until they finish (a delete by name holds one for each sandbox in turn), the drain timeout sweep holds one while it deletes a sandbox, the code drainer holds up to 2 while it deletes drained sandboxes, and an idle sweep holds up to `SANDBOX_API_IDLE_SWEEP_CONCURRENCY`, leaving 4 for requests on the sweeping replica; further ones wait. Size Postgres `max_connections` for both pools on every replica.
 
 ## Resources per sandbox
 
