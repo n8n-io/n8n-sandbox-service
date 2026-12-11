@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/metrics"
 	"github.com/n8n-io/sandbox-service/internal/obs"
 )
 
@@ -66,7 +67,7 @@ func allValidCodeGroups(groups []string) bool {
 // the code sandboxes of the caller's tenant that have one of the groups
 // draining, gives them to drainer and answers 202. It does not wait for the
 // drains.
-func handleDrainCodeSandboxGroups(sandboxStore codeDrainStore, drainer *CodeDrainer) http.HandlerFunc {
+func handleDrainCodeSandboxGroups(sandboxStore codeDrainStore, drainer *CodeDrainer, mrec *metrics.APIRecorder) http.HandlerFunc {
 	return func(writer http.ResponseWriter, request *http.Request) {
 		tenantID, ok := requireCodeSandboxTenant(writer, request)
 		if !ok {
@@ -83,6 +84,7 @@ func handleDrainCodeSandboxGroups(sandboxStore codeDrainStore, drainer *CodeDrai
 			return
 		}
 		obs.FieldsFrom(request.Context()).Add("sandbox_ids", sandboxIDs(records))
+		mrec.ObserveCodeDrainsStarted(len(records))
 		drainer.Drain(records)
 		writer.WriteHeader(http.StatusAccepted)
 	}

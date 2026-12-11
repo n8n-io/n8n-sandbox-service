@@ -401,7 +401,7 @@ func TestDrainCodeSandboxGroupsHandlerRefusesOtherRoles(t *testing.T) {
 	runner := newDrainRunner(t, keepDrainOpen)
 	drainer, sandboxStore, _ := newTestCodeDrainer(t)
 	id := seedGroupedCodeSandbox(t, sandboxStore, store.AdminTenantID, "abc:e:42", runner.URL, 0)
-	handler := handleDrainCodeSandboxGroups(sandboxStore, drainer)
+	handler := handleDrainCodeSandboxGroups(sandboxStore, drainer, nil)
 
 	for _, role := range []authRole{roleProvisioner, roleScaler, roleVolumePublisher} {
 		req := httptest.NewRequest(http.MethodPost, "/code/sandbox-drains", strings.NewReader(codeDrainBody(t, "abc:e:42")))

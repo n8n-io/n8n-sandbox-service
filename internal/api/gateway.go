@@ -82,7 +82,7 @@ func NewGatewayRouter(sandboxStore store.SandboxStore, cfg *config.APIConfig, re
 		mux.HandleFunc("DELETE /code/sandboxes/{id}", handleDeleteCodeSandbox(sandboxStore, reg, cfg, rec))
 		mux.HandleFunc("DELETE /code/sandboxes/names/{name}", handleDeleteCodeSandboxByName(sandboxStore, reg, cfg, rec))
 		if options.codeDrainer != nil {
-			mux.HandleFunc("POST /code/sandbox-drains", limitTenant(handleDrainCodeSandboxGroups(sandboxStore, options.codeDrainer)))
+			mux.HandleFunc("POST /code/sandbox-drains", limitTenant(handleDrainCodeSandboxGroups(sandboxStore, options.codeDrainer, rec)))
 		}
 	}
 
