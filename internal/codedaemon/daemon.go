@@ -15,6 +15,7 @@ import (
 type Daemon struct {
 	cfg   Config
 	lanes chan struct{} // One token per occupied lane; capacity is the lane limit.
+	gate  *taskGate
 
 	tasksMu       sync.Mutex
 	taskStateByID map[string]taskState
@@ -42,6 +43,7 @@ func New(cfg Config) *Daemon {
 	return &Daemon{
 		cfg: cfg, lanes: make(chan struct{}, max(1, cfg.MaxConcurrency)), taskStateByID: make(map[string]taskState),
 		publishedByTaskID: make(map[string]chan struct{}),
+		gate:              newTaskGate(),
 		supervisor:        newSupervisor(cfg),
 		outputs:           outputStore{outputsByTaskID: make(map[string]*retainedOutputs), maxBytes: int64(cfg.RetainedBytes)},
 	}
@@ -60,6 +62,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /tasks", d.handleTask)
 	mux.HandleFunc("DELETE /tasks/{taskId}", d.handleCancel)
 	mux.HandleFunc("GET /tasks/{taskId}/outputs/{path...}", d.handleOutput)
+	mux.HandleFunc("POST /drain", d.handleDrain)
 	if d.cfg.AllowLocalClients {
 		return mux
 	}
