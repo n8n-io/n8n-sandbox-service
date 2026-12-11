@@ -5,7 +5,7 @@
 #
 #   docker buildx build -f e2e/code-runtime/Dockerfile .
 
-FROM golang:1.27-bookworm AS builder
+FROM golang:1.27.5-bookworm AS builder
 
 WORKDIR /src
 COPY go.mod go.sum ./

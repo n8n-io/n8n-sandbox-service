@@ -2,7 +2,7 @@
 # Node.js and no runtime. The runtime comes from a volume mounted at
 # /mnt/code-runtime.
 
-FROM golang:1.27-bookworm AS builder
+FROM golang:1.27.5-bookworm AS builder
 
 WORKDIR /src
 COPY go.mod go.sum ./
