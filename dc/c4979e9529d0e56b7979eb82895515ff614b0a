@@ -1,0 +1,11 @@
+sdk/src/exec.ts
+  ai_agent 40,137-139,143-148
+sdk/test/abort-signal.test.ts
+  ai_agent 91-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "dcc4979e9529d0e56b7979eb82895515ff614b0a",
+  "prompts": {}
+}
