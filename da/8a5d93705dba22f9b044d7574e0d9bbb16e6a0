@@ -1,0 +1,18 @@
+docs/API.md
+  h_8fb27e0cdf6d1e 951
+docs/configuration.md
+  h_8fb27e0cdf6d1e 230,243-244,250,252,264
+docs/limits.md
+  h_8fb27e0cdf6d1e 62,64-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "da8a5d93705dba22f9b044d7574e0d9bbb16e6a0",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

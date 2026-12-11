@@ -1,0 +1,24 @@
+docs/API.md
+  h_8fb27e0cdf6d1e 976
+internal/codedaemon/admission.go
+  h_8fb27e0cdf6d1e 7,117-118,133-135,138,140-145,147-156,160-176,185-186
+internal/codedaemon/daemon.go
+  h_8fb27e0cdf6d1e 21-22,44-46
+internal/codedaemon/handle_cancel.go
+  h_8fb27e0cdf6d1e 22-26
+internal/codedaemon/handle_cancel_test.go
+  h_8fb27e0cdf6d1e 172,175,181-212
+internal/codedaemon/handle_task.go
+  h_8fb27e0cdf6d1e 78,86-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3a8f55fabcbd6431db4f397b315eb458f0fea0e3",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+compose.yaml
+  h_8fb27e0cdf6d1e 25-31,44-66,80,84-87,117-118,150-151
+docs/development.md
+  h_8fb27e0cdf6d1e 61-70,77
+scripts/publish-local-code-runtime.sh
+  h_8fb27e0cdf6d1e 1-30
+scripts/run-locally.sh
+  h_8fb27e0cdf6d1e 18-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "84a8489808c71654dc1f4bafc06aa856563d83ca",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
