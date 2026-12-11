@@ -51,6 +51,7 @@ type RouterOption func(*routerOptions)
 
 type routerOptions struct {
 	sharedVolumes *volumes.Service
+	codeDrainer   *CodeDrainer
 }
 
 // WithSharedVolumes serves the shared volume routes from svc. Without it, or

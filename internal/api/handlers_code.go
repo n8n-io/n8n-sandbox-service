@@ -90,6 +90,8 @@ func isValidCodeGroup(group string) bool {
 	return isValidCodeName(group)
 }
 
+var errInvalidCodeGroup = errors.New("invalid group: 1 to 128 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-', not only dots")
+
 // hasGroup reports whether req puts the sandbox in a group.
 func (req *createCodeSandboxRequest) hasGroup() bool {
 	return req.Group != ""
@@ -100,7 +102,7 @@ func (req *createCodeSandboxRequest) validate() error {
 	case !isValidCodeName(req.Name):
 		return errors.New("invalid name: 1 to 128 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-', not only dots")
 	case req.hasGroup() && !isValidCodeGroup(req.Group):
-		return errors.New("invalid group: 1 to 128 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-', not only dots")
+		return errInvalidCodeGroup
 	case req.Runtime != codeRuntimeJS && req.Runtime != codeRuntimePython:
 		return fmt.Errorf("invalid runtime: must be %q or %q", codeRuntimeJS, codeRuntimePython)
 	case !codeRuntimeVersionRegex.MatchString(req.RuntimeVersion):
