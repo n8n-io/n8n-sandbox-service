@@ -79,7 +79,7 @@ to identify what that candidate actually contains.
 | --- | --- | --- |
 | `install_runner_host` | `scripts/install-runner-host.sh` | apt packages, Firecracker/jailer, dirs, sysctl, nested KVM off, NAT |
 | `firecracker_ci_assets` | `scripts/firecracker-ci-assets.sh` | Download the pinned CI `vmlinux` and verify its SHA-256 |
-| `build_rootfs_template` | `scripts/build-rootfs-template.sh` | Build `rootfs.ext4` from sandbox image + install `vmlinux` |
+| `build_rootfs_template` | `scripts/build-rootfs-template.sh` | Build `rootfs.ext4` from the sandbox or the code base image + install `vmlinux` |
 | `create_snapshot` | `scripts/create-golden-snapshot.sh` | Host-local golden snapshot |
 | `configure_host_nat` | `scripts/configure-host-nat.sh` | iptables MASQUERADE + FORWARD for `fc-veth+` |
 

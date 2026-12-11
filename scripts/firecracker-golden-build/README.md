@@ -56,6 +56,7 @@ Either way the snapshot is only created when it is missing, and Firecracker cann
 The same script builds the rootfs of code sandboxes from the code base image. It is one rootfs for all n8n versions. No runner starts it yet.
 
 ```bash
+source /srv/firecracker/ci-assets/manifest.env
 sudo env \
   FIRECRACKER_CI_VMLINUX="$FIRECRACKER_CI_VMLINUX" \
   SANDBOX_IMAGE="$(jq -r .code_base_image.ref MANIFEST.json)" \
