@@ -1,0 +1,19 @@
+sdk/src/http.ts
+  s_4d135d0103e83b::t_d7e1f1b468dda3 15,91,99,123,154,186,214,247
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "70ad92bfb6caf9cee0b092f4774fdcc16274a103",
+  "prompts": {},
+  "sessions": {
+    "s_4d135d0103e83b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c91242ec-821e-4857-b2df-689e58a01df3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
