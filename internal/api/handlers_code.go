@@ -84,10 +84,10 @@ func isValidCodeName(name string) bool {
 	return codeNameRegex.MatchString(name) && strings.Trim(name, ".") != ""
 }
 
-// isValidCodeGroup reports whether group can group code sandboxes. A group has
-// the characters and the length of a name.
+// isValidCodeGroup reports whether group can group code sandboxes. A group
+// follows the rule of a name.
 func isValidCodeGroup(group string) bool {
-	return codeNameRegex.MatchString(group)
+	return isValidCodeName(group)
 }
 
 // hasGroup reports whether req puts the sandbox in a group.
@@ -100,7 +100,7 @@ func (req *createCodeSandboxRequest) validate() error {
 	case !isValidCodeName(req.Name):
 		return errors.New("invalid name: 1 to 128 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-', not only dots")
 	case req.hasGroup() && !isValidCodeGroup(req.Group):
-		return errors.New("invalid group: 1 to 128 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'")
+		return errors.New("invalid group: 1 to 128 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-', not only dots")
 	case req.Runtime != codeRuntimeJS && req.Runtime != codeRuntimePython:
 		return fmt.Errorf("invalid runtime: must be %q or %q", codeRuntimeJS, codeRuntimePython)
 	case !codeRuntimeVersionRegex.MatchString(req.RuntimeVersion):
