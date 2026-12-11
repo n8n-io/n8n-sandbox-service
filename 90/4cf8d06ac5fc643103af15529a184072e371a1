@@ -1,0 +1,28 @@
+internal/runner/proxy.go
+  s_551401f73f6248::t_0ea0bbdb9c171a 86-88
+  s_551401f73f6248::t_aacf8ec3c73953 85
+docs/architecture.md
+  s_551401f73f6248::t_1ba1ef42a3be29 171
+docs/configuration.md
+  s_551401f73f6248::t_00fc9cfce40856 246
+internal/runner/middleware_limits.go
+  s_551401f73f6248::t_e69f1d3897e329 24
+internal/runner/response.go
+  s_551401f73f6248::t_5352633c697ca0 48-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "904cf8d06ac5fc643103af15529a184072e371a1",
+  "prompts": {},
+  "sessions": {
+    "s_551401f73f6248": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52f165d0-bdca-4cf5-9b83-11ca6900374e",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
