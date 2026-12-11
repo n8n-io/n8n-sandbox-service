@@ -102,6 +102,12 @@ func TestRuntimeFixture(t *testing.T) {
 		if message.TaskID == "hang" {
 			time.Sleep(time.Minute)
 		}
+		if message.TaskID == "outputs-on-release" {
+			// The test creates this file in the working directory of the runtime.
+			for _, err := os.Stat("release"); err != nil; _, err = os.Stat("release") {
+				time.Sleep(time.Millisecond)
+			}
+		}
 		if message.TaskID == "pending" || message.TaskID == "cooperative" || message.TaskID == "finish-on-cancel" {
 			continue
 		}
