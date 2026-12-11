@@ -247,6 +247,9 @@ func TestCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	if _, err := s.db.Exec(`DROP INDEX sandboxes_group_idx`); err != nil {
 		t.Fatalf("drop group index: %v", err)
 	}
+	if _, err := s.db.Exec(`DROP INDEX sandboxes_draining_idx`); err != nil {
+		t.Fatalf("drop draining index: %v", err)
+	}
 	for _, col := range []string{"kind", "name", "sandbox_group", "options_hash", "idle_timeout_ms", "max_age_ms", "draining_since"} {
 		if _, err := s.db.Exec(`ALTER TABLE sandboxes DROP COLUMN ` + col); err != nil {
 			t.Fatalf("drop %s column: %v", col, err)
@@ -563,6 +566,66 @@ func testSetCodeSandboxGroupsDraining(t *testing.T, s SandboxStore, tenantA, ten
 		t.Fatalf("call with an ended context: got %v, want context.Canceled", err)
 	}
 	wantDrainingSince(map[string]int64{ofGroup3: 0, withoutGroup: 0, ofOtherTenant: 0})
+}
+
+func TestListCodeSandboxesDrainingSince(t *testing.T) {
+	s, err := New(":memory:")
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	defer s.Close()
+	testListCodeSandboxesDrainingSince(t, s, "draining")
+}
+
+// testListCodeSandboxesDrainingSince runs on both backends. Other tests can
+// share the database, so it looks only at the sandboxes it creates. Their ids
+// start with prefix.
+func testListCodeSandboxesDrainingSince(t *testing.T, s SandboxStore, prefix string) {
+	t.Helper()
+	const cutoff = int64(1000)
+	for _, sandbox := range []struct {
+		name          string
+		kind          Kind
+		drainingSince int64
+	}{
+		{name: "before", kind: KindCode, drainingSince: cutoff - 1},
+		{name: "at-cutoff", kind: KindCode, drainingSince: cutoff},
+		{name: "after", kind: KindCode, drainingSince: cutoff + 1},
+		{name: "not-draining", kind: KindCode},
+		{name: "general", kind: KindGeneral, drainingSince: cutoff - 1},
+	} {
+		rec := SandboxRecord{
+			ID: prefix + "-" + sandbox.name, Status: "running", CreatedAt: 1, LastActiveAt: 1,
+			TenantID: AdminTenantID, Kind: sandbox.kind, DrainingSince: sandbox.drainingSince,
+		}
+		if sandbox.kind == KindCode {
+			rec.Name, rec.OptionsHash = rec.ID, "h"
+		}
+		if err := s.Create(&rec); err != nil {
+			t.Fatalf("create %s: %v", sandbox.name, err)
+		}
+		t.Cleanup(func() { _ = s.Delete(rec.ID) })
+	}
+
+	recs, err := s.ListCodeSandboxesDrainingSince(cutoff)
+	if err != nil {
+		t.Fatalf("ListCodeSandboxesDrainingSince: %v", err)
+	}
+	var got []string
+	for _, rec := range recs {
+		if !strings.HasPrefix(rec.ID, prefix+"-") {
+			continue
+		}
+		stored, err := s.GetAnyKind(rec.ID)
+		if err != nil || stored == nil || *stored != *rec {
+			t.Fatalf("listed %+v, stored %+v err=%v, want the same record", rec, stored, err)
+		}
+		got = append(got, rec.ID)
+	}
+	slices.Sort(got)
+	if want := []string{prefix + "-at-cutoff", prefix + "-before"}; !slices.Equal(got, want) {
+		t.Fatalf("listed %v, want %v", got, want)
+	}
 }
 
 func TestListForIdleReapDeleteAndStop(t *testing.T) {

@@ -105,6 +105,10 @@ const postgresSandboxCodeNameIndex = `CREATE UNIQUE INDEX IF NOT EXISTS ` + code
 const postgresSandboxGroupIndex = `CREATE INDEX IF NOT EXISTS sandboxes_group_idx
 	ON sandboxes (tenant_id, sandbox_group) WHERE kind = 'code'`
 
+// Few sandboxes are draining, so the index leaves the others out.
+const postgresSandboxDrainingIndex = `CREATE INDEX IF NOT EXISTS sandboxes_draining_idx
+	ON sandboxes (draining_since) WHERE draining_since <> 0`
+
 // One statement, so the ACCESS EXCLUSIVE lock is taken once per startup.
 // cordoned_by and cordoned_at: who cordoned the runner through the API (admin
 // or scaler), and when. Empty and NULL when unknown or cleared; the registry
