@@ -29,8 +29,8 @@ type taskSpec struct {
 }
 
 // admit validates the first multipart part, registers the task, and tries to
-// reserve a lane without waiting. On success, the caller holds the lane through
-// upload and execution, and calls task.end when done. On rejection, do not
+// reserve a lane without waiting. On success, the task holds the lane through
+// upload and execution, and the caller calls task.end when done. On rejection, do not
 // advance the multipart reader or close a part: either can consume data from
 // the upload being refused.
 func (d *Daemon) admit(w http.ResponseWriter, r *http.Request) (*task, *multipart.Reader) {
@@ -66,6 +66,7 @@ func (d *Daemon) admit(w http.ResponseWriter, r *http.Request) (*task, *multipar
 	// case it never blocks, so a full sandbox answers 429 instead of queueing.
 	select {
 	case d.lanes <- struct{}{}:
+		admitted.holdLane(d.lanes)
 		return admitted, mr
 	default:
 		admitted.end()
@@ -123,9 +124,6 @@ func stopUnreadUpload(w http.ResponseWriter, r *http.Request) {
 		_ = rc.SetReadDeadline(time.Now())
 	}
 }
-
-// releaseLane frees one slot and must be called once per successful admission.
-func (d *Daemon) releaseLane() { <-d.lanes }
 
 // writeTaskRejection sends a JSON error before the stream so the client gets
 // an HTTP error status instead of a terminal event in a successful response.

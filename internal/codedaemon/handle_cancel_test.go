@@ -226,22 +226,16 @@ func TestCancelBeforePublicationSkipsRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	taskRoot, err := os.OpenRoot(dir)
-	if err != nil {
+	if err := task.attachDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	defer taskRoot.Close()
-	root, err := taskRoot.OpenRoot("out")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
+	defer task.end()
 
 	done := newDoneEvent("cancelled", json.RawMessage(`null`), []outputEntry{{Path: "a", Size: 10}})
-	event, retained := d.publishOutcome(task, dir, taskRoot, root, done)
+	event := task.publish(done, &d.outputs, d.cfg.OutputTTL)
 	got, isDone := event.(doneEvent)
-	if retained || !isDone || len(got.Outputs) != 0 || got.OutputExpiresAt != nil {
-		t.Fatalf("event = %+v, retained = %v; want done without outputs", event, retained)
+	if task.retained || !isDone || len(got.Outputs) != 0 || got.OutputExpiresAt != nil {
+		t.Fatalf("event = %+v, retained = %v; want done without outputs", event, task.retained)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "in")); err != nil {
 		t.Fatalf("inputs touched although retention was skipped: %v", err)
