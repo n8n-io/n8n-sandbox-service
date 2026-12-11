@@ -4,6 +4,7 @@
 package codedaemon
 
 import (
+	"context"
 	"net/http"
 	"sync"
 )
@@ -57,14 +58,26 @@ func (g *taskGate) drain() <-chan struct{} {
 	return g.drained
 }
 
-// handleDrain starts a drain and answers when no task request is in progress.
+// handleDrain starts a drain and answers when no task request is in progress,
+// the daemon keeps no task outputs and no download of them is in progress.
 // The daemon stays draining if the request ends first.
 func (d *Daemon) handleDrain(writer http.ResponseWriter, request *http.Request) {
-	select {
-	case <-d.gate.drain():
+	// A task request retains its outputs before it leaves the gate. So the
+	// output store gets no outputs after the gate has drained.
+	if closesBefore(request.Context(), d.gate.drain()) && closesBefore(request.Context(), d.outputs.whenEmpty()) {
 		writer.WriteHeader(http.StatusNoContent)
-	case <-request.Context().Done():
+	} else {
 		http.Error(writer, "drain interrupted", http.StatusServiceUnavailable)
+	}
+}
+
+// closesBefore reports whether done is closed before ctx ends.
+func closesBefore(ctx context.Context, done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
