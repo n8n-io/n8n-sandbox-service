@@ -376,7 +376,7 @@ curl -X DELETE http://localhost:8080/sandboxes/550e8400-e29b-41d4-a716-446655440
 Execute a command in a sandbox. The command runs in a **daemon-side execution** whose
 lifetime is independent of the HTTP stream — disconnecting only stops the event stream,
 it does not kill the process; cancel with `DELETE /sandboxes/{id}/executions/{exec_id}`
-(the SDK does this when `abortSignal` fires). Response is streamed as newline-delimited JSON.
+(the SDK does this when `signal` fires). Response is streamed as newline-delimited JSON.
 
 **Path Parameters:**
 - `id` — Sandbox UUID
