@@ -235,6 +235,11 @@ func TestSandboxControlGRPCCreateSandboxErrorCodes(t *testing.T) {
 
 var generalKinds = runnerruntime.Kinds{runnerruntime.KindGeneral: {}}
 
+// codeRuntimeVolumeJSON is a runtime volume of a code sandbox with extra JSON fields.
+func codeRuntimeVolumeJSON(extraFields string) string {
+	return `{"scope":"shared","sha256":"` + strings.Repeat("a", 64) + `","size":4096,"kind":"ext4","mount_path":"/mnt/code-runtime",` + extraFields + `}`
+}
+
 // A sandbox of a disabled kind, or a code sandbox over the memory cap, is
 // refused before the runtime is asked.
 func TestSandboxControlGRPCCreateSandboxChecksKind(t *testing.T) {
@@ -257,9 +262,11 @@ func TestSandboxControlGRPCCreateSandboxChecksKind(t *testing.T) {
 		{name: "at the memory cap", kinds: code, memoryMB: 1024, want: codes.OK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			options := tc.options
+			options, wantApplied := tc.options, tc.options
 			if options == "" {
-				options = fmt.Sprintf(`{"egress":"none","code_options":{"memory_mb":%d}}`, tc.memoryMB)
+				const codeOptions = `{"egress":"none","volumes":[%s],"code_options":{"memory_mb":%d}}`
+				options = fmt.Sprintf(codeOptions, codeRuntimeVolumeJSON(`"url":"https://objects.example/x"`), tc.memoryMB)
+				wantApplied = fmt.Sprintf(codeOptions, codeRuntimeVolumeJSON(`"attached":true`), tc.memoryMB)
 			}
 			rt := &createOptsRuntime{}
 			srv := &SandboxControlGRPC{
@@ -285,8 +292,8 @@ func TestSandboxControlGRPCCreateSandboxChecksKind(t *testing.T) {
 				}
 				return
 			}
-			if got := resp.GetAppliedCreateOptionsJson(); got != options {
-				t.Fatalf("applied_create_options_json = %q, want %q", got, options)
+			if got := resp.GetAppliedCreateOptionsJson(); got != wantApplied {
+				t.Fatalf("applied_create_options_json = %q, want %q", got, wantApplied)
 			}
 		})
 	}

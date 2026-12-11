@@ -39,8 +39,14 @@ func TestParseCreateOptionsCodeSandbox(t *testing.T) {
 		wantErr     string
 	}{
 		{
-			name: "valid",
-			json: `{"egress":"none","code_options":{` + validMemory + `}}`,
+			name:    "no volume",
+			json:    `{"egress":"none","code_options":{` + validMemory + `}}`,
+			wantErr: "exactly its runtime volume",
+		},
+		{
+			name:    "empty volumes",
+			json:    withVolumes(),
+			wantErr: "exactly its runtime volume",
 		},
 		{
 			name:    "memory below minimum",
@@ -70,22 +76,22 @@ func TestParseCreateOptionsCodeSandbox(t *testing.T) {
 		{
 			name:    "volume at another mount path",
 			json:    withVolumes(otherPath),
-			wantErr: "only its runtime volume",
+			wantErr: "exactly its runtime volume",
 		},
 		{
 			name:    "optional runtime volume",
 			json:    withVolumes(optional),
-			wantErr: "only its runtime volume",
+			wantErr: "exactly its runtime volume",
 		},
 		{
 			name:    "runtime volume of a tenant",
 			json:    withVolumes(tenantScoped),
-			wantErr: "only its runtime volume",
+			wantErr: "exactly its runtime volume",
 		},
 		{
 			name:    "runtime volume and another volume",
 			json:    withVolumes(runtimeVolume(), other),
-			wantErr: "only its runtime volume",
+			wantErr: "exactly its runtime volume",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

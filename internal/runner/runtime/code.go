@@ -35,11 +35,8 @@ func validateCodeSandboxOptions(options *CodeOptions, egress Egress, volumes Vol
 }
 
 func validateCodeSandboxVolumes(volumes Volumes) error {
-	if len(volumes) == 0 {
-		return nil
-	}
-	if len(volumes) > 1 || !isCodeRuntimeVolume(volumes[0]) {
-		return fmt.Errorf("code_options: a code sandbox can have only its runtime volume, required and shared, at %s", codetask.RuntimeMountPath)
+	if len(volumes) != 1 || !isCodeRuntimeVolume(volumes[0]) {
+		return fmt.Errorf("code_options: a code sandbox must have exactly its runtime volume, required and shared, at %s", codetask.RuntimeMountPath)
 	}
 	return nil
 }
