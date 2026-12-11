@@ -173,7 +173,7 @@ func TestStageAndDispatchSharedRuntime(t *testing.T) {
 	d := testDaemon(t, Config{MaxConcurrency: 2})
 	ctx := t.Context()
 	type pending struct {
-		task *task
+		task *admittedTask
 		x    *execution
 		dir  string
 	}

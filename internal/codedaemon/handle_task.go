@@ -20,13 +20,13 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 	// Multipart EOF does not imply HTTP body EOF. Keep the deadline in place
 	// for any unread body that net/http drains after the handler returns.
 	_ = rc.SetReadDeadline(time.Now().Add(uploadTimeout))
-	t, mr := d.admit(w, r)
+	task, mr := d.admit(w, r)
 	if mr == nil {
 		return
 	}
 	defer d.releaseLane()
-	defer t.end()
-	spec := t.spec
+	defer task.end()
+	spec := task.spec
 	dir, err := d.stageInputs(mr)
 	if err != nil {
 		stopUnreadUpload(w, r)
@@ -61,7 +61,7 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	stream := newTaskStream(w)
-	x, err := d.dispatch(r.Context(), t, dir)
+	x, err := d.dispatch(r.Context(), task, dir)
 	if err != nil {
 		slog.Warn("dispatch code task", "task_id", spec.TaskID, "error", err)
 		_ = stream.emit(newErrorEvent(spec.TaskID, "crashed", "runtime unavailable"))
@@ -71,19 +71,19 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	event, retained = d.publishOutcome(t, dir, taskRoot, root, event)
+	event, retained = d.publishOutcome(task, dir, taskRoot, root, event)
 	_ = stream.emit(event)
 }
 
 // dispatch registers the task with the shared runtime and sends the start
 // command. The task counts as dispatched once it is registered, so its ID
 // stays used even if the send fails.
-func (d *Daemon) dispatch(ctx context.Context, t *task, dir string) (*execution, error) {
-	x, err := d.supervisor.register(ctx, t.id, d.cfg.taskTimeout(t.spec.TimeoutMs))
+func (d *Daemon) dispatch(ctx context.Context, task *admittedTask, dir string) (*execution, error) {
+	x, err := d.supervisor.register(ctx, task.id, d.cfg.taskTimeout(task.spec.TimeoutMs))
 	if err != nil {
 		return nil, err
 	}
-	t.dispatched()
+	task.dispatched()
 	if err := x.start(dir); err != nil {
 		return nil, err
 	}
@@ -93,16 +93,16 @@ func (d *Daemon) dispatch(ctx context.Context, t *task, dir string) (*execution,
 // publishOutcome retains the outputs of a done task unless a DELETE asked to
 // remove them, and marks them final. It returns the terminal event and
 // whether the output store took ownership of dir and root.
-func (d *Daemon) publishOutcome(t *task, dir string, taskRoot, root *os.Root, event taskEvent) (taskEvent, bool) {
+func (d *Daemon) publishOutcome(task *admittedTask, dir string, taskRoot, root *os.Root, event taskEvent) (taskEvent, bool) {
 	done, isDone := event.(doneEvent)
 	retained := false
-	if isDone && len(done.Outputs) > 0 && !t.outputDeletionRequested() {
+	if isDone && len(done.Outputs) > 0 && !task.outputDeletionRequested() {
 		event, retained = d.retainOutputs(dir, taskRoot, root, done)
 	}
 	// A DELETE from now on waits until the terminal event is sent and then
 	// removes the outputs, so the event never lists files that are gone.
-	if t.beginPublication() {
-		d.outputs.remove(t.id)
+	if task.beginPublication() {
+		d.outputs.remove(task.id)
 		if isDone {
 			// The outputs are discarded, so a retention failure does not apply.
 			done.Outputs, done.OutputExpiresAt = []outputEntry{}, nil

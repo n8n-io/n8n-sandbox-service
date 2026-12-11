@@ -7,14 +7,14 @@ import (
 
 func TestTaskRequestDelete(t *testing.T) {
 	for name, tc := range map[string]struct {
-		advance            func(*task)
+		advance            func(*admittedTask)
 		want               deleteDecision
 		wantDeleteRecorded bool
 	}{
-		"reserved":   {func(*task) {}, deleteNotFound, false},
-		"running":    {func(t *task) { t.dispatched() }, deleteDeferred, true},
-		"publishing": {func(t *task) { t.dispatched(); t.beginPublication() }, deleteAfterPublication, false},
-		"ended":      {func(t *task) { t.dispatched(); t.beginPublication(); t.end() }, deleteAfterPublication, false},
+		"reserved":   {func(*admittedTask) {}, deleteNotFound, false},
+		"running":    {func(task *admittedTask) { task.dispatched() }, deleteDeferred, true},
+		"publishing": {func(task *admittedTask) { task.dispatched(); task.beginPublication() }, deleteAfterPublication, false},
+		"ended":      {func(task *admittedTask) { task.dispatched(); task.beginPublication(); task.end() }, deleteAfterPublication, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			registry := newTaskRegistry()

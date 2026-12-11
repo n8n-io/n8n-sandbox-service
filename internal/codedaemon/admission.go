@@ -33,7 +33,7 @@ type taskSpec struct {
 // upload and execution, and calls task.end when done. On rejection, do not
 // advance the multipart reader or close a part: either can consume data from
 // the upload being refused.
-func (d *Daemon) admit(w http.ResponseWriter, r *http.Request) (*task, *multipart.Reader) {
+func (d *Daemon) admit(w http.ResponseWriter, r *http.Request) (*admittedTask, *multipart.Reader) {
 	// For HTTP/1, net/http by default reads any unread request body before it
 	// writes the response. A rejection would then wait for the whole upload it
 	// refuses. Full duplex lets the error go out while the client is still sending.
