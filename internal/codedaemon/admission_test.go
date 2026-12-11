@@ -41,10 +41,11 @@ func taskRequest(t *testing.T, spec string, files map[string]string) *http.Reque
 func TestAdmissionAcceptsLongestTaskID(t *testing.T) {
 	daemon := New(Config{MaxConcurrency: 1})
 	request := taskRequest(t, `{"taskId":"`+strings.Repeat("x", 128)+`","timeoutMs":60000}`, nil)
-	if _, mr := daemon.admit(httptest.NewRecorder(), request); mr == nil {
+	task, mr := daemon.admit(httptest.NewRecorder(), request)
+	if mr == nil {
 		t.Fatal("spec with the longest task ID was not admitted")
 	}
-	daemon.releaseLane()
+	task.end()
 }
 
 func TestAdmissionRejectsInvalidSpec(t *testing.T) {
@@ -71,7 +72,8 @@ func TestAdmissionRejectsInvalidSpec(t *testing.T) {
 func TestAdmissionRejectsBeforeReadingInputPart(t *testing.T) {
 	daemon := New(Config{MaxConcurrency: 1})
 	request := taskRequest(t, `{"taskId":"first","timeoutMs":60000}`, nil)
-	if _, mr := daemon.admit(httptest.NewRecorder(), request); mr == nil {
+	first, mr := daemon.admit(httptest.NewRecorder(), request)
+	if mr == nil {
 		t.Fatal("first request was not admitted")
 	}
 	const boundary = "test-boundary"
@@ -84,12 +86,13 @@ func TestAdmissionRejectsBeforeReadingInputPart(t *testing.T) {
 	if _, mr := daemon.admit(recorder, request); mr != nil || recorder.Code != http.StatusTooManyRequests {
 		t.Fatalf("saturated admission status = %d", recorder.Code)
 	}
-	daemon.releaseLane()
+	first.end()
 	request = taskRequest(t, `{"taskId":"second","timeoutMs":60000}`, nil)
-	if _, mr := daemon.admit(httptest.NewRecorder(), request); mr == nil {
+	second, mr := daemon.admit(httptest.NewRecorder(), request)
+	if mr == nil {
 		t.Fatal("released lane was not reusable")
 	}
-	daemon.releaseLane()
+	second.end()
 }
 
 func TestAdmissionClosesHTTP1ConnectionWithUnfinishedUpload(t *testing.T) {
@@ -109,8 +112,8 @@ func TestAdmissionClosesHTTP1ConnectionWithUnfinishedUpload(t *testing.T) {
 				daemon.lanes <- struct{}{}
 			}
 			var handler http.Handler = http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-				if _, mr := daemon.admit(writer, request); mr != nil {
-					daemon.releaseLane()
+				if task, mr := daemon.admit(writer, request); mr != nil {
+					task.end()
 					writer.WriteHeader(http.StatusOK)
 				}
 			})

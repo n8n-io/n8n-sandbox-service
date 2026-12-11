@@ -135,19 +135,16 @@ func TestWorkerExitPreservesResult(t *testing.T) {
 	if mr == nil {
 		t.Fatal("request was not admitted")
 	}
-	defer daemon.releaseLane()
 	defer task.end()
 	spec := task.spec
 	dir, err := daemon.stageInputs(mr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := os.OpenRoot(filepath.Join(dir, "out"))
-	if err != nil {
+	if err := task.attachDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	defer root.Close()
-	taskExecution, err := daemon.dispatch(t.Context(), task, dir)
+	taskExecution, err := daemon.dispatch(t.Context(), task)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +156,7 @@ func TestWorkerExitPreservesResult(t *testing.T) {
 	}
 	// The buffered terminal result is still readable after process cleanup.
 	outcome := taskExecution.watch(t.Context())
-	done, isDone := daemon.resultEvent(spec, root, outcome.result).(doneEvent)
+	done, isDone := daemon.resultEvent(spec, task.outRoot, outcome.result).(doneEvent)
 	if outcome.code != "" || !isDone {
 		t.Fatalf("terminal outcome = %+v", outcome)
 	}
@@ -184,12 +181,14 @@ func TestStageAndDispatchSharedRuntime(t *testing.T) {
 		if mr == nil {
 			t.Fatal("request was not admitted")
 		}
-		defer daemon.releaseLane()
 		dir, err := daemon.stageInputs(mr)
 		if err != nil {
 			t.Fatal(err)
 		}
-		taskExecution, err := daemon.dispatch(ctx, admitted, dir)
+		if err := admitted.attachDir(dir); err != nil {
+			t.Fatal(err)
+		}
+		taskExecution, err := daemon.dispatch(ctx, admitted)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -213,10 +212,10 @@ func TestStageAndDispatchSharedRuntime(t *testing.T) {
 		if err != nil || json.Unmarshal(content, &result) != nil || len(result) != 3 || result[1] != task.taskExecution.id || result[2] != task.taskExecution.id {
 			t.Fatalf("wrong result: %q (%v)", content, err)
 		}
-		if err := os.RemoveAll(task.dir); err != nil {
-			t.Fatal(err)
-		}
 		task.task.end()
+		if _, err := os.Stat(task.dir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("task directory kept after end: %v", err)
+		}
 		if _, err := daemon.tasks.reserve(task.task.spec); !errors.Is(err, errDuplicateTask) {
 			t.Fatalf("duplicate accepted after cleanup: %v", err)
 		}
