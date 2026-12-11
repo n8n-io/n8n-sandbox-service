@@ -233,7 +233,7 @@ func TestEgressMigrationBackfillsPublic(t *testing.T) {
 }
 
 // Rows from before the code sandbox columns existed read back as general-kind
-// sandboxes without a name or lifetime settings.
+// sandboxes without a name, a group or lifetime settings.
 func TestCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api.db")
 	s, err := New(path)
@@ -244,7 +244,10 @@ func TestCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	if _, err := s.db.Exec(`DROP INDEX ` + codeNameIndex); err != nil {
 		t.Fatalf("drop code name index: %v", err)
 	}
-	for _, col := range []string{"kind", "name", "options_hash", "idle_timeout_ms", "max_age_ms", "draining_since"} {
+	if _, err := s.db.Exec(`DROP INDEX sandboxes_group_idx`); err != nil {
+		t.Fatalf("drop group index: %v", err)
+	}
+	for _, col := range []string{"kind", "name", "sandbox_group", "options_hash", "idle_timeout_ms", "max_age_ms", "draining_since"} {
 		if _, err := s.db.Exec(`ALTER TABLE sandboxes DROP COLUMN ` + col); err != nil {
 			t.Fatalf("drop %s column: %v", col, err)
 		}
@@ -266,7 +269,7 @@ func TestCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("get legacy row: got=%v err=%v", got, err)
 	}
-	if got.Kind != KindGeneral || got.Name != "" || got.OptionsHash != "" ||
+	if got.Kind != KindGeneral || got.Name != "" || got.Group != "" || got.OptionsHash != "" ||
 		got.IdleTimeoutMs != 0 || got.MaxAgeMs != 0 || got.DrainingSince != 0 {
 		t.Fatalf("legacy row: %+v, want general kind and zero code sandbox fields", got)
 	}
@@ -311,7 +314,7 @@ func testCodeSandboxNames(t *testing.T, s SandboxStore, tenantA, tenantB string)
 
 	// Every field round-trips.
 	first, err := create(SandboxRecord{
-		TenantID: tenantA, Kind: KindCode, Name: "n1", OptionsHash: "hash-1",
+		TenantID: tenantA, Kind: KindCode, Name: "n1", Group: "g1", OptionsHash: "hash-1",
 		IdleTimeoutMs: 30000, MaxAgeMs: 60000, Egress: "none",
 	})
 	if err != nil {
@@ -431,6 +434,8 @@ func testCodeSandboxNames(t *testing.T, s SandboxStore, tenantA, tenantB string)
 		{name: "unknown kind", rec: SandboxRecord{TenantID: tenantA, Kind: "Code", Name: "k1"}},
 		{name: "name at limit", rec: code(tenantA, strings.Repeat("n", 128)), ok: true},
 		{name: "name too long", rec: code(tenantA, strings.Repeat("m", 129))},
+		{name: "group at limit", rec: SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "g1", Group: strings.Repeat("g", 128)}, ok: true},
+		{name: "group too long", rec: SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "g2", Group: strings.Repeat("g", 129)}},
 		{name: "options hash at limit", rec: SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "h1", OptionsHash: strings.Repeat("h", 512)}, ok: true},
 		{name: "options hash too long", rec: SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "h2", OptionsHash: strings.Repeat("h", 513)}},
 	} {

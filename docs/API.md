@@ -894,6 +894,7 @@ Return the current code sandbox of a name, or create one. The client picks the n
 ```json
 {
   "name": "550e8400-e29b-41d4-a716-446655440000",
+  "group": "abc:e:42",
   "runtime": "n8n-js",
   "runtimeVersion": "2.42.0",
   "maxConcurrency": 2,
@@ -906,6 +907,7 @@ Return the current code sandbox of a name, or create one. The client picks the n
 **Request body fields:**
 
 - `name` (required) — 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and `-`, not only dots. A name points to at most one current sandbox per tenant. Other tenants can use the same name.
+- `group` (optional) — follows the rule of `name`. Left out or empty means no group. The service stores the group, but does not use it yet.
 - `runtime` (required) — `n8n-js` or `n8n-python`.
 - `runtimeVersion` (required) — up to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `+` and `-`. The last character is a letter or a digit.
 - `maxConcurrency` (required) — number of lanes, greater than `0` and at most `SANDBOX_API_CODE_MAX_CONCURRENCY`. A lane runs one task at a time.
@@ -921,7 +923,7 @@ Unknown fields return `400`. The service applies `runtime`, `runtimeVersion` and
 
 Runners create code sandboxes only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code` ([configuration](configuration.md#shared-runner-config)).
 
-A create for a name that already has a current sandbox returns that sandbox with `200` if the settings are equal. If any setting differs, it returns `409` with reason `sandbox_settings_mismatch`. Concurrent creates of one name with equal settings get the same sandbox. A concurrent create with other settings gets `409` if the first create succeeds. If the first create fails, it runs with its own settings. If two API replicas create it at the same time, the one saved second is deleted from its runner. A sandbox past its idle window is deleted, and the name gets a new sandbox.
+A create for a name that already has a current sandbox returns that sandbox with `200` if the settings are equal. If any setting differs, it returns `409` with reason `sandbox_settings_mismatch`. `group` is not a setting: a create with another `group`, or without one, returns the current sandbox, and that sandbox keeps its group. Concurrent creates of one name with equal settings get the same sandbox. A concurrent create with other settings gets `409` if the first create succeeds. If the first create fails, it runs with its own settings. If two API replicas create it at the same time, the one saved second is deleted from its runner. A sandbox past its idle window is deleted, and the name gets a new sandbox.
 
 With a tenant key, the sandbox counts toward the tenant's `max_sandboxes` quota. Placement and the `503` `no_capacity` answer work as for `POST /sandboxes`.
 

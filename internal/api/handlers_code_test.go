@@ -136,6 +136,53 @@ func TestCreateCodeSandboxOtherSettingsConflict(t *testing.T) {
 	}
 }
 
+// codeCreateBodyInGroup is codeCreateBody with a group.
+func codeCreateBodyInGroup(group string) string {
+	return strings.Replace(codeCreateBody, `{`, `{"group":"`+group+`",`, 1)
+}
+
+// A create stores the group. A later create of the name returns the current
+// sandbox whatever its own group, and the sandbox keeps the group it has.
+func TestCreateCodeSandboxKeepsGroupOfCurrentSandbox(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		first     string
+		second    string
+		wantGroup string
+	}{
+		{name: "group added", first: codeCreateBody, second: codeCreateBodyInGroup("abc:e:42")},
+		{name: "group changed", first: codeCreateBodyInGroup("abc:e:42"), second: codeCreateBodyInGroup("abc:e:43"), wantGroup: "abc:e:42"},
+		{name: "group removed", first: codeCreateBodyInGroup("abc:e:42"), second: codeCreateBody, wantGroup: "abc:e:42"},
+		{name: "empty group", first: codeCreateBodyInGroup(""), second: codeCreateBody},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeSandboxControl{}
+			router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+			tenant := mintTenantKey(t, router, `{"name":"code"}`)
+
+			rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, tc.first)
+			if rr.Code != http.StatusCreated {
+				t.Fatalf("first create: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusCreated)
+			}
+			id := decodeCodeSandbox(t, rr).ID
+			if rec := mustGet(t, s, id); rec.Group != tc.wantGroup {
+				t.Fatalf("stored group = %q, want %q", rec.Group, tc.wantGroup)
+			}
+
+			rr = postCreateCodeSandbox(t, router, tenant.Key.APIKey, tc.second)
+			if rr.Code != http.StatusOK || decodeCodeSandbox(t, rr).ID != id {
+				t.Fatalf("second create: got %d body=%s, want %d with id %s", rr.Code, rr.Body.String(), http.StatusOK, id)
+			}
+			if rec := mustGet(t, s, id); rec.Group != tc.wantGroup {
+				t.Fatalf("group after the second create = %q, want %q", rec.Group, tc.wantGroup)
+			}
+			if n := fake.creates(); n != 1 {
+				t.Fatalf("runner creates = %d, want 1", n)
+			}
+		})
+	}
+}
+
 func TestCreateCodeSandboxNamesArePerTenant(t *testing.T) {
 	router, _, _ := newIdleTestGateway(t, "admin-key", &fakeSandboxControl{})
 	a := mintTenantKey(t, router, `{"name":"a"}`)
@@ -166,6 +213,10 @@ func TestCreateCodeSandboxRejectsInvalidRequests(t *testing.T) {
 		"long name":         strings.Replace(codeCreateBody, `"scope-1"`, `"`+strings.Repeat("a", 129)+`"`, 1),
 		"dot name":          strings.Replace(codeCreateBody, `"scope-1"`, `"."`, 1),
 		"dot dot name":      strings.Replace(codeCreateBody, `"scope-1"`, `".."`, 1),
+		"bad group":         codeCreateBodyInGroup("a/b"),
+		"long group":        codeCreateBodyInGroup(strings.Repeat("a", 129)),
+		"dot group":         codeCreateBodyInGroup("."),
+		"dot dot group":     codeCreateBodyInGroup(".."),
 		"bad runtime":       strings.Replace(codeCreateBody, `"n8n-js"`, `"bash"`, 1),
 		"no version":        strings.Replace(codeCreateBody, `"2.42.0"`, `""`, 1),
 		"bad version":       strings.Replace(codeCreateBody, `"2.42.0"`, `"2 42"`, 1),

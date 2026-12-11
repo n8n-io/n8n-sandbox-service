@@ -71,6 +71,10 @@ func NewPostgres(cfg config.PostgresConfig) (*PostgresStore, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: sandboxes code name index: %w", err)
 	}
+	if _, err := db.Exec(postgresSandboxGroupIndex); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: sandboxes group index: %w", err)
+	}
 	if _, err := db.Exec(postgresSandboxTenantIndex); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: sandboxes tenant index: %w", err)
