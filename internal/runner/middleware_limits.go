@@ -21,7 +21,7 @@ const maxExecutionDeletesPerSandbox = 4
 // maxDrainsPerSandbox caps a sandbox's drains in progress. They are counted
 // apart from its other requests, so a sandbox at its limit can still be
 // drained. Bounded, because a drain holds its slot until the sandbox runs no
-// task.
+// task and has no task outputs to serve.
 const maxDrainsPerSandbox = 4
 
 // sandboxLimit wraps a sandbox route in a per-sandbox cap held in l. It is

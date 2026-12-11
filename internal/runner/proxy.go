@@ -82,9 +82,10 @@ func deleteHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Ru
 }
 
 // DrainHandler serves POST /sandboxes/{id}/drain of code sandboxes. The
-// request has no time limit, because the daemon answers when it runs no task.
-// A sandbox that is not running gets 204 without a wake. The runner keeps no
-// record of a drain, so a sandbox that starts again accepts tasks.
+// request has no time limit, because the daemon answers when it runs no task
+// and has no task outputs to serve. A sandbox that is not running gets 204
+// without a wake. The runner keeps no record of a drain, so a sandbox that
+// starts again accepts tasks.
 func DrainHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.RunnerRecorder) http.HandlerFunc {
 	return proxyHandler(rt, cfg, rec, noBodyCap, writeDrained)
 }

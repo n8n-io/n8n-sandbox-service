@@ -45,8 +45,9 @@ func writeTaskNotRunning(w http.ResponseWriter) {
 }
 
 // writeDrained answers a drain whose sandbox is not running. A stop or a crash
-// already ended its tasks, so there is nothing to wait for. This is the
-// daemon's answer when it runs no task.
+// already ended its tasks and the daemon that served their outputs, so there
+// is nothing to wait for. This is the daemon's answer when it runs no task
+// and has no task outputs to serve.
 func writeDrained(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusNoContent)
 }
