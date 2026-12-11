@@ -15,9 +15,10 @@ REGISTRY_PORT="${REGISTRY_PORT:-5050}"
 REGISTRY_INTERNAL_ADDR="${REGISTRY_NAME}:5000"
 PUSH_SANDBOX_IMAGE="localhost:${REGISTRY_PORT}/n8n-sandbox:e2e-${ARCH}"
 REMOTE_SANDBOX_IMAGE="${REGISTRY_INTERNAL_ADDR}/n8n-sandbox:e2e-${ARCH}"
-CODE_IMAGE="n8n-code-sandbox-e2e:latest-${ARCH}"
-PUSH_CODE_IMAGE="localhost:${REGISTRY_PORT}/n8n-code-sandbox-e2e:e2e-${ARCH}"
-REMOTE_CODE_IMAGE="${REGISTRY_INTERNAL_ADDR}/n8n-code-sandbox-e2e:e2e-${ARCH}"
+CODE_IMAGE="n8n-code-base:latest-${ARCH}"
+PUSH_CODE_IMAGE="localhost:${REGISTRY_PORT}/n8n-code-base:e2e-${ARCH}"
+REMOTE_CODE_IMAGE="${REGISTRY_INTERNAL_ADDR}/n8n-code-base:e2e-${ARCH}"
+CODE_RUNTIME_TAR="$PROJECT_DIR/bin/code-runtime-e2e-${ARCH}/runtime.tar"
 # Code sandbox limits. tests/code-sandbox.spec.ts checks them. The API and the
 # runner get the same maximum memory.
 CODE_CPU_PERCENT=50
@@ -75,7 +76,7 @@ trap cleanup EXIT
 
 if [[ "${E2E_SKIP_BUILD:-}" != "1" ]]; then
 	echo "Building service and sandbox images..."
-	make -C "$PROJECT_DIR" docker-local "docker-code-sandbox-e2e-${ARCH}"
+	make -C "$PROJECT_DIR" docker-local "code-runtime-e2e-${ARCH}"
 fi
 
 e2e_bootstrap_mtls_maybe "$PROJECT_DIR" "$TLS_DIR_OWNED" "$TLS_DIR" "$API_TLS_DNS" "$RUNNER_CONTROL_ALIAS"
@@ -115,7 +116,7 @@ echo "Pushing sandbox image to local registry..."
 docker tag "$SANDBOX_IMAGE" "$PUSH_SANDBOX_IMAGE"
 docker push "$PUSH_SANDBOX_IMAGE"
 
-echo "Pushing code sandbox image to local registry..."
+echo "Pushing code base image to local registry..."
 docker tag "$CODE_IMAGE" "$PUSH_CODE_IMAGE"
 docker push "$PUSH_CODE_IMAGE"
 
@@ -238,6 +239,7 @@ export E2E_RUNNER_CONTROL_TLS_SERVER_NAME="$RUNNER_CONTROL_ALIAS"
 export E2E_RUNNER_PUBLISHED_HTTP_ADDR="127.0.0.1:${RUNNER_HTTP_HOST_PORT}"
 export E2E_TLS_DIR="$TLS_DIR"
 export E2E_CODE_SANDBOXES=1
+export E2E_CODE_RUNTIME_TAR="$CODE_RUNTIME_TAR"
 export E2E_CODE_CPU_PERCENT="$CODE_CPU_PERCENT"
 export E2E_CODE_MAX_MEMORY_MB="$CODE_MAX_MEMORY_MB"
 

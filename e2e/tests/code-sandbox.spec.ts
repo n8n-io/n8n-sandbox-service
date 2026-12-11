@@ -1,13 +1,15 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { SandboxServiceError, type CodeTaskEvent } from '@n8n/sandbox-client';
 import { adminClient } from './helpers';
 import { DOCKER_ONLY } from './tags';
 
-// Runs against the e2e-only code image (e2e/code-runtime). Its runtime runs
-// the `code` of task.json as an async function body with `require` and
-// `console`, and puts {result, console} in result.json. e2e/run.sh enables
-// code sandboxes on the runner and sets the limits checked here.
+// Runs against the code base image and the e2e-only runtime volume
+// (e2e/code-runtime). Its runtime runs the `code` of task.json as an async
+// function body with `require` and `console`, and puts {result, console} in
+// result.json. e2e/run.sh builds the volume, enables code sandboxes on the
+// runner and sets the limits checked here.
 
 // Without the variables, the API and runner defaults apply.
 const CPU_PERCENT = Number(process.env.E2E_CODE_CPU_PERCENT || '100');
@@ -34,33 +36,34 @@ async function createCodeSandbox(memoryMb = MEMORY_MB): Promise<string> {
   return sandbox.id;
 }
 
-// A tar with one file. Its bytes are the same on every run, so a second
-// publish finds the volume of the first.
-function tarOf(name: string, content: string): Buffer {
-  const header = Buffer.alloc(512);
-  const body = Buffer.from(content);
-  header.write(name, 0);
-  header.write('0000644\0', 100);
-  header.write('0000000\0', 108);
-  header.write('0000000\0', 116);
-  header.write(`${body.length.toString(8).padStart(11, '0')}\0`, 124);
-  header.write('00000000000\0', 136);
-  header.write('        ', 148);
-  header.write('0', 156);
-  header.write('ustar\x0000', 257);
-  const checksum = header.reduce((sum, byte) => sum + byte, 0);
-  header.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148);
-  const padding = Buffer.alloc((512 - (body.length % 512)) % 512);
-  return Buffer.concat([header, body, padding, Buffer.alloc(1024)]);
+// The base image has no runtime. The create attaches the runtime volume of its
+// version, and the daemon starts the test runtime from it.
+async function publishRuntimeVolume(): Promise<void> {
+  const tarPath = process.env.E2E_CODE_RUNTIME_TAR;
+  if (!tarPath) {
+    throw new Error('E2E_CODE_RUNTIME_TAR is not set (e2e/run.sh sets it)');
+  }
+  const name = `code-runtime-n8n-js-${RUNTIME_VERSION}`;
+  const digest = await sha256Digest(tarPath);
+  await deleteOtherVolumes(name, digest);
+  await client.publishSharedVolume({ name, digest, tarPath });
 }
 
-// The create needs the runtime volume of its version. The e2e image has its
-// own runtime and does not read the volume.
-async function publishRuntimeVolume(): Promise<void> {
-  await client.publishSharedVolume({
-    name: `code-runtime-n8n-js-${RUNTIME_VERSION}`,
-    body: tarOf('runtimes.json', '{"n8n-js":{"command":["node","/opt/code-runtime/runtime.cjs"]}}\n'),
-  });
+// A name has one volume. An API that keeps its data between runs can hold the
+// tar of an older build under the name.
+async function deleteOtherVolumes(name: string, digest: string): Promise<void> {
+  const volumes = await client.listSharedVolumes({ name });
+  for (const volume of volumes.filter((v) => v.digest !== digest)) {
+    await client.deleteSharedVolume(volume.digest);
+  }
+}
+
+async function sha256Digest(path: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) {
+    hash.update(chunk);
+  }
+  return `sha256:${hash.digest('hex')}`;
 }
 
 async function runTask(sandboxId: string, code: string): Promise<CodeTaskEvent> {

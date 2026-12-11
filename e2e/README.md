@@ -14,7 +14,7 @@ Playwright drives the HTTP API. Shell scripts start Docker networks, the API, an
 | 4 | `run-idle-ttl.sh` | `sandbox-idle-ttl.spec.ts` and `sandbox-ephemeral.spec.ts` on a dedicated stack with short `SANDBOX_API_IDLE_*` timers |
 | 5 | `run-postgres.sh` | Idle TTL, two-runner placement and multi-pod API specs against Postgres |
 
-`run.sh` also builds `e2e/code-runtime/Dockerfile`, a code sandbox image for e2e tests only, and enables code sandboxes on the API and the runner for the whole run. `code-sandbox.spec.ts` runs only when code sandboxes are enabled (`E2E_CODE_SANDBOXES`). The image holds the code daemon and a small Node.js test runtime. It is not published. The spec publishes a runtime volume for its `runtimeVersion`, because a create needs one. The image does not read it.
+`run.sh` also enables code sandboxes on the API and the runner for the whole run. The runner starts them from the code base image (`Dockerfile.code-base`). `run.sh` builds `e2e/code-runtime/Dockerfile` into a [runtime volume](../docs/code-runtime-volume.md) tar for e2e tests only: Node.js and a small test runtime. It is not published. `code-sandbox.spec.ts` runs only when code sandboxes are enabled (`E2E_CODE_SANDBOXES`). It publishes the tar (`E2E_CODE_RUNTIME_TAR`) as the shared volume of its `runtimeVersion`.
 
 Each script also runs alone. `e2e/run-postgres-multi-pod.sh` fronts two API pods with an nginx gRPC TCP proxy (like a k8s Service) and runs the `@multi-pod-failover` specs, which stop the lead pod and assert runner re-registration and idle sweeping on the survivor.
 
