@@ -16,18 +16,13 @@ const TRANSIENT_ERROR_CODES = new Set([
   "ERR_STREAM_PREMATURE_CLOSE",
 ]);
 
-/** The abort signal of a request. `signal` wins over the deprecated `abortSignal`. */
-function toAbortSignal(request: ExecRequest): AbortSignal | undefined {
-  return request.signal ?? request.abortSignal;
-}
-
 export async function exec(
   http: HttpClient,
   id: string,
   request: ExecRequest,
 ): Promise<ExecResult> {
   const execId = randomUUID();
-  const signal = toAbortSignal(request);
+  const { signal } = request;
   const consumer = new ExecStreamConsumer(request.onStdout, request.onStderr);
   let retries = 0;
   // Whether a POST may have reached the sandbox: one returned a stream, or failed without

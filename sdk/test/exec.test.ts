@@ -415,7 +415,7 @@ describe("exec", () => {
 
     await exec(mockHttp, "sandbox-1", {
       command: "sleep 100",
-      abortSignal: controller.signal,
+      signal: controller.signal,
     }).catch(() => {});
 
     // Should cancel using the client-defined exec_id, not the one from the started event

@@ -222,6 +222,8 @@ export interface FileStat {
 
 /** Request payload for executing a command in a sandbox. */
 export interface ExecRequest extends RequestOptions {
+  /** Aborts the request and its retries. Aborting also cancels the running command. */
+  signal?: AbortSignal;
   /** Shell command to execute (run via `/bin/sh -c`). */
   command: string;
   /** Environment variables to set for the command. */
@@ -230,11 +232,6 @@ export interface ExecRequest extends RequestOptions {
   workdir?: string;
   /** Maximum execution time in milliseconds. Defaults to 5 minutes. */
   timeoutMs?: number;
-  /**
-   * Signal to abort the running command. `signal` wins when both are set.
-   * @deprecated Use `signal`.
-   */
-  abortSignal?: AbortSignal;
   /** Called with each chunk of stdout data as it arrives. */
   onStdout?: (data: string) => void;
   /** Called with each chunk of stderr data as it arrives. */

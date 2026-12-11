@@ -123,14 +123,7 @@ describe("abort signal", () => {
     ).rejects.toMatchObject({ status: 0, message: "Request aborted" });
   });
 
-  it.each([
-    ["signal", (signal: AbortSignal) => ({ signal })],
-    ["abortSignal", (abortSignal: AbortSignal) => ({ abortSignal })],
-    [
-      "signal over abortSignal",
-      (signal: AbortSignal) => ({ signal, abortSignal: new AbortController().signal }),
-    ],
-  ])("stops the wait between the attempts of exec when %s is aborted", async (_name, toSignals) => {
+  it("stops the wait between the attempts of exec when the signal is aborted", async () => {
     const abort = new AbortController();
     let abortedAt = 0;
     server = await startTestServer((request, response) => {
@@ -151,7 +144,7 @@ describe("abort signal", () => {
     const client = new SandboxClient({ baseUrl: server.baseUrl, apiKey: "key" });
 
     await expect(
-      client.exec(sandboxId, { command: "true", ...toSignals(abort.signal) }),
+      client.exec(sandboxId, { command: "true", signal: abort.signal }),
     ).rejects.toMatchObject({ status: 0 });
     // The wait between attempts is 250 ms.
     expect(Date.now() - abortedAt).toBeLessThan(150);
