@@ -60,6 +60,10 @@ const (
 	// Postgres sandbox-lock connections kept free for the request path while
 	// the sweeper holds its full concurrency worth.
 	sandboxLockRequestHeadroom = 5
+	// CodeDrainDeleteConcurrency is the number of drained code sandboxes that
+	// an API replica deletes at the same time. Each delete holds one Postgres
+	// sandbox-lock connection.
+	CodeDrainDeleteConcurrency = 2
 )
 
 // StoreBackend selects the API sandbox store implementation.
