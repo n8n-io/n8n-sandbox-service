@@ -1,5 +1,31 @@
 // This file tracks each task ID from admission until its handler ends. A task
 // moves through one state at a time; the methods below are its transitions.
+//
+// Task lifecycle:
+//
+//	   reserve (admit)
+//	        |
+//	        v
+//	+--------------+  end   ID removed from the registry,
+//	|   reserved   |------> so the client can use it again
+//	+--------------+
+//	        | dispatched
+//	        v
+//	+--------------+  end (start failed or stream broke)
+//	|   running    |---------------------------+
+//	+--------------+                           |
+//	        | beginPublication                 |
+//	        v                                  v
+//	+--------------+  end              +--------------+
+//	|  publishing  |------------------>|    ended     |  closes ended
+//	+--------------+                   +--------------+
+//
+// What a DELETE does in each state:
+//
+//   - reserved: not found.
+//   - running: records the request. The handler removes the outputs when it
+//     publishes them.
+//   - publishing, ended: waits for ended, then removes the outputs.
 
 package codedaemon
 
@@ -33,15 +59,15 @@ const (
 // registered so that they are never reused.
 type taskRegistry struct {
 	mu        sync.Mutex
-	tasksByID map[string]*task
+	tasksByID map[string]*admittedTask
 }
 
 func newTaskRegistry() taskRegistry {
-	return taskRegistry{tasksByID: make(map[string]*task)}
+	return taskRegistry{tasksByID: make(map[string]*admittedTask)}
 }
 
-// task is one admitted task. Lock order: task.mu before taskRegistry.mu.
-type task struct {
+// admittedTask is one admitted task. Lock order: admittedTask.mu before taskRegistry.mu.
+type admittedTask struct {
 	id       string
 	spec     taskSpec
 	registry *taskRegistry
@@ -53,19 +79,19 @@ type task struct {
 }
 
 // reserve registers a new task. It rejects IDs that are already registered.
-func (r *taskRegistry) reserve(spec taskSpec) (*task, error) {
+func (r *taskRegistry) reserve(spec taskSpec) (*admittedTask, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, exists := r.tasksByID[spec.TaskID]; exists {
 		return nil, errDuplicateTask
 	}
-	t := &task{id: spec.TaskID, spec: spec, registry: r, ended: make(chan struct{})}
+	t := &admittedTask{id: spec.TaskID, spec: spec, registry: r, ended: make(chan struct{})}
 	r.tasksByID[spec.TaskID] = t
 	return t, nil
 }
 
 // get returns the task with the ID, or nil.
-func (r *taskRegistry) get(id string) *task {
+func (r *taskRegistry) get(id string) *admittedTask {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.tasksByID[id]
@@ -73,7 +99,7 @@ func (r *taskRegistry) get(id string) *task {
 
 // dispatched records that dispatch was attempted. From now on the ID stays
 // used, even if sending the start command fails.
-func (t *task) dispatched() {
+func (t *admittedTask) dispatched() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.state == taskReserved {
@@ -83,7 +109,7 @@ func (t *task) dispatched() {
 
 // outputDeletionRequested reports whether a DELETE asked to remove the
 // outputs before they were final.
-func (t *task) outputDeletionRequested() bool {
+func (t *admittedTask) outputDeletionRequested() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.deleteRequested
@@ -91,7 +117,7 @@ func (t *task) outputDeletionRequested() bool {
 
 // beginPublication marks the outputs final before the terminal event is
 // sent. It returns true if a DELETE asked to remove them before then.
-func (t *task) beginPublication() (deleteRequested bool) {
+func (t *admittedTask) beginPublication() (deleteRequested bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.state = taskPublishing
@@ -100,7 +126,7 @@ func (t *task) beginPublication() (deleteRequested bool) {
 
 // requestDelete records a DELETE and tells the caller how to handle the
 // outputs.
-func (t *task) requestDelete() deleteDecision {
+func (t *admittedTask) requestDelete() deleteDecision {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch t.state {
@@ -117,7 +143,7 @@ func (t *task) requestDelete() deleteDecision {
 // end is called once when the handler is done with the task. An undispatched
 // ID is freed so the client can retry it. Otherwise end wakes DELETEs that
 // wait for the terminal event.
-func (t *task) end() {
+func (t *admittedTask) end() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.state == taskReserved {
