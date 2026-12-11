@@ -164,9 +164,19 @@ func runnerTarget(w http.ResponseWriter, rec *store.SandboxRecord) (*url.URL, bo
 	// record may predate that rule, and proxying to an http base would send
 	// the runner API key in the clear, because Transport.TLSClientConfig
 	// applies only to https URLs.
+	u, ok := runnerHTTPSBase(rec)
+	if !ok {
+		writeError(w, http.StatusBadGateway, "sandbox runner is not reachable over https")
+		return nil, false
+	}
+	return u, true
+}
+
+// runnerHTTPSBase returns the base URL of rec's runner. It returns false when
+// rec has no https base URL.
+func runnerHTTPSBase(rec *store.SandboxRecord) (*url.URL, bool) {
 	u, err := url.Parse(strings.TrimRight(rec.RunnerHTTPBase, "/"))
 	if err != nil || !strings.EqualFold(u.Scheme, "https") {
-		writeError(w, http.StatusBadGateway, "sandbox runner is not reachable over https")
 		return nil, false
 	}
 	return u, true
