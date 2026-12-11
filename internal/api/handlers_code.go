@@ -69,6 +69,7 @@ var (
 
 type createCodeSandboxRequest struct {
 	Name           string `json:"name"`
+	Group          string `json:"group"`
 	Runtime        string `json:"runtime"`
 	RuntimeVersion string `json:"runtimeVersion"`
 	MaxConcurrency int    `json:"maxConcurrency"`
@@ -83,10 +84,23 @@ func isValidCodeName(name string) bool {
 	return codeNameRegex.MatchString(name) && strings.Trim(name, ".") != ""
 }
 
+// isValidCodeGroup reports whether group can group code sandboxes. A group has
+// the characters and the length of a name.
+func isValidCodeGroup(group string) bool {
+	return codeNameRegex.MatchString(group)
+}
+
+// hasGroup reports whether req puts the sandbox in a group.
+func (req *createCodeSandboxRequest) hasGroup() bool {
+	return req.Group != ""
+}
+
 func (req *createCodeSandboxRequest) validate() error {
 	switch {
 	case !isValidCodeName(req.Name):
 		return errors.New("invalid name: 1 to 128 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-', not only dots")
+	case req.hasGroup() && !isValidCodeGroup(req.Group):
+		return errors.New("invalid group: 1 to 128 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'")
 	case req.Runtime != codeRuntimeJS && req.Runtime != codeRuntimePython:
 		return fmt.Errorf("invalid runtime: must be %q or %q", codeRuntimeJS, codeRuntimePython)
 	case !codeRuntimeVersionRegex.MatchString(req.RuntimeVersion):
@@ -118,8 +132,9 @@ func (req *createCodeSandboxRequest) checkMaximums(cfg *config.APIConfig) error 
 }
 
 // codeSandboxSettings are the request fields a code sandbox is created with,
-// all but the name. Creates of one name get the current sandbox only when
-// these are equal.
+// all but the name and the group. Creates of one name get the current sandbox
+// only when these are equal. The group is left out so that a client that
+// starts to send groups still gets the sandboxes it created without one.
 type codeSandboxSettings struct {
 	Runtime        string `json:"runtime"`
 	RuntimeVersion string `json:"runtimeVersion"`
@@ -494,6 +509,7 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 		Kind:                  store.KindCode,
 		Volumes:               string(volumesJSON),
 		Name:                  req.Name,
+		Group:                 req.Group,
 		OptionsHash:           hash,
 		IdleTimeoutMs:         req.IdleTimeoutMs,
 		MaxAgeMs:              req.MaxAgeMs,
