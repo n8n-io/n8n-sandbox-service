@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/n8n-io/sandbox-service/internal/metrics"
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
@@ -160,11 +161,12 @@ type proxyCase struct {
 }
 
 // proxyCases returns every handler that proxies to the daemon: the waking
-// handlers and the delete handlers.
+// handlers, the delete handlers and the drain handler.
 func proxyCases() map[string]proxyCase {
 	cases := map[string]proxyCase{
 		"delete execution": {DeleteExecutionHandler, deleteExecutionRequest},
 		"delete task":      {DeleteTaskHandler, deleteTaskRequest},
+		"drain":            {DrainHandler, drainRequest},
 	}
 	for name, h := range wakingHandlers {
 		cases[name] = proxyCase{h, proxyTestRequest}
@@ -321,6 +323,75 @@ func TestDeleteTaskDoesNotWakeTheSandbox(t *testing.T) {
 	}
 	if got := rt.ensureCalls.Load(); got != 0 {
 		t.Errorf("wakes = %d, want 0", got)
+	}
+}
+
+func drainRequest() *http.Request {
+	req := httptest.NewRequest(http.MethodPost, "/sandboxes/"+proxyTestSandboxID+"/drain", nil)
+	req.SetPathValue("id", proxyTestSandboxID)
+	return req
+}
+
+func TestDrainIsProxiedToTheDaemon(t *testing.T) {
+	var gotMethod, gotPath string
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath = r.Method, r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer daemon.Close()
+
+	cfg := &config.Config{APIKeys: map[string]struct{}{"k": {}}}
+	router := NewRouter(&fakeRuntime{daemonURL: daemon.URL}, cfg, metrics.NewRunnerRecorder(false))
+	req := authedRequest(t.Context(), http.MethodPost, "/sandboxes/"+proxyTestSandboxID+"/drain", "")
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204: %s", rr.Code, rr.Body.String())
+	}
+	if gotMethod != http.MethodPost || gotPath != "/drain" {
+		t.Errorf("daemon got %s %s, want POST /drain", gotMethod, gotPath)
+	}
+}
+
+// A stopped sandbox has no running task, so the drain does not wake it.
+func TestDrainDoesNotWakeTheSandbox(t *testing.T) {
+	rt := &fakeRuntime{daemonErr: runnerruntime.ErrSandboxNotRunning}
+	cfg := &config.Config{APIKeys: map[string]struct{}{"k": {}}}
+	router := NewRouter(rt, cfg, metrics.NewRunnerRecorder(false))
+	req := authedRequest(t.Context(), http.MethodPost, "/sandboxes/"+proxyTestSandboxID+"/drain", "")
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204: %s", rr.Code, rr.Body.String())
+	}
+	if rr.Header().Get(sandboxproxy.SandboxGoneHeader) != "" {
+		t.Error("a stopped sandbox was reported gone")
+	}
+	if got := rt.ensureCalls.Load(); got != 0 {
+		t.Errorf("wakes = %d, want 0", got)
+	}
+}
+
+// A drain waits for the tasks of the sandbox, so the time limit of a DELETE
+// does not apply to it.
+func TestDrainHasNoDeleteTimeLimit(t *testing.T) {
+	old := deleteExecutionTimeout
+	deleteExecutionTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { deleteExecutionTimeout = old })
+
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(4 * deleteExecutionTimeout)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer daemon.Close()
+
+	rec := httptest.NewRecorder()
+	DrainHandler(&fakeRuntime{daemonURL: daemon.URL}, proxyTestConfig(), metrics.NewRunnerRecorder(false)).ServeHTTP(rec, drainRequest())
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204: %s", rec.Code, rec.Body.String())
 	}
 }
 
