@@ -556,6 +556,15 @@ func testSetCodeSandboxGroupsDraining(t *testing.T, s SandboxStore, tenantA, ten
 		}
 	}
 
+	// A time of 0 or less is an error and changes nothing.
+	for _, notATime := range []int64{0, -1} {
+		recs, err := s.SetCodeSandboxGroupsDraining(context.Background(), tenantA, []string{"g3"}, notATime)
+		if !errors.Is(err, errInvalidDrainingSince) || recs != nil {
+			t.Fatalf("draining since %d: returned %v err=%v, want errInvalidDrainingSince", notATime, recs, err)
+		}
+	}
+	wantDrainingSince(map[string]int64{ofGroup3: 0})
+
 	// A call whose context has ended fails and changes nothing.
 	ended, cancel := context.WithCancel(context.Background())
 	cancel()

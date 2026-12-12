@@ -170,6 +170,9 @@ func (s *SQLiteStore) ListCodeSandboxesByName(tenantID, name string) ([]*Sandbox
 }
 
 func (s *SQLiteStore) SetCodeSandboxGroupsDraining(ctx context.Context, tenantID string, groups []string, drainingSince int64) ([]*SandboxRecord, error) {
+	if drainingSince <= 0 {
+		return nil, errInvalidDrainingSince
+	}
 	groupList, err := json.Marshal(groups)
 	if err != nil {
 		return nil, fmt.Errorf("store: set code sandbox groups draining: %w", err)
