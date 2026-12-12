@@ -135,9 +135,9 @@ export class SandboxClient {
   }
 
   /**
-   * Starts the drain of all code sandboxes of 1 to 100 groups. A draining
-   * sandbox frees its name at once and finishes its running tasks before the
-   * service deletes it.
+   * Starts the drain of all code sandboxes of the caller's tenant that have
+   * one of 1 to 100 groups. A draining sandbox frees its name at once and
+   * finishes its running tasks before the service deletes it.
    */
   async drainCodeSandboxGroups(groups: string[], options?: RequestOptions): Promise<void> {
     return drainCodeSandboxGroups(this.http, groups, options);

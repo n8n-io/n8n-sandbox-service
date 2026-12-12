@@ -162,7 +162,7 @@ await client.deleteCodeSandbox(code.id);
 await client.deleteCodeSandboxByName('scope-1');
 ```
 
-`drainCodeSandboxGroups` starts the drain of all code sandboxes of 1 to 100 groups in one request. The names of these sandboxes are free at once, so the next create of such a name makes a new sandbox. Each sandbox finishes its running tasks, then the service deletes it. A group with no sandbox is not an error. A repeated drain is safe, so it is retried like any idempotent method.
+`drainCodeSandboxGroups` starts the drain of all code sandboxes of the caller's tenant that have one of 1 to 100 groups, in one request. The names of these sandboxes are free at once, so the next create of such a name makes a new sandbox. Each sandbox finishes its running tasks, then the service deletes it. The service deletes a sandbox that stays draining for 30 minutes, and this stops its tasks. A group with no sandbox is not an error. A repeated drain is safe, so it is retried like any idempotent method.
 
 ```ts
 await client.drainCodeSandboxGroups(['abc:e:42', 'abc:e:43']);
