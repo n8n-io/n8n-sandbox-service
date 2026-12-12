@@ -92,7 +92,7 @@ The API gateway is the single public-facing service. It exposes a REST API for s
 | Idle sweeper | `internal/api/ttl.go` | Periodic scan to stop/delete idle sandboxes (ephemeral ones are deleted, never stopped), bounded concurrency with per-call runner deadlines |
 | Shared volume sweep | `internal/api/volumes/sweep.go` | Removes what failed shared volume publishes and deletes left, every 5 min in every API pod |
 | Drain timeout sweep | `internal/api/code_drain_sweep.go` | Deletes the code sandboxes that stay draining for 30 min, one at a time, every minute in every API pod, also when the idle sweeper is off. If the runner does not delete the sandbox, the record stays and the next sweep tries again, and once the runner is gone for `SANDBOX_API_ORPHAN_REAP_BUFFER` the sweep deletes only the record |
-| Code drainer | `internal/api/code_drain.go` | Sends a drain to the runner of each code sandbox that `POST /code/sandbox-drains` makes draining on its pod, and deletes the sandbox when its daemon has drained |
+| Code drainer | `internal/api/code_drain.go` | Sends a drain to the runner of each code sandbox that a `POST /code/sandbox-drains` request to its pod makes draining, and deletes the sandbox when its daemon has drained |
 | Activity recorder | `internal/api/activity.go` | Writes `last_active_at` in the background ([Sandbox activity](#sandbox-activity)) |
 | Key cache | `internal/api/apikey_cache.go` | Per-replica cache of tenant key lookups ([Tenant key cache](#tenant-key-cache)) |
 | Shared volumes | `internal/api/volumes/` | Publishes shared volumes into the volume store and has a runner build their images |
