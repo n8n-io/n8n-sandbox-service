@@ -238,6 +238,9 @@ type SandboxStore interface {
 	// idle since cutoff and have the given ephemeral flag: regular rows are
 	// stop candidates, ephemeral rows delete candidates.
 	ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*SandboxRecord, error)
+	// ListCodeSandboxesDrainingSince returns the code sandboxes that started
+	// draining at cutoff, in Unix seconds, or before.
+	ListCodeSandboxesDrainingSince(cutoff int64) ([]*SandboxRecord, error)
 
 	CreateTenant(t *Tenant) error
 	// CreateTenantWithAPIKey inserts the tenant and its first API key in one transaction.

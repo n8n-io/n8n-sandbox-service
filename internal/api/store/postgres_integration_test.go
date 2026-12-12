@@ -86,7 +86,7 @@ func TestPostgresCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 		t.Fatalf("NewPostgres: %v", err)
 	}
 	// Roll the schema back to before the columns and plant a row there.
-	if _, err := s.db.Exec(`DROP INDEX ` + codeNameIndex + `, sandboxes_group_idx;
+	if _, err := s.db.Exec(`DROP INDEX ` + codeNameIndex + `, sandboxes_group_idx, sandboxes_draining_idx;
 		ALTER TABLE sandboxes DROP COLUMN kind, DROP COLUMN name, DROP COLUMN sandbox_group, DROP COLUMN options_hash,
 			DROP COLUMN idle_timeout_ms, DROP COLUMN max_age_ms, DROP COLUMN draining_since`); err != nil {
 		t.Fatalf("roll back schema: %v", err)
@@ -245,6 +245,10 @@ func TestPostgresCodeSandboxNames(t *testing.T) {
 
 func TestPostgresSetCodeSandboxGroupsDraining(t *testing.T) {
 	testSetCodeSandboxGroupsDraining(t, openTestPostgresStore(t), uuid.New().String(), uuid.New().String())
+}
+
+func TestPostgresListCodeSandboxesDrainingSince(t *testing.T) {
+	testListCodeSandboxesDrainingSince(t, openTestPostgresStore(t), "pg-draining-"+uuid.New().String())
 }
 
 // API pods can set the same groups draining at the same time, while they

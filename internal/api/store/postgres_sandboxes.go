@@ -267,6 +267,15 @@ func (s *PostgresStore) ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*Sa
 	return s.querySandboxRecords(q, cutoff, ephemeral)
 }
 
+func (s *PostgresStore) ListCodeSandboxesDrainingSince(cutoff int64) ([]*SandboxRecord, error) {
+	q := `SELECT ` + pgSandboxCols + `
+		FROM sandboxes
+		WHERE sandboxes.kind = 'code'
+		  AND sandboxes.draining_since <> 0
+		  AND sandboxes.draining_since <= $1`
+	return s.querySandboxRecords(q, cutoff)
+}
+
 func (s *PostgresStore) querySandboxRecords(q string, args ...any) ([]*SandboxRecord, error) {
 	return scanSandboxRecords(s.db.Query(q, args...))
 }

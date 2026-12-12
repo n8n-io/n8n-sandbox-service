@@ -59,6 +59,11 @@ const sqliteSandboxCodeNameIndex = `CREATE UNIQUE INDEX IF NOT EXISTS ` + codeNa
 const sqliteSandboxGroupIndex = `CREATE INDEX IF NOT EXISTS sandboxes_group_idx
 	ON sandboxes (tenant_id, sandbox_group) WHERE kind = 'code'`
 
+// Few sandboxes are draining, so the index leaves the others out. Runs after
+// the column migrations, where an existing table gains the column.
+const sqliteSandboxDrainingIndex = `CREATE INDEX IF NOT EXISTS sandboxes_draining_idx
+	ON sandboxes (draining_since) WHERE draining_since <> 0`
+
 // Backfill legacy empty tenant_id to the admin sentinel.
 const sqliteBackfillAdminTenantID = `UPDATE sandboxes SET tenant_id = '__admin__' WHERE tenant_id = ''`
 
