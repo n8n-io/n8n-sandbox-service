@@ -57,8 +57,9 @@ const (
 	// deployment stays under the default max_connections=100 with 4 left for
 	// other clients: 2 * (25 store + 5 lock headroom + 2 drain deletes + 16) = 96.
 	maxIdleSweepConcurrency = 16
-	// Postgres sandbox-lock connections kept free for the request path while
-	// the sweeper holds its full concurrency worth.
+	// Postgres sandbox-lock connections kept free while the sweeper holds its
+	// full concurrency worth. The request path gets 4 and the drain timeout
+	// sweep gets 1.
 	sandboxLockRequestHeadroom = 5
 	// CodeDrainDeleteConcurrency is the number of drained code sandboxes that
 	// an API replica deletes at the same time. Each delete holds one Postgres
