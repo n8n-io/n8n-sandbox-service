@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { SandboxServiceError, type CodeSandbox, type CodeTaskEvent } from '@n8n/sandbox-client';
-import { ADMIN_API_KEY, adminClient, apiRequest } from './helpers';
+import { adminClient } from './helpers';
 import { DOCKER_ONLY } from './tags';
 
 // Runs against the code base image and the e2e-only runtime volume
@@ -22,8 +22,6 @@ const TASK_TIMEOUT_MS = 30_000;
 // A task that still runs when its sandbox starts to drain.
 const SLOW_TASK_MS = 5_000;
 const SLOW_TASK = `await new Promise((resolve) => setTimeout(resolve, ${SLOW_TASK_MS})); return 42;`;
-
-const ADMIN_HEADERS = { 'X-Api-Key': ADMIN_API_KEY, 'Content-Type': 'application/json' };
 
 const client = adminClient();
 const created: string[] = [];
@@ -72,36 +70,19 @@ async function sha256Digest(path: string): Promise<string> {
   return `sha256:${hash.digest('hex')}`;
 }
 
-// Creates the code sandbox of a name in a group. The SDK client has no group,
-// so the request does not go through it.
-async function createGroupedCodeSandbox(
-  request: APIRequestContext,
-  name: string,
-  group: string,
-): Promise<CodeSandbox> {
-  const response = await apiRequest(request, 'POST', '/code/sandboxes', {
-    rawHeaders: ADMIN_HEADERS,
-    data: {
-      name,
-      group,
-      runtime: 'n8n-js',
-      runtimeVersion: RUNTIME_VERSION,
-      maxConcurrency: 1,
-      memoryMb: MEMORY_MB,
-    },
+// Creates the code sandbox of a name in a group.
+async function createGroupedCodeSandbox(name: string, group: string): Promise<CodeSandbox> {
+  const sandbox = await client.createCodeSandbox({
+    name,
+    group,
+    runtime: 'n8n-js',
+    runtimeVersion: RUNTIME_VERSION,
+    maxConcurrency: 1,
+    memoryMb: MEMORY_MB,
   });
-  expect(response.status).toBe(201);
-  const sandbox = (await response.json()) as CodeSandbox;
+  expect(sandbox.created).toBe(true);
   created.push(sandbox.id);
   return sandbox;
-}
-
-async function drainGroup(request: APIRequestContext, group: string): Promise<void> {
-  const response = await apiRequest(request, 'POST', '/code/sandbox-drains', {
-    rawHeaders: ADMIN_HEADERS,
-    data: { groups: [group] },
-  });
-  expect(response.status).toBe(202);
 }
 
 type StartedTask = { taskId: string; events: AsyncGenerator<CodeTaskEvent, void, undefined> };
@@ -260,28 +241,28 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
     });
   }
 
-  test('a drain lets a running task finish and gives the name a new sandbox', async ({ request }) => {
+  test('a drain lets a running task finish and gives the name a new sandbox', async () => {
     const name = `e2e-${randomUUID()}`;
     const group = `e2e-${randomUUID()}`;
-    const draining = await createGroupedCodeSandbox(request, name, group);
+    const draining = await createGroupedCodeSandbox(name, group);
     const startedAt = Date.now();
     const task = await startTask(draining.id, SLOW_TASK);
 
-    await drainGroup(request, group);
+    await client.drainCodeSandboxGroups([group]);
     // The task started after startedAt and takes SLOW_TASK_MS, so it still runs.
     expect(Date.now() - startedAt).toBeLessThan(SLOW_TASK_MS);
 
-    const current = await createGroupedCodeSandbox(request, name, group);
+    const current = await createGroupedCodeSandbox(name, group);
     expect(current.id).not.toBe(draining.id);
     expect(await terminalEvent(task)).toMatchObject({ type: 'done', result: { result: 42 } });
   });
 
-  test('a draining sandbox takes no new task and is deleted after its task', async ({ request }) => {
+  test('a draining sandbox takes no new task and is deleted after its task', async () => {
     const group = `e2e-${randomUUID()}`;
-    const { id } = await createGroupedCodeSandbox(request, `e2e-${randomUUID()}`, group);
+    const { id } = await createGroupedCodeSandbox(`e2e-${randomUUID()}`, group);
     const task = await startTask(id, SLOW_TASK);
 
-    await drainGroup(request, group);
+    await client.drainCodeSandboxGroups([group]);
     expect(await refusedTaskStatus(id)).toBe(410);
 
     const event = await terminalEvent(task);
