@@ -40,8 +40,13 @@ func TestTaskEndFreesOnlyUndispatchedID(t *testing.T) {
 		t.Fatal(err)
 	}
 	undispatched.end()
-	if _, err := registry.reserve(taskSpec{TaskID: "retry"}); err != nil {
+	retry, err := registry.reserve(taskSpec{TaskID: "retry"})
+	if err != nil {
 		t.Fatalf("undispatched ID not freed: %v", err)
+	}
+	undispatched.end()
+	if registry.tasksByID["retry"] != retry {
+		t.Fatal("repeated cleanup removed the new reservation")
 	}
 
 	dispatched, err := registry.reserve(taskSpec{TaskID: "used"})
@@ -50,6 +55,10 @@ func TestTaskEndFreesOnlyUndispatchedID(t *testing.T) {
 	}
 	dispatched.dispatched()
 	dispatched.end()
+	dispatched.end()
+	if registry.tasksByID["used"] != nil {
+		t.Fatal("registry kept the completed task")
+	}
 	if _, err := registry.reserve(taskSpec{TaskID: "used"}); !errors.Is(err, errDuplicateTask) {
 		t.Fatalf("dispatched ID reused: %v", err)
 	}

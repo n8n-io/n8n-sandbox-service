@@ -25,7 +25,8 @@
 //   - reserved: not found.
 //   - running: records the request. The handler removes the outputs when it
 //     publishes them.
-//   - publishing, ended: waits for ended, then removes the outputs.
+//   - publishing: waits for ended, then removes the outputs.
+//   - ended: removes the outputs immediately.
 
 package codedaemon
 
@@ -43,7 +44,8 @@ const (
 	taskReserved   taskState = iota // admitted; dispatch not attempted yet
 	taskRunning                     // dispatch attempted; the handler still runs
 	taskPublishing                  // the outputs are final; the terminal event is being sent
-	taskEnded                       // the handler is done with the task
+	taskEnded                       // the handler finished a dispatched task
+	taskReleased                    // the handler released an unused ID
 )
 
 // deleteDecision tells a DELETE what to do with a task's outputs.
@@ -59,7 +61,7 @@ const (
 // registered so that they are never reused.
 type taskRegistry struct {
 	mu        sync.Mutex
-	tasksByID map[string]*admittedTask
+	tasksByID map[string]*admittedTask // nil keeps a dispatched ID without keeping the task
 }
 
 func newTaskRegistry() taskRegistry {
@@ -90,11 +92,22 @@ func (r *taskRegistry) reserve(spec taskSpec) (*admittedTask, error) {
 	return t, nil
 }
 
-// get returns the task with the ID, or nil.
-func (r *taskRegistry) get(id string) *admittedTask {
+// requestDelete returns a channel only if DELETE must wait for the handler.
+func (r *taskRegistry) requestDelete(id string) (deleteDecision, <-chan struct{}) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.tasksByID[id]
+	task, known := r.tasksByID[id]
+	r.mu.Unlock()
+	if !known {
+		return deleteNotFound, nil
+	}
+	if task == nil {
+		return deleteAfterPublication, nil
+	}
+	decision := task.requestDelete()
+	if decision == deleteAfterPublication {
+		return decision, task.ended
+	}
+	return decision, nil
 }
 
 // dispatched records that dispatch was attempted. From now on the ID stays
@@ -130,7 +143,7 @@ func (t *admittedTask) requestDelete() deleteDecision {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch t.state {
-	case taskReserved:
+	case taskReserved, taskReleased:
 		return deleteNotFound
 	case taskRunning:
 		t.deleteRequested = true
@@ -140,18 +153,21 @@ func (t *admittedTask) requestDelete() deleteDecision {
 	}
 }
 
-// end is called once when the handler is done with the task. An undispatched
-// ID is freed so the client can retry it. Otherwise end wakes DELETEs that
-// wait for the terminal event.
+// end releases unused IDs and keeps only the ID of a dispatched task.
 func (t *admittedTask) end() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.state == taskReserved {
-		t.registry.mu.Lock()
-		delete(t.registry.tasksByID, t.id)
-		t.registry.mu.Unlock()
+	if t.state == taskEnded || t.state == taskReleased {
 		return
 	}
+	t.registry.mu.Lock()
+	defer t.registry.mu.Unlock()
+	if t.state == taskReserved {
+		delete(t.registry.tasksByID, t.id)
+		t.state = taskReleased
+		return
+	}
+	t.registry.tasksByID[t.id] = nil
 	t.state = taskEnded
 	close(t.ended)
 }

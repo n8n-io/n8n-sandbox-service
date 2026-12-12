@@ -91,6 +91,42 @@ func expectStreamEnd(t *testing.T, dec *json.Decoder, code string) {
 	}
 }
 
+func TestCancelBetweenRegistrationAndDispatch(t *testing.T) {
+	d := testDaemon(t, Config{})
+	task, err := d.tasks.reserve(taskSpec{TaskID: "pending"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer task.end()
+	execution, err := d.supervisor.register(t.Context(), task.id, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer execution.close()
+	cancel := func() int {
+		response := httptest.NewRecorder()
+		d.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodDelete, "/tasks/"+task.id, nil))
+		return response.Code
+	}
+	if status := cancel(); status != http.StatusNotFound {
+		t.Fatalf("before dispatch: status = %d", status)
+	}
+	select {
+	case <-execution.cancelRequested:
+		t.Fatal("cancelled an undispatched task")
+	default:
+	}
+	task.dispatched()
+	if status := cancel(); status != http.StatusAccepted || !task.outputDeletionRequested() {
+		t.Fatalf("after dispatch: status = %d, deletion = %t", status, task.outputDeletionRequested())
+	}
+	select {
+	case <-execution.cancelRequested:
+	default:
+		t.Fatal("did not cancel a dispatched task")
+	}
+}
+
 func TestCancelConfirmedKeepsRuntime(t *testing.T) {
 	d := testDaemon(t, Config{MaxConcurrency: 3})
 	srv := httptest.NewServer(d.Handler())
