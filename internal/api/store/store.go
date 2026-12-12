@@ -64,6 +64,8 @@ type SandboxFilter struct {
 	Kinds []Kind
 	// TenantID selects the sandboxes of one tenant; "" selects every tenant.
 	TenantID string
+	// Draining selects only the sandboxes that are draining.
+	Draining bool
 }
 
 // KindFilter selects the sandboxes of kinds, whatever their tenant.
@@ -96,6 +98,9 @@ func (f SandboxFilter) where(conds []string, args []any, placeholder func(n int)
 	if f.TenantID != "" {
 		args = append(args, f.TenantID)
 		conds = append(conds, "tenant_id = "+placeholder(len(args)))
+	}
+	if f.Draining {
+		conds = append(conds, "sandboxes.draining_since <> 0")
 	}
 	return strings.Join(conds, " AND "), args, nil
 }

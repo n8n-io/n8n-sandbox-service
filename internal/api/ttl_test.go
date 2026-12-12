@@ -232,7 +232,7 @@ func mustGet(t *testing.T, s store.SandboxStore, id string) *store.SandboxRecord
 // tests cover the config gating as well as each sweep's own logic.
 func runSweep(t *testing.T, s store.SandboxStore, cfg *config.APIConfig, now time.Time) {
 	t.Helper()
-	if err := sweepIdleSandboxes(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now); err != nil {
+	if err := sweepIdleSandboxes(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), nil, now); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 }
@@ -385,6 +385,33 @@ func TestIdleSeconds(t *testing.T) {
 		if got := idleSeconds(tc.in); got != tc.want {
 			t.Errorf("idleSeconds(%s) = %d, want %d", tc.in, got, tc.want)
 		}
+	}
+}
+
+// The stop sweep counts an orphan as acted only when the store deleted its
+// record.
+func TestIdleStopSweepCountsNoOrphanWhoseRecordStays(t *testing.T) {
+	s := newSweepStore(t)
+	cfg, reg := idleSweepConfig(), registry.New(45*time.Second)
+	reg.Remove("runner-gone")
+	const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	now := time.Now().Add(orphanReapBuffer(cfg))
+	stale := now.Add(-cfg.IdleStopAfter - activityLag(cfg) - time.Second).Unix()
+	if err := s.Create(&store.SandboxRecord{
+		ID: id, Status: "running", CreatedAt: stale, LastActiveAt: stale,
+		RunnerID: "runner-gone", TenantID: store.AdminTenantID, Kind: store.KindGeneral,
+	}); err != nil {
+		t.Fatalf("seed sandbox: %v", err)
+	}
+
+	stats := sweepIdleStopSandboxes(context.Background(), deleteFailingStore{s}, reg, cfg, runnerControlTLS(cfg), now)
+	if stats.acted != 0 {
+		t.Fatalf("stats = %+v, want no sandbox acted while the record stays", stats)
+	}
+
+	stats = sweepIdleStopSandboxes(context.Background(), s, reg, cfg, runnerControlTLS(cfg), now)
+	if stats.acted != 1 || mustGet(t, s, id) != nil {
+		t.Fatalf("stats = %+v, want the orphan acted and its record gone", stats)
 	}
 }
 

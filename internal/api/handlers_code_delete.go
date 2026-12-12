@@ -38,12 +38,13 @@ func handleDeleteCodeSandbox(s codeSandboxStore, reg registry.RunnerRegistry, cf
 			writeCodeDeleteError(w, err)
 			return
 		}
-		if !deleted {
+		if deleted == nil {
 			// The same 404 for missing and inaccessible sandboxes, so a
 			// tenant cannot find the sandboxes of other tenants.
 			writeError(w, http.StatusNotFound, "sandbox not found")
 			return
 		}
+		observeDrainEndedByOtherDelete(mrec, deleted)
 		w.WriteHeader(http.StatusNoContent)
 		success = true
 	}
@@ -97,8 +98,9 @@ func handleDeleteCodeSandboxByName(s codeSandboxStore, reg registry.RunnerRegist
 				}
 				continue
 			}
-			if deleted {
+			if deleted != nil {
 				deletedIDs = append(deletedIDs, found.ID)
+				observeDrainEndedByOtherDelete(mrec, deleted)
 			}
 		}
 		obs.FieldsFrom(r.Context()).Add("sandbox_ids", deletedIDs)
@@ -156,21 +158,22 @@ func (e *codeRunnerDeleteError) Unwrap() error { return e.err }
 // deleteCodeSandbox locks the code sandbox id and reads its record again.
 // When the record exists and shouldDelete returns true for it, it deletes the
 // sandbox on its runner, which stops all its tasks, and then deletes the
-// record. It reports whether it deleted the sandbox. Once the delete starts,
-// it goes on without ctx's cancellation, so a caller that goes away does not
-// leave the sandbox half deleted. ctx's deadline still applies.
-func deleteCodeSandbox(ctx context.Context, s codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, id string, shouldDelete func(*store.SandboxRecord) bool) (bool, error) {
+// record. It returns the record of the sandbox that it deleted, or nil. Once
+// the delete starts, it goes on without ctx's cancellation, so a caller that
+// goes away does not leave the sandbox half deleted. ctx's deadline still
+// applies.
+func deleteCodeSandbox(ctx context.Context, s codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, id string, shouldDelete func(*store.SandboxRecord) bool) (*store.SandboxRecord, error) {
 	unlock, err := s.LockSandbox(ctx, id)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	defer unlock()
 	rec, err := s.GetCodeSandbox(id)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	if rec == nil || !shouldDelete(rec) {
-		return false, nil
+		return nil, nil
 	}
 	deadline := time.Now().Add(runnerLifecycleBudget)
 	if callerDeadline, ok := ctx.Deadline(); ok && callerDeadline.Before(deadline) {
@@ -179,10 +182,19 @@ func deleteCodeSandbox(ctx context.Context, s codeSandboxStore, reg registry.Run
 	deleteCtx, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 	defer cancel()
 	if err := runnerctl.DeleteSandbox(deleteCtx, resolveControlAddr(rec, reg), cfg.RunnerAPIKey, runnerControlTLS(cfg), rec.ID); err != nil {
-		return false, &codeRunnerDeleteError{err: err}
+		return nil, &codeRunnerDeleteError{err: err}
 	}
 	if err := s.Delete(rec.ID); err != nil {
-		return false, err
+		return nil, err
 	}
-	return true, nil
+	return rec, nil
+}
+
+// observeDrainEndedByOtherDelete records the drain of rec with the result
+// other, if rec was draining. rec is the sandbox that a delete that is not
+// part of its drain removed under the sandbox lock, or nil if it removed none.
+func observeDrainEndedByOtherDelete(mrec *metrics.APIRecorder, rec *store.SandboxRecord) {
+	if rec != nil && rec.IsDraining() {
+		mrec.ObserveCodeDrainEnded(metrics.CodeDrainResultOther)
+	}
 }

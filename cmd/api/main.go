@@ -100,6 +100,7 @@ func main() {
 			}
 			return float64(n)
 		})
+		mrec.SetDrainingCodeSandboxes(api.CountDrainingCodeSandboxes(sandboxStore))
 		mrec.SetRunnersRegistered(func() float64 { return float64(runnerReg.Len()) })
 		mrec.SetTLSCertificateExpiry(grpctls.CertificateExpiryByCertPath)
 		slog.Info("metrics endpoint enabled",
@@ -115,8 +116,8 @@ func main() {
 
 	sweepCtx, sweepCancel := context.WithCancel(context.Background())
 	defer sweepCancel()
-	api.StartIdleSweeper(sweepCtx, sandboxStore, runnerReg, cfg, sweepLockDB)
-	go api.RunCodeDrainSweeps(sweepCtx, sandboxStore, runnerReg, cfg)
+	api.StartIdleSweeper(sweepCtx, sandboxStore, runnerReg, cfg, mrec, sweepLockDB)
+	go api.RunCodeDrainSweeps(sweepCtx, sandboxStore, runnerReg, cfg, mrec)
 
 	// Stopped after the HTTP server has drained, so open streams count until
 	// then; on stop it writes the activity it has collected once more.
@@ -142,7 +143,7 @@ func main() {
 		go sharedVolumeService.RunSweeps(publishCtx)
 	}
 
-	codeDrainer, err := api.NewCodeDrainer(sweepCtx, sandboxStore, runnerReg, cfg)
+	codeDrainer, err := api.NewCodeDrainer(sweepCtx, sandboxStore, runnerReg, cfg, mrec)
 	if err != nil {
 		slog.Error("failed to create code drainer", "error", err)
 		os.Exit(1)

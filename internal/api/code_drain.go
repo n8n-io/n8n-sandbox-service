@@ -16,6 +16,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/config"
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/metrics"
 	"github.com/n8n-io/sandbox-service/internal/sandboxproxy"
 )
 
@@ -38,6 +39,7 @@ type CodeDrainer struct {
 	store    codeSandboxStore
 	registry registry.RunnerRegistry
 	config   *config.APIConfig
+	metrics  *metrics.APIRecorder
 	// runner sends the drains on connections of its own.
 	runner *http.Client
 	// deleteSlots bounds the deletes that run at the same time.
@@ -47,7 +49,7 @@ type CodeDrainer struct {
 // NewCodeDrainer returns a drainer whose jobs end when ctx ends. It fails
 // without the runner TLS files of cfg, so that no drain goes out without the
 // client certificate.
-func NewCodeDrainer(ctx context.Context, s codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig) (*CodeDrainer, error) {
+func NewCodeDrainer(ctx context.Context, s codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder) (*CodeDrainer, error) {
 	transport, err := newRunnerTransport(cfg)
 	if err != nil {
 		return nil, err
@@ -60,9 +62,24 @@ func NewCodeDrainer(ctx context.Context, s codeSandboxStore, reg registry.Runner
 		store:       s,
 		registry:    reg,
 		config:      cfg,
+		metrics:     mrec,
 		runner:      &http.Client{Transport: transport, CheckRedirect: returnRedirect},
 		deleteSlots: semaphore.NewWeighted(config.CodeDrainDeleteConcurrency),
 	}, nil
+}
+
+// CountDrainingCodeSandboxes returns a function that returns the number of
+// code sandboxes that are draining in s. After a store error, the function
+// logs a warning and returns 0.
+func CountDrainingCodeSandboxes(s store.SandboxStore) func() float64 {
+	return func() float64 {
+		count, err := s.Count(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, Draining: true})
+		if err != nil {
+			slog.Warn("metrics: count draining code sandboxes", "error", err)
+			return 0
+		}
+		return float64(count)
+	}
 }
 
 // returnRedirect makes a client return a redirect as the answer. No runner
@@ -160,8 +177,9 @@ func (d *CodeDrainer) deleteDrained(ctx context.Context, rec *store.SandboxRecor
 	if err != nil && ctx.Err() == nil {
 		slog.Error("delete drained code sandbox failed", "sandbox_id", rec.ID, "runner_id", rec.RunnerID, "error", err)
 	}
-	if deleted {
+	if deleted != nil {
 		logSandboxDeleted(rec.ID, rec.RunnerID, "drained")
+		d.metrics.ObserveCodeDrainEnded(metrics.CodeDrainResultDrained)
 	}
 	return err == nil
 }
