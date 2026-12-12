@@ -58,20 +58,8 @@ func handleDeleteCodeSandboxByName(s codeSandboxStore, reg registry.RunnerRegist
 		success := false
 		defer func() { mrec.ObserveSandboxOp(metrics.OpDelete, success) }()
 
-		authID, ok := authFromContext(r.Context())
+		tenantID, ok := requireCodeSandboxTenant(w, r)
 		if !ok {
-			writeError(w, http.StatusUnauthorized, "invalid API key")
-			return
-		}
-		// Admin keys share the admin pseudo-tenant, which must never apply to
-		// a role other than admin.
-		tenantID := store.AdminTenantID
-		switch authID.Role {
-		case roleAdmin:
-		case roleTenant:
-			tenantID = authID.TenantID
-		default:
-			writeError(w, http.StatusForbidden, "sandbox access requires an admin or tenant API key")
 			return
 		}
 
@@ -124,6 +112,28 @@ func handleDeleteCodeSandboxByName(s codeSandboxStore, reg registry.RunnerRegist
 		}
 		w.WriteHeader(http.StatusNoContent)
 		success = true
+	}
+}
+
+// requireCodeSandboxTenant returns the tenant of the caller. It answers 401
+// without an identity and 403 for a role other than admin or tenant. Then ok
+// is false.
+func requireCodeSandboxTenant(w http.ResponseWriter, r *http.Request) (tenantID string, ok bool) {
+	authID, authenticated := authFromContext(r.Context())
+	if !authenticated {
+		writeError(w, http.StatusUnauthorized, "invalid API key")
+		return "", false
+	}
+	// Admin keys share the admin pseudo-tenant, which must never apply to
+	// a role other than admin.
+	switch authID.Role {
+	case roleAdmin:
+		return store.AdminTenantID, true
+	case roleTenant:
+		return authID.TenantID, true
+	default:
+		writeError(w, http.StatusForbidden, "sandbox access requires an admin or tenant API key")
+		return "", false
 	}
 }
 

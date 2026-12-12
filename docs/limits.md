@@ -12,7 +12,7 @@ Every limit a client or operator can run into, with its default. The variables a
 | Execution `DELETE`s in progress per sandbox | 4 | fixed | the same |
 | Code sandbox drains in progress per sandbox | 4 | fixed | the same |
 
-Creates, exec, file and code sandbox task requests count; a stream counts until it ends, a create until the runner has finished it. `GET /sandboxes`, `GET` and `DELETE /sandboxes/{id}`, code sandbox deletes, admin routes and admin keys are not counted. Setting a limit to `0` turns it and the fixed limits that go with it off. Nothing caps all tenants together on a replica.
+Creates, exec, file, code sandbox task and code sandbox drain requests count; a stream counts until it ends, a create until the runner has finished it. `GET /sandboxes`, `GET` and `DELETE /sandboxes/{id}`, code sandbox deletes, admin routes and admin keys are not counted. Setting a limit to `0` turns it and the fixed limits that go with it off. Nothing caps all tenants together on a replica.
 
 ## Request rate
 
@@ -78,6 +78,7 @@ Output arrives in pieces of at most 64 KiB; there is no limit on total output.
 | File listing, copy, move | no limit | | |
 | `GET /sandboxes` | no paging | | |
 | Body of a create | 16 KiB | fixed | `400` |
+| Code sandbox drain request | 100 groups, in a body of 16 KiB | fixed | `400` |
 | Body of a tenant create or update | 4 KiB | fixed | `400` |
 | Body of an exec, copy or move | 1 MiB | fixed | `400` |
 
@@ -128,10 +129,11 @@ The tar and image limits keep a runner's download within `SANDBOX_RUNNER_VOLUME_
 | Stopping, waking or deleting a sandbox on the runner | 2 min; the sweeper waits up to 3 min |
 | A started or woken sandbox's daemon to answer | 60 s |
 | `PUT`/`DELETE /admin/runners/{id}/cordon`, `GET /admin/scaler` | 10 s, 5 s |
+| The database call of a code sandbox drain request | 10 s, then `500` |
 
-The API sets no deadline on its request-path database calls or on a runner's response headers, so a database or runner that hangs holds requests until their clients give up.
+The API sets no deadline on its other request-path database calls or on a runner's response headers, so a database or runner that hangs holds requests until their clients give up.
 
-Each API replica uses at most 25 database connections, 1 with SQLite, and a request waits for a free one. With Postgres it opens up to `SANDBOX_API_IDLE_SWEEP_CONCURRENCY` + 5 more (13 by default) for sandbox locks. A create that names an `id`, a `DELETE /sandboxes/{id}` and a code sandbox delete each hold one until they finish (a delete by name holds one for each sandbox in turn), the drain timeout sweep holds one while it deletes a sandbox, and an idle sweep holds up to `SANDBOX_API_IDLE_SWEEP_CONCURRENCY`, leaving 4 for requests on the sweeping replica; further ones wait. Size Postgres `max_connections` for both pools on every replica.
+Each API replica uses at most 25 database connections, 1 with SQLite, and a request waits for a free one. With Postgres it opens up to `SANDBOX_API_IDLE_SWEEP_CONCURRENCY` + 7 more (15 by default) for sandbox locks. A create that names an `id`, a `DELETE /sandboxes/{id}` and a code sandbox delete each hold one until they finish (a delete by name holds one for each sandbox in turn), the drain timeout sweep holds one while it deletes a sandbox, the code drainer holds up to 2 while it deletes drained sandboxes, and an idle sweep holds up to `SANDBOX_API_IDLE_SWEEP_CONCURRENCY`, leaving 4 for requests on the sweeping replica; further ones wait. Size Postgres `max_connections` for both pools on every replica.
 
 ## Resources per sandbox
 

@@ -81,6 +81,10 @@ Authorization runs on every sandbox request through `canAccessSandbox` in
 - Delete of code sandboxes by name looks up the name in the caller's tenant
   only. An admin key uses `__admin__`, so it cannot delete the sandboxes of a
   tenant by name.
+- Drain of code sandboxes by group selects the sandboxes by the caller's
+  tenant and the groups in one store statement. An admin key uses `__admin__`,
+  so it cannot drain the sandboxes of a tenant. The answer is the same
+  whether a group has sandboxes or not.
 - List is scoped at the query level. It always filters by the route's kind.
   A tenant key lists only its own sandboxes; an admin key lists every tenant's
   unless it narrows the listing with the `tenant_id` query parameter. That
@@ -250,6 +254,14 @@ trace context it established rather than the caller's header. Responses are
 relayed to the client as the runner returned them, except a 3xx, which is
 refused with `502` so a runner cannot redirect a client, and the API key it
 holds, to another host.
+
+The code drainer of the API
+([internal/api/code_drain.go](../internal/api/code_drain.go)) also sends the
+runner API key on this listener. It sends `POST /sandboxes/{id}/drain` with no
+body to the runner base in the record of a draining code sandbox. Its transport
+has the same client certificate, CA and host name check as the proxy transport.
+It sends nothing to a base that is not `https`, follows no redirect, and reads
+only the status code and the sandbox-gone header of the answer.
 
 The API keeps the TLS guarantee from being negotiated away by the runner. A
 runner names its own address in heartbeats, and Go applies a transport's
@@ -715,6 +727,7 @@ The boundaries above are covered by tests rather than asserted on paper.
 | Boundary | Tests |
 | --- | --- |
 | Cross-tenant read, list, delete, exec, files | [internal/api/handlers_tenants_test.go](../internal/api/handlers_tenants_test.go), [internal/api/handlers_proxy_tenant_test.go](../internal/api/handlers_proxy_tenant_test.go), [e2e/tests/sandbox-api.spec.ts](../e2e/tests/sandbox-api.spec.ts) |
+| Code sandbox drains: only the sandboxes of the caller's tenant; the drain to the runner over `https` only, with the client certificate, no redirect followed | [internal/api/handlers_code_drain_test.go](../internal/api/handlers_code_drain_test.go), [internal/api/code_drain_test.go](../internal/api/code_drain_test.go), [internal/api/store/sandboxes_test.go](../internal/api/store/sandboxes_test.go), [internal/api/store/postgres_integration_test.go](../internal/api/store/postgres_integration_test.go) |
 | Client-supplied ID conflicts | [internal/api/handlers_create_sandbox_test.go](../internal/api/handlers_create_sandbox_test.go) |
 | Tenant quota under concurrent creates, on one API pod and on two | [internal/api/handlers_create_sandbox_test.go](../internal/api/handlers_create_sandbox_test.go), [internal/api/tenant_quota_test.go](../internal/api/tenant_quota_test.go), [internal/api/store/store_test.go](../internal/api/store/store_test.go), [internal/api/store/postgres_integration_test.go](../internal/api/store/postgres_integration_test.go), [e2e/tests/sandbox-api.spec.ts](../e2e/tests/sandbox-api.spec.ts), [e2e/tests/multi-pod-api.spec.ts](../e2e/tests/multi-pod-api.spec.ts) |
 | Admin route gating and key revocation | [internal/api/handlers_tenants_test.go](../internal/api/handlers_tenants_test.go) |
