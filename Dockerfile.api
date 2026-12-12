@@ -7,7 +7,7 @@ COPY . .
 
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/api ./cmd/api
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 # These ids (uid 100, gid 101) are the ones releases up to 1.17.0 used. Their
 # data stays writable. busybox adds an unused klogd user on the first free ids,
