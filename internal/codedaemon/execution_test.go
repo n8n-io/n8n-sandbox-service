@@ -173,6 +173,23 @@ func TestSendCancelKeepsResultAfterRuntimeExit(t *testing.T) {
 	}
 }
 
+func TestExecutionIgnoresResultsAfterCompletion(t *testing.T) {
+	taskExecution := newExecution(nil, "task", time.Now())
+	taskExecution.deliver(workerMessage{Type: messageTypeDone})
+	if msg, ok := taskExecution.bufferedResult(); !ok || msg.Type != messageTypeDone {
+		t.Fatal("missing first result")
+	}
+	taskExecution.deliver(workerMessage{Type: messageTypeError})
+	if _, ok := taskExecution.bufferedResult(); ok {
+		t.Fatal("accepted a second result after the first was read")
+	}
+	taskExecution.workerExited()
+	taskExecution.deliver(workerMessage{Type: messageTypeDone})
+	if _, ok := <-taskExecution.result; ok {
+		t.Fatal("accepted a result after worker exit")
+	}
+}
+
 func TestUnsolicitedCancelReplyIsIgnored(t *testing.T) {
 	taskExecution := newExecution(nil, "task", time.Now())
 	taskExecution.acknowledgeCancel()

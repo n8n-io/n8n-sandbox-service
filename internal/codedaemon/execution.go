@@ -12,15 +12,6 @@ import (
 // cancelGrace covers sending the cancel command and waiting for the runtime's reply.
 const cancelGrace = 5 * time.Second
 
-// executionState is the stage of an execution. It only moves forward.
-type executionState int
-
-const (
-	executionRunning  executionState = iota // the runtime runs the task
-	executionStopping                       // the daemon sends or has sent a cancel command
-	executionFinished                       // the runtime reported the task's end, or the worker exited
-)
-
 // execution is one task dispatched to the shared runtime. It receives the
 // task's "done" or "error" message until close unregisters it. The worker
 // finds it under worker.mu, but calls its methods without that lock.
@@ -32,10 +23,9 @@ type execution struct {
 	cancelRequested chan struct{}      // closed when an explicit cancel is requested
 	cancelAck       chan struct{}      // buffers the runtime's acknowledgement without blocking the reader
 
-	mu           sync.Mutex
-	state        executionState
-	cancelSent   bool // a cancel command was sent; a cancel reply is accepted only then
-	resultClosed bool // result was closed, so no more messages can go in
+	mu         sync.Mutex
+	finished   bool // the runtime sent a result or the worker exited
+	cancelSent bool // accept a cancel reply only after we initiate cancellation
 }
 
 func newExecution(runtimeWorker *worker, id string, deadline time.Time) *execution {
@@ -149,30 +139,24 @@ func (x *execution) markCancelSent() {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	x.cancelSent = true
-	if x.state == executionRunning {
-		x.state = executionStopping
-	}
 }
 
-// isFinished reports whether the runtime reported the task's end.
+// isFinished reports whether the task ended or the worker exited.
 func (x *execution) isFinished() bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	return x.state == executionFinished
+	return x.finished
 }
 
 // deliver keeps the first terminal message and drops any later one.
 func (x *execution) deliver(msg workerMessage) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.resultClosed {
+	if x.finished {
 		return
 	}
-	x.state = executionFinished
-	select {
-	case x.result <- msg:
-	default:
-	}
+	x.finished = true
+	x.result <- msg // Only the first result uses the single buffer slot.
 }
 
 // acknowledgeCancel records the runtime's cancel reply. It ignores a reply
@@ -194,7 +178,7 @@ func (x *execution) acknowledgeCancel() {
 func (x *execution) requestCancel() bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.state == executionFinished {
+	if x.finished {
 		return false
 	}
 	select {
@@ -210,8 +194,7 @@ func (x *execution) requestCancel() bool {
 func (x *execution) workerExited() {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	x.state = executionFinished
-	x.resultClosed = true
+	x.finished = true
 	close(x.result)
 }
 
