@@ -78,6 +78,23 @@ async function deleteIgnoringNotFound(
 }
 
 /**
+ * Starts the drain of all code sandboxes of `groups`, 1 to 100 groups. Resolves
+ * when the service accepts the drain.
+ */
+export async function drainCodeSandboxGroups(
+  http: HttpClient,
+  groups: string[],
+  options: RequestOptions = {},
+): Promise<void> {
+  await http.requestVoid("POST", "/code/sandbox-drains", {
+    data: { groups },
+    signal: options.signal,
+    // A repeated drain is safe.
+    retry: "always",
+  });
+}
+
+/**
  * Runs a task in code sandbox `sandboxId`. Resolves when the response starts,
  * with the task events as they arrive. Ending the iteration early closes the
  * stream.

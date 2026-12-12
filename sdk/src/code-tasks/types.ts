@@ -12,6 +12,12 @@ export interface CreateCodeSandboxOptions extends RequestOptions {
    * settings are equal; other settings fail with `409`.
    */
   name: string;
+  /**
+   * Group of the sandbox for `drainCodeSandboxGroups`, under the same rule as
+   * `name`. It is not a setting, so the current sandbox of a name keeps the
+   * group that it has.
+   */
+  group?: string;
   runtime: CodeRuntime;
   /**
    * Version of the runtime. Should match the n8n version. 1 to 64 characters
