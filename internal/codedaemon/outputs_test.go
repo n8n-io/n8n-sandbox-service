@@ -89,7 +89,7 @@ func TestOutputExpiryLeavesOpenDownloadReadable(t *testing.T) {
 	if f == nil || size != 3 {
 		t.Fatal("could not open download")
 	}
-	defer f.Close()
+	defer store.endDownload(f)
 	<-time.After(time.Until(expires))
 	if f, _ := store.open("task", "result.json"); f != nil {
 		f.Close()
@@ -176,4 +176,97 @@ func TestTaskWithoutOutputsSkipsRetention(t *testing.T) {
 
 func hasResult(event decodedEvent) bool {
 	return len(event.Result) > 0 && string(event.Result) != "null"
+}
+
+// addOutputsOfSize asks the store to keep an output set with one file,
+// result.json, of the given size.
+func addOutputsOfSize(t *testing.T, store *outputStore, id string, size int64) error {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "result.json"), make([]byte, size), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.add(id, dir, root, []outputEntry{{Path: "result.json", Size: size}}, time.Minute); err != nil {
+		_ = root.Close()
+		return err
+	}
+	return nil
+}
+
+func isClosed(signal <-chan struct{}) bool {
+	select {
+	case <-signal:
+		return true
+	default:
+		return false
+	}
+}
+
+// A store that shuts down keeps no outputs, so a caller of whenEmpty goes on.
+func TestOutputStoreSignalsEmptyWhenClosed(t *testing.T) {
+	store := outputStore{outputsByTaskID: make(map[string]*retainedOutputs), maxBytes: 3}
+	defer store.close()
+	if err := addOutputsOfSize(t, &store, "kept", 3); err != nil {
+		t.Fatal(err)
+	}
+	emptied := store.whenEmpty()
+	if isClosed(emptied) {
+		t.Fatal("the store signalled empty while it kept outputs")
+	}
+	store.close()
+	if !isClosed(emptied) {
+		t.Fatal("the closed store did not signal empty")
+	}
+}
+
+// A download that is in progress when its outputs go away counts until it
+// ends.
+func TestOutputStoreSignalsEmptyWhenLastDownloadEnds(t *testing.T) {
+	store := outputStore{outputsByTaskID: make(map[string]*retainedOutputs), maxBytes: 3}
+	defer store.close()
+	if err := addOutputsOfSize(t, &store, "kept", 3); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := store.open("kept", "result.json")
+	if f == nil {
+		t.Fatal("could not open download")
+	}
+	store.remove("kept")
+	emptied := store.whenEmpty()
+	wasClosed := isClosed(emptied)
+	store.endDownload(f)
+	if wasClosed {
+		t.Fatal("the store signalled empty while a download was in progress")
+	}
+	if !isClosed(emptied) {
+		t.Fatal("the store did not signal empty when the download ended")
+	}
+}
+
+// add removes the expired outputs to make room. If the new outputs still do
+// not fit, the store keeps no outputs.
+func TestOutputStoreSignalsEmptyWhenAddRemovesLastOutputs(t *testing.T) {
+	store := outputStore{outputsByTaskID: make(map[string]*retainedOutputs), maxBytes: 3}
+	defer store.close()
+	if err := addOutputsOfSize(t, &store, "expired", 3); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an elapsed expiry time whose timer callback has not run.
+	store.mu.Lock()
+	expired := store.outputsByTaskID["expired"]
+	expired.timer.Stop()
+	expired.expiresAt = time.Now().Add(-time.Second)
+	store.mu.Unlock()
+
+	emptied := store.whenEmpty()
+	if err := addOutputsOfSize(t, &store, "large", 4); !errors.Is(err, errOutputRetentionLimit) {
+		t.Fatalf("add of outputs above the limit: %v, want errOutputRetentionLimit", err)
+	}
+	if !isClosed(emptied) {
+		t.Fatal("the store did not signal empty when add removed its last outputs")
+	}
 }

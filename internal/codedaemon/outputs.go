@@ -40,6 +40,8 @@ type outputStore struct {
 	mu              sync.Mutex
 	outputsByTaskID map[string]*retainedOutputs // nil after shutdown
 	bytes, maxBytes int64                       // Total retained bytes and the limit.
+	downloads       int                         // Files that open returned and endDownload did not get.
+	emptied         chan struct{}               // The open channel that whenEmpty gave out, or nil.
 }
 
 // add publishes a task's outputs if there is room and takes ownership of root
@@ -54,6 +56,7 @@ func (s *outputStore) add(id, dir string, root *os.Root, entries []outputEntry, 
 	var expired []*retainedOutputs
 	s.mu.Lock()
 	defer func() {
+		s.signalIfEmpty()
 		s.mu.Unlock()
 		for _, outputs := range expired {
 			outputs.cleanup()
@@ -88,6 +91,7 @@ func (s *outputStore) hasRoom(bytes int64) bool {
 }
 
 // open only serves files listed in the published output set before it expires.
+// The caller must pass the file to endDownload.
 func (s *outputStore) open(id, path string) (*os.File, int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -103,17 +107,51 @@ func (s *outputStore) open(id, path string) (*os.File, int64) {
 	if err != nil {
 		return nil, 0
 	}
+	s.downloads++
 	// Expiry can unlink the file after we release the lock; an open descriptor
 	// remains readable for the download already in progress.
 	return f, entry.Size
 }
 
+// endDownload closes a file that open returned.
+func (s *outputStore) endDownload(f *os.File) {
+	_ = f.Close()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.downloads--
+	s.signalIfEmpty()
+}
+
 func (s *outputStore) remove(id string) {
 	s.mu.Lock()
 	outputs := s.detach(id)
+	s.signalIfEmpty()
 	s.mu.Unlock()
 	if outputs != nil {
 		outputs.cleanup()
+	}
+}
+
+// whenEmpty returns a channel that is closed when the store keeps no outputs
+// and no download is in progress. Outputs that the store gets after that do
+// not open it again.
+func (s *outputStore) whenEmpty() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.emptied == nil {
+		s.emptied = make(chan struct{})
+	}
+	emptied := s.emptied
+	s.signalIfEmpty()
+	return emptied
+}
+
+// signalIfEmpty closes the channel of whenEmpty if the store keeps no outputs
+// and no download is in progress. It is called with mu held.
+func (s *outputStore) signalIfEmpty() {
+	if s.emptied != nil && len(s.outputsByTaskID) == 0 && s.downloads == 0 {
+		close(s.emptied)
+		s.emptied = nil
 	}
 }
 
@@ -134,6 +172,7 @@ func (s *outputStore) close() {
 	s.mu.Lock()
 	outputsByTaskID := s.outputsByTaskID
 	s.outputsByTaskID, s.bytes = nil, 0
+	s.signalIfEmpty()
 	s.mu.Unlock()
 	for _, outputs := range outputsByTaskID {
 		outputs.timer.Stop()
@@ -161,7 +200,7 @@ func (d *Daemon) handleOutput(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	defer f.Close()
+	defer d.outputs.endDownload(f)
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Now().Add(outputWriteTimeout))
 	defer rc.SetWriteDeadline(time.Time{})

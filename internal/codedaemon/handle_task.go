@@ -16,6 +16,11 @@ const uploadTimeout = 2 * time.Minute // Total time for reading the request body
 
 // handleTask admits and stages the upload before dispatching and streaming events.
 func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
+	if !d.gate.enter() {
+		rejectDraining(w, r)
+		return
+	}
+	defer d.gate.leave()
 	rc := http.NewResponseController(w)
 	// Multipart EOF does not imply HTTP body EOF. Keep the deadline in place
 	// for any unread body that net/http drains after the handler returns.
