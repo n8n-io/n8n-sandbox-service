@@ -478,6 +478,52 @@ func TestDrainingCodeSandboxRefusesOnlyNewTasks(t *testing.T) {
 	}
 }
 
+// The 410 of a draining sandbox reaches the client while the client still
+// holds the upload open.
+func TestDrainingCodeSandboxRefusesANewTaskBeforeItsUpload(t *testing.T) {
+	router, s, _ := newCodeProxyTestGateway(t)
+	now := time.Now().Unix()
+	if err := s.Create(&store.SandboxRecord{
+		ID: codeProxySandboxID, Status: "running", CreatedAt: now, LastActiveAt: now,
+		TenantID: store.AdminTenantID, RunnerHTTPBase: "https://127.0.0.1:9", Ephemeral: true,
+		Kind: store.KindCode, Name: "scope", DrainingSince: now,
+	}); err != nil {
+		t.Fatalf("create draining sandbox: %v", err)
+	}
+	handlerDone := make(chan struct{})
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(handlerDone)
+		router.ServeHTTP(w, r)
+	}))
+	defer api.Close()
+
+	conn, err := net.DialTimeout("tcp", api.Listener.Addr().String(), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	// Send no part of the chunked upload.
+	if _, err := fmt.Fprintf(conn, "POST /code/sandboxes/%s/tasks HTTP/1.1\r\nHost: localhost\r\nX-Api-Key: admin-key\r\nContent-Type: %s\r\nTransfer-Encoding: chunked\r\n\r\n", codeProxySandboxID, taskTestContentType); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusGone || !resp.Close {
+		t.Fatalf("status = %d, close = %v; want 410 and close", resp.StatusCode, resp.Close)
+	}
+	select {
+	case <-handlerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the handler did not return while the upload stayed open")
+	}
+}
+
 // The body may exceed the input limit by the room for the spec and the
 // multipart headers, and no more.
 func TestCodeTaskCapsBody(t *testing.T) {

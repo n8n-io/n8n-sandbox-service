@@ -78,7 +78,12 @@ func codeSandboxProxyHandler(sandboxStore codeSandboxStore, cfg *config.APIConfi
 			fields.Add("sandbox_id", id, "runner_id", rec.RunnerID)
 
 			if route.refusesDraining && rec.IsDraining() {
+				// The refusal reaches the client while the client is still
+				// uploading.
+				early := sandboxproxy.StartEarlyReply(writer, request)
+				early.Refuse()
 				writeError(writer, http.StatusGone, "sandbox is draining")
+				early.StopReading()
 				return
 			}
 
