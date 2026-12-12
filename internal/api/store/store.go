@@ -15,6 +15,9 @@ var (
 	errNoKinds     = errors.New("store: no sandbox kinds given")
 )
 
+// errInvalidDrainingSince is returned for a draining_since that is not above 0.
+var errInvalidDrainingSince = errors.New("store: draining_since is not above 0")
+
 // ErrTenantHasSandboxes is returned when DeleteTenant is called while the tenant
 // still owns sandbox rows.
 var ErrTenantHasSandboxes = errors.New("tenant has sandboxes")
@@ -156,6 +159,11 @@ type SandboxRecord struct {
 	Volumes string
 }
 
+// IsDraining reports whether the sandbox is draining.
+func (r *SandboxRecord) IsDraining() bool {
+	return r.DrainingSince != 0
+}
+
 // Tenant is a provisioned consumer of the sandbox API (e.g. an n8n instance).
 type Tenant struct {
 	ID           string
@@ -207,6 +215,11 @@ type SandboxStore interface {
 	// ListCodeSandboxesByName returns all code sandboxes of the tenant that
 	// have the name, draining or not, oldest first.
 	ListCodeSandboxesByName(tenantID, name string) ([]*SandboxRecord, error)
+	// SetCodeSandboxGroupsDraining sets draining_since to drainingSince, in
+	// Unix seconds and above 0, on the code sandboxes of the tenant that have
+	// one of groups and are not draining, and returns them. A sandbox with no
+	// group is never one of them. A drainingSince of 0 or less is an error.
+	SetCodeSandboxGroupsDraining(ctx context.Context, tenantID string, groups []string, drainingSince int64) ([]*SandboxRecord, error)
 	// List returns the sandboxes f selects, newest first.
 	List(f SandboxFilter) ([]*SandboxRecord, error)
 	Count(f SandboxFilter) (int64, error)

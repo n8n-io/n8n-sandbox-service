@@ -422,6 +422,108 @@ func TestCodeTaskRefusesSandboxesTheCallerCannotUse(t *testing.T) {
 	}
 }
 
+// The API refuses the new task itself. The outputs and the delete of an
+// earlier task still reach the runner.
+func TestDrainingCodeSandboxRefusesOnlyNewTasks(t *testing.T) {
+	var taskPosts, otherRequests atomic.Int64
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			taskPosts.Add(1)
+		} else {
+			otherRequests.Add(1)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	router, s, _ := newCodeProxyTestGateway(t)
+	tenant := mintTenantKey(t, router, `{"name":"code"}`)
+	now := time.Now().Unix()
+	if err := s.Create(&store.SandboxRecord{
+		ID: codeProxySandboxID, Status: "running", CreatedAt: now, LastActiveAt: now,
+		TenantID: tenant.Tenant.ID, RunnerHTTPBase: runner.URL, Ephemeral: true,
+		Kind: store.KindCode, Name: "scope", DrainingSince: now,
+	}); err != nil {
+		t.Fatalf("create draining sandbox: %v", err)
+	}
+
+	logs := captureLogs(t)
+	rr := postTask(router, codeProxySandboxID, tenant.Key.APIKey, "parts")
+	if want := `{"error":"sandbox is draining","code":410}` + "\n"; rr.Code != http.StatusGone || rr.Body.String() != want {
+		t.Fatalf("new task: got %d %q, want 410 %q", rr.Code, rr.Body.String(), want)
+	}
+	if events := logs(); len(events) != 1 || events[0]["sandbox_id"] != codeProxySandboxID {
+		t.Errorf("log events of the refused task = %v, want one with the sandbox id", events)
+	}
+	// Another tenant must not learn that the sandbox exists or drains.
+	other := mintTenantKey(t, router, `{"name":"other"}`)
+	if rr := postTask(router, codeProxySandboxID, other.Key.APIKey, "parts"); rr.Code != http.StatusNotFound {
+		t.Fatalf("new task of another tenant: status = %d, want 404: %s", rr.Code, rr.Body.String())
+	}
+	if n := taskPosts.Load(); n != 0 {
+		t.Fatalf("task posts on the runner = %d, want 0", n)
+	}
+
+	if rr := getTaskOutput(router, codeProxySandboxID, tenant.Key.APIKey, "t_1/outputs/result.json"); rr.Code != http.StatusNoContent {
+		t.Errorf("task output: status = %d, want the runner's 204: %s", rr.Code, rr.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodDelete, "/code/sandboxes/"+codeProxySandboxID+"/tasks/t_1", nil)
+	req.Header.Set("X-Api-Key", tenant.Key.APIKey)
+	deleted := httptest.NewRecorder()
+	router.ServeHTTP(deleted, req)
+	if deleted.Code != http.StatusNoContent {
+		t.Errorf("task delete: status = %d, want the runner's 204: %s", deleted.Code, deleted.Body.String())
+	}
+	if n := otherRequests.Load(); n != 2 {
+		t.Errorf("other requests on the runner = %d, want 2", n)
+	}
+}
+
+// The 410 of a draining sandbox reaches the client while the client still
+// holds the upload open.
+func TestDrainingCodeSandboxRefusesANewTaskBeforeItsUpload(t *testing.T) {
+	router, s, _ := newCodeProxyTestGateway(t)
+	now := time.Now().Unix()
+	if err := s.Create(&store.SandboxRecord{
+		ID: codeProxySandboxID, Status: "running", CreatedAt: now, LastActiveAt: now,
+		TenantID: store.AdminTenantID, RunnerHTTPBase: "https://127.0.0.1:9", Ephemeral: true,
+		Kind: store.KindCode, Name: "scope", DrainingSince: now,
+	}); err != nil {
+		t.Fatalf("create draining sandbox: %v", err)
+	}
+	handlerDone := make(chan struct{})
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(handlerDone)
+		router.ServeHTTP(w, r)
+	}))
+	defer api.Close()
+
+	conn, err := net.DialTimeout("tcp", api.Listener.Addr().String(), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	// Send no part of the chunked upload.
+	if _, err := fmt.Fprintf(conn, "POST /code/sandboxes/%s/tasks HTTP/1.1\r\nHost: localhost\r\nX-Api-Key: admin-key\r\nContent-Type: %s\r\nTransfer-Encoding: chunked\r\n\r\n", codeProxySandboxID, taskTestContentType); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusGone || !resp.Close {
+		t.Fatalf("status = %d, close = %v; want 410 and close", resp.StatusCode, resp.Close)
+	}
+	select {
+	case <-handlerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the handler did not return while the upload stayed open")
+	}
+}
+
 // The body may exceed the input limit by the room for the spec and the
 // multipart headers, and no more.
 func TestCodeTaskCapsBody(t *testing.T) {

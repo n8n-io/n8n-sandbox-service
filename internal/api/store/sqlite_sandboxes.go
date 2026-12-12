@@ -169,6 +169,21 @@ func (s *SQLiteStore) ListCodeSandboxesByName(tenantID, name string) ([]*Sandbox
 	return s.querySandboxRecords(q, tenantID, name)
 }
 
+func (s *SQLiteStore) SetCodeSandboxGroupsDraining(ctx context.Context, tenantID string, groups []string, drainingSince int64) ([]*SandboxRecord, error) {
+	if drainingSince <= 0 {
+		return nil, errInvalidDrainingSince
+	}
+	groupList, err := json.Marshal(groups)
+	if err != nil {
+		return nil, fmt.Errorf("store: set code sandbox groups draining: %w", err)
+	}
+	q := `UPDATE sandboxes SET draining_since = ?
+		WHERE tenant_id = ? AND kind = 'code' AND draining_since = 0
+		  AND sandbox_group <> '' AND sandbox_group IN (SELECT value FROM json_each(?))
+		RETURNING ` + sqliteSandboxCols
+	return newSQLiteDialect(s).changedSandboxes(ctx, q, drainingSince, tenantID, string(groupList))
+}
+
 func (s *SQLiteStore) UpdateStatus(id, status string) error {
 	const q = `UPDATE sandboxes SET status = ? WHERE id = ?`
 	if _, err := s.db.Exec(q, status, id); err != nil {
@@ -235,24 +250,7 @@ func (s *SQLiteStore) ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*Sand
 }
 
 func (s *SQLiteStore) querySandboxRecords(q string, args ...any) ([]*SandboxRecord, error) {
-	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return nil, fmt.Errorf("store: query sandboxes: %w", err)
-	}
-	defer rows.Close()
-
-	var records []*SandboxRecord
-	for rows.Next() {
-		rec, err := scanRecord(rows)
-		if err != nil {
-			return nil, fmt.Errorf("store: query sandboxes scan: %w", err)
-		}
-		records = append(records, rec)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: query sandboxes rows: %w", err)
-	}
-	return records, nil
+	return scanSandboxRecords(s.db.Query(q, args...))
 }
 
 func (s *SQLiteStore) Count(f SandboxFilter) (int64, error) {

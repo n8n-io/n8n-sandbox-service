@@ -22,6 +22,8 @@ type codeProxyRoute struct {
 	withTaskID bool
 	// withOutputFile adds the {taskId} and {path} path values to runnerSuffix.
 	withOutputFile bool
+	// refusesDraining answers 410 when the sandbox is draining.
+	refusesDraining bool
 }
 
 // outputFileSuffix returns the path of a task output file after runnerSuffix.
@@ -74,6 +76,16 @@ func codeSandboxProxyHandler(s codeSandboxStore, cfg *config.APIConfig, transpor
 
 			fields := obs.FieldsFrom(r.Context())
 			fields.Add("sandbox_id", id, "runner_id", rec.RunnerID)
+
+			if route.refusesDraining && rec.IsDraining() {
+				// The refusal reaches the client while the client is still
+				// uploading.
+				early := sandboxproxy.StartEarlyReply(w, r)
+				early.Refuse()
+				writeError(w, http.StatusGone, "sandbox is draining")
+				early.StopReading()
+				return
+			}
 
 			u, ok := runnerTarget(w, rec)
 			if !ok {

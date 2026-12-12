@@ -155,6 +155,30 @@ func (s *PostgresStore) ListCodeSandboxesByName(tenantID, name string) ([]*Sandb
 	return s.querySandboxRecords(q, tenantID, name)
 }
 
+func (s *PostgresStore) SetCodeSandboxGroupsDraining(ctx context.Context, tenantID string, groups []string, drainingSince int64) ([]*SandboxRecord, error) {
+	if drainingSince <= 0 {
+		return nil, errInvalidDrainingSince
+	}
+	// The row locks are in id order, as in RecordActivity, so the two
+	// statements cannot deadlock.
+	q := `
+		WITH locked AS (
+			SELECT id
+			  FROM sandboxes
+			 WHERE tenant_id = $2 AND kind = 'code' AND draining_since = 0
+			   AND sandbox_group <> '' AND sandbox_group = ANY($3::text[])
+			 ORDER BY id
+			   FOR UPDATE
+		)
+		UPDATE sandboxes SET draining_since = $1
+		 WHERE sandboxes.id IN (SELECT locked.id FROM locked)
+		RETURNING ` + pgSandboxCols
+	// The transaction is READ COMMITTED, whatever the server default. So a
+	// call that waits for the row locks of another call skips the rows that
+	// call made draining, and does not fail.
+	return newPostgresDialect(s).changedSandboxes(ctx, q, drainingSince, tenantID, groups)
+}
+
 func (s *PostgresStore) UpdateStatus(id, status string) error {
 	const q = `UPDATE sandboxes SET status = $1 WHERE id = $2`
 	if _, err := s.db.Exec(q, status, id); err != nil {
@@ -244,24 +268,7 @@ func (s *PostgresStore) ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*Sa
 }
 
 func (s *PostgresStore) querySandboxRecords(q string, args ...any) ([]*SandboxRecord, error) {
-	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return nil, fmt.Errorf("store: query sandboxes: %w", err)
-	}
-	defer rows.Close()
-
-	var records []*SandboxRecord
-	for rows.Next() {
-		rec, err := scanRecord(rows)
-		if err != nil {
-			return nil, fmt.Errorf("store: query sandboxes scan: %w", err)
-		}
-		records = append(records, rec)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: query sandboxes rows: %w", err)
-	}
-	return records, nil
+	return scanSandboxRecords(s.db.Query(q, args...))
 }
 
 func (s *PostgresStore) Count(f SandboxFilter) (int64, error) {
