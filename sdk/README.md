@@ -106,6 +106,7 @@ await client.getSandbox(sandbox.id, { signal: AbortSignal.timeout(5_000) });
 ```ts
 const code = await client.createCodeSandbox({
   name: 'scope-1',
+  group: 'abc:e:42',
   runtime: 'n8n-js',
   runtimeVersion: '2.42.0',
   maxConcurrency: 2,
@@ -113,6 +114,8 @@ const code = await client.createCodeSandbox({
 });
 console.log(code.id, code.created);
 ```
+
+`group` puts the sandbox in a group, for `drainCodeSandboxGroups`. It follows the rule of `name`. `group` is not a setting: a create with another `group`, or without one, returns the current sandbox of the name, and that sandbox keeps its group.
 
 `runCodeTask` sends a task as a streamed `multipart/form-data` body: the `spec` as JSON, then `taskInput` as the `task.json` input, then each binary input as a file with its `contentType` (default `application/octet-stream`). It resolves when the response starts, with the task's NDJSON events as they arrive: `accepted`, then a `heartbeat` every 5 seconds, then `done` or `error`.
 
@@ -157,6 +160,12 @@ A sandbox ID that is not a UUID, or an output path that the service does not acc
 ```ts
 await client.deleteCodeSandbox(code.id);
 await client.deleteCodeSandboxByName('scope-1');
+```
+
+`drainCodeSandboxGroups` starts the drain of all code sandboxes of 1 to 100 groups in one request. The names of these sandboxes are free at once, so the next create of such a name makes a new sandbox. Each sandbox finishes its running tasks, then the service deletes it. A group with no sandbox is not an error. A repeated drain is safe, so it is retried like any idempotent method.
+
+```ts
+await client.drainCodeSandboxGroups(['abc:e:42', 'abc:e:43']);
 ```
 
 ### Shared volumes
