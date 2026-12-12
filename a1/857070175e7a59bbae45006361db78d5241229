@@ -1,0 +1,25 @@
+internal/runner/proxy_test.go
+  s_551401f73f6248::t_176cc5930ab84e 408,455,494-496
+  s_551401f73f6248::t_3264317dbb2bd3 399-407,409-454,456-493
+  s_551401f73f6248::t_a20d5ec5b3ef44 595-599
+  s_551401f73f6248::t_47c1bd7218f0b8 7
+internal/runner/proxy.go
+  s_551401f73f6248::t_af9d782cda3b41 88-89
+  s_551401f73f6248::t_e43b4c57dd1115 91-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "a1857070175e7a59bbae45006361db78d5241229",
+  "prompts": {},
+  "sessions": {
+    "s_551401f73f6248": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52f165d0-bdca-4cf5-9b83-11ca6900374e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
