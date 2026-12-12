@@ -13,6 +13,7 @@ import {
   deleteCodeSandboxByName,
   deleteCodeTaskOutputs,
   downloadCodeTaskOutput,
+  drainCodeSandboxGroups,
   runCodeTask,
 } from "../../src/code-tasks/code-sandboxes.js";
 import {
@@ -88,6 +89,15 @@ describe("createCodeSandbox", () => {
 
     await expect(createCodeSandbox(http, options)).resolves.toEqual(sandbox);
     expect(requests).toEqual([{ method: "POST", url: "/code/sandboxes", body: options }]);
+  });
+
+  it("sends the group", async () => {
+    const http = await client(() => ({ status: 201, body: sandbox }));
+
+    await createCodeSandbox(http, { ...options, group: "abc:e:42" });
+    expect(requests).toEqual([
+      { method: "POST", url: "/code/sandboxes", body: { ...options, group: "abc:e:42" } },
+    ]);
   });
 
   it("repeats the create on a 503, since it is idempotent on the name", async () => {
@@ -244,6 +254,75 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
 
     await expect(del(http)).rejects.toBeInstanceOf(RequestTimeoutError);
     expect(silent.hits()).toBe(1);
+  });
+});
+
+describe("drainCodeSandboxGroups", () => {
+  let server: TestServer | undefined;
+  let requests: { method?: string; url?: string; body: unknown }[] = [];
+
+  afterEach(async () => {
+    await server?.close();
+    server = undefined;
+    requests = [];
+  });
+
+  /** Answers each attempt (1-based) with the status `statusOf(attempt)`. */
+  async function client(statusOf: (attempt: number) => number): Promise<HttpClient> {
+    server = await startTestServer((request, response) => {
+      let raw = "";
+      request.on("data", (chunk) => (raw += chunk));
+      request.on("end", () => {
+        requests.push({ method: request.method, url: request.url, body: JSON.parse(raw) });
+        const status = statusOf(requests.length);
+        if (status === 202) {
+          response.writeHead(202);
+          response.end();
+        } else {
+          response.writeHead(status, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({ error: "failed", code: status }));
+        }
+      });
+    });
+    return new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+  }
+
+  it("posts the groups and resolves on a 202", async () => {
+    const http = await client(() => 202);
+
+    await expect(drainCodeSandboxGroups(http, ["abc:e:42", "abc:e:43"])).resolves.toBeUndefined();
+    expect(requests).toEqual([
+      { method: "POST", url: "/code/sandbox-drains", body: { groups: ["abc:e:42", "abc:e:43"] } },
+    ]);
+  });
+
+  it("repeats the drain on a 503, since a repeated drain is safe", async () => {
+    const http = await client((attempt) => (attempt === 1 ? 503 : 202));
+
+    await expect(drainCodeSandboxGroups(http, ["abc:e:42"])).resolves.toBeUndefined();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("throws the error of the service when it refuses the groups", async () => {
+    const http = await client(() => 400);
+
+    const error: unknown = await drainCodeSandboxGroups(http, []).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(SandboxServiceError);
+    expect(error).toMatchObject({ status: 400, message: "failed" });
+    expect(requests).toHaveLength(1);
+  });
+
+  it("fails after the request timeout when the service does not answer", async () => {
+    const silent = await startSilentServer();
+    server = silent;
+    const http = new HttpClient(silent.baseUrl, "key", { attempts: 1, baseDelayMs: 0 }, 30);
+
+    await expect(drainCodeSandboxGroups(http, ["abc:e:42"])).rejects.toBeInstanceOf(
+      RequestTimeoutError,
+    );
+    expect(silent.hits()).toBe(2);
   });
 });
 
