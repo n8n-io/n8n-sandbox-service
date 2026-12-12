@@ -209,6 +209,7 @@ func isClosed(signal <-chan struct{}) bool {
 // A store that shuts down keeps no outputs, so a caller of whenEmpty goes on.
 func TestOutputStoreSignalsEmptyWhenClosed(t *testing.T) {
 	store := outputStore{outputsByTaskID: make(map[string]*retainedOutputs), maxBytes: 3}
+	defer store.close()
 	if err := addOutputsOfSize(t, &store, "kept", 3); err != nil {
 		t.Fatal(err)
 	}

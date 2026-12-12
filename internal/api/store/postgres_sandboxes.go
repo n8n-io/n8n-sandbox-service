@@ -156,6 +156,9 @@ func (s *PostgresStore) ListCodeSandboxesByName(tenantID, name string) ([]*Sandb
 }
 
 func (s *PostgresStore) SetCodeSandboxGroupsDraining(ctx context.Context, tenantID string, groups []string, drainingSince int64) ([]*SandboxRecord, error) {
+	if drainingSince <= 0 {
+		return nil, errInvalidDrainingSince
+	}
 	// The row locks are in id order, as in RecordActivity, so the two
 	// statements cannot deadlock.
 	q := `
