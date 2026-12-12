@@ -489,8 +489,7 @@ func sweepIdleStopSandboxes(ctx context.Context, s sweeperStore, reg registry.Ru
 			return false, nil
 		}
 		if orphanReapDue(reg, rec.RunnerID, cfg, now) {
-			reapOrphanSandbox(s, rec, rec.RunnerID)
-			return true, nil
+			return reapOrphanSandbox(s, rec, rec.RunnerID), nil
 		}
 		controlAddr := resolveControlAddr(rec, reg)
 		rpcCtx, cancel := context.WithTimeout(ctx, runnerLifecycleBudget)

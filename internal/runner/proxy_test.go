@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -395,6 +396,104 @@ func TestDrainHasNoDeleteTimeLimit(t *testing.T) {
 	}
 }
 
+// drainRoute serves the drain route of a sandbox with its daemon at daemonURL.
+func drainRoute(daemonURL string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /sandboxes/{id}/drain", DrainHandler(&fakeRuntime{daemonURL: daemonURL}, proxyTestConfig(), metrics.NewRunnerRecorder(false)))
+	return mux
+}
+
+// A drain request with a body gets 400 before the runner calls the daemon. So
+// the daemon starts no drain, and no handler waits in it.
+func TestDrainRefusesARequestBody(t *testing.T) {
+	bodies := map[string]io.Reader{
+		"declared length": strings.NewReader("body"),
+		// The client sends a body of unknown length in chunks.
+		"chunked": io.NopCloser(strings.NewReader("body")),
+	}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			var calls, waiting atomic.Int64
+			release := make(chan struct{})
+			// The daemon does not answer, as for a drain while a task runs.
+			daemon := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				waiting.Add(1)
+				defer waiting.Add(-1)
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				}
+			}))
+			defer daemon.Close()
+			defer close(release)
+			runner := httptest.NewServer(drainRoute(daemon.URL))
+			defer runner.Close()
+
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, runner.URL+"/sandboxes/"+proxyTestSandboxID+"/drain", body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := runner.Client().Do(req)
+			if err != nil {
+				t.Errorf("drain request: %v", err)
+			} else {
+				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusBadRequest {
+					t.Errorf("status = %d, want 400", resp.StatusCode)
+				}
+			}
+			if got := calls.Load(); got != 0 {
+				t.Errorf("daemon calls = %d, want 0", got)
+			}
+			if got := waiting.Load(); got != 0 {
+				t.Errorf("handlers that wait in the daemon = %d, want 0", got)
+			}
+		})
+	}
+}
+
+// A drain request that http.NewRequest builds with a nil body declares no
+// body on HTTP/1 and on HTTP/2, so it reaches the daemon.
+func TestDrainWithNoBodyReachesTheDaemon(t *testing.T) {
+	for name, enableHTTP2 := range map[string]bool{"HTTP/1": false, "HTTP/2": true} {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int64
+			daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer daemon.Close()
+			runner := httptest.NewUnstartedServer(drainRoute(daemon.URL))
+			runner.EnableHTTP2 = enableHTTP2
+			runner.StartTLS()
+			defer runner.Close()
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, runner.URL+"/sandboxes/"+proxyTestSandboxID+"/drain", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := runner.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+
+			if usesHTTP2 := resp.ProtoMajor == 2; usesHTTP2 != enableHTTP2 {
+				t.Fatalf("protocol = %s", resp.Proto)
+			}
+			if resp.StatusCode != http.StatusNoContent {
+				t.Errorf("status = %d, want 204", resp.StatusCode)
+			}
+			if got := calls.Load(); got != 1 {
+				t.Errorf("daemon calls = %d, want 1", got)
+			}
+		})
+	}
+}
+
 // A daemon's answers are the guest's to choose. Following its redirect would point
 // the runner, and on a 307 or 308 the exec body, at anything the runner can reach;
 // relaying it would hand the choice to the API and its client.
@@ -493,8 +592,11 @@ func TestProxyHandlersForwardOnlyContentTypeToDaemon(t *testing.T) {
 			req.Header.Set("X-Forwarded-For", "203.0.113.7")
 			req.Header.Set("X-Injected", "1")
 			req.Header.Set("Traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
-			// Trailers only travel on a chunked body.
-			req.ContentLength = -1
+			// Trailers only travel on a chunked body. A request with no body
+			// stays without one, because a drain refuses a body.
+			if req.ContentLength != 0 {
+				req.ContentLength = -1
+			}
 			req.Trailer = http.Header{"X-Injected-Trailer": nil}
 			tc.handler(&fakeRuntime{daemonURL: daemon.URL}, proxyTestConfig(), metrics.NewRunnerRecorder(false)).ServeHTTP(httptest.NewRecorder(), req)
 

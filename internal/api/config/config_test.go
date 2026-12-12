@@ -91,7 +91,7 @@ func TestLoadAPIParsesDefaults(t *testing.T) {
 	}
 
 	if cfg.Postgres.LockPoolSize != 15 {
-		t.Errorf("expected Postgres.LockPoolSize 15 (concurrency 8 + 2 drain deletes + 5 request-path connections), got %d", cfg.Postgres.LockPoolSize)
+		t.Errorf("expected Postgres.LockPoolSize 15 (concurrency 8 + 2 drain deletes + 5 for the requests and the drain timeout sweep), got %d", cfg.Postgres.LockPoolSize)
 	}
 
 	if cfg.LogLevel != slog.LevelInfo {
@@ -558,7 +558,7 @@ func TestLoadAPIIdleSweepConcurrencyKeepsLockPoolAboveIt(t *testing.T) {
 		t.Fatalf("IdleSweepConcurrency: want 16, got %d", cfg.IdleSweepConcurrency)
 	}
 	if cfg.Postgres.LockPoolSize != 23 {
-		t.Fatalf("Postgres.LockPoolSize: want 23 (16 + 2 drain deletes + 5 request-path connections), got %d", cfg.Postgres.LockPoolSize)
+		t.Fatalf("Postgres.LockPoolSize: want 23 (16 + 2 drain deletes + 5 for the requests and the drain timeout sweep), got %d", cfg.Postgres.LockPoolSize)
 	}
 }
 

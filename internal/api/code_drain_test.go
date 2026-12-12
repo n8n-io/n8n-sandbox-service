@@ -54,8 +54,15 @@ func newTestCodeDrainer(t *testing.T) (*CodeDrainer, store.SandboxStore, context
 // Unix seconds, and returns its record.
 func seedDrainingSandbox(t *testing.T, s store.SandboxStore, runnerURL, controlAddr string, drainingSince int64) *store.SandboxRecord {
 	t.Helper()
+	return seedDrainingSandboxWithID(t, s, uuid.New().String(), runnerURL, controlAddr, drainingSince)
+}
+
+// seedDrainingSandboxWithID is seedDrainingSandbox for a sandbox with the id.
+// The SQLite store shares each sandbox lock between ids. staleID(0) to
+// staleID(4) have a lock each, so their deletes do not wait for each other.
+func seedDrainingSandboxWithID(t *testing.T, s store.SandboxStore, id, runnerURL, controlAddr string, drainingSince int64) *store.SandboxRecord {
+	t.Helper()
 	now := time.Now().Unix()
-	id := uuid.New().String()
 	if err := s.Create(&store.SandboxRecord{
 		ID:                    id,
 		Status:                "running",
@@ -528,8 +535,8 @@ func TestCodeDrainerBoundsTheDeletesNotTheDrains(t *testing.T) {
 	controlAddr := startFakeRunnerControl(t, fake)
 	drainer, s, _ := newTestCodeDrainer(t)
 	var records []*store.SandboxRecord
-	for range sandboxes {
-		records = append(records, seedDrainingSandbox(t, s, runner.URL, controlAddr, time.Now().Unix()))
+	for i := range sandboxes {
+		records = append(records, seedDrainingSandboxWithID(t, s, staleID(i), runner.URL, controlAddr, time.Now().Unix()))
 	}
 
 	returned := make(chan struct{})
@@ -606,10 +613,10 @@ func TestCodeDrainJobsEndWithTheContext(t *testing.T) {
 		runner := newDrainRunner(t, answerStatus(http.StatusNoContent))
 		drainer, s, cancel := newTestCodeDrainer(t)
 		var deleting []*store.SandboxRecord
-		for range config.CodeDrainDeleteConcurrency {
-			deleting = append(deleting, seedDrainingSandbox(t, s, runner.URL, controlAddr, time.Now().Unix()))
+		for i := range config.CodeDrainDeleteConcurrency {
+			deleting = append(deleting, seedDrainingSandboxWithID(t, s, staleID(i), runner.URL, controlAddr, time.Now().Unix()))
 		}
-		waiting := seedDrainingSandbox(t, s, runner.URL, controlAddr, time.Now().Unix())
+		waiting := seedDrainingSandboxWithID(t, s, staleID(config.CodeDrainDeleteConcurrency), runner.URL, controlAddr, time.Now().Unix())
 
 		drainer.Drain(deleting)
 		waitFor(t, "the deletes to reach their bound", func() bool {
