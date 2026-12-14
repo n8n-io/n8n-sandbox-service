@@ -6,9 +6,9 @@
 //	   reserve (admit)
 //	        |
 //	        v
-//	+--------------+  end   ID removed from the registry,
-//	|   reserved   |------> so the client can use it again
-//	+--------------+
+//	+--------------+  end              +--------------+
+//	|   reserved   |------------------>|   released   |  client can reuse the ID
+//	+--------------+                   +--------------+
 //	        | dispatched
 //	        v
 //	+--------------+  end (start failed or stream broke)
@@ -22,7 +22,7 @@
 //
 // What a DELETE does in each state:
 //
-//   - reserved: not found.
+//   - reserved or released: not found.
 //   - running: records the request. The handler removes the outputs when it
 //     publishes them.
 //   - publishing: waits for ended, then removes the outputs.
