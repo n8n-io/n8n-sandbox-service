@@ -47,7 +47,7 @@ type CodeDrainer struct {
 // NewCodeDrainer returns a drainer whose jobs end when ctx ends. It fails
 // without the runner TLS files of cfg, so that no drain goes out without the
 // client certificate.
-func NewCodeDrainer(ctx context.Context, s codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig) (*CodeDrainer, error) {
+func NewCodeDrainer(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig) (*CodeDrainer, error) {
 	transport, err := newRunnerTransport(cfg)
 	if err != nil {
 		return nil, err
@@ -57,7 +57,7 @@ func NewCodeDrainer(ctx context.Context, s codeSandboxStore, reg registry.Runner
 	}
 	return &CodeDrainer{
 		ctx:         ctx,
-		store:       s,
+		store:       sandboxStore,
 		registry:    reg,
 		config:      cfg,
 		runner:      &http.Client{Transport: transport, CheckRedirect: returnRedirect},

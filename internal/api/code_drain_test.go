@@ -27,10 +27,10 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/sandboxproxy"
 )
 
-func shrinkCodeDrainRetryPause(t *testing.T, d time.Duration) {
+func shrinkCodeDrainRetryPause(t *testing.T, pause time.Duration) {
 	t.Helper()
 	prev := codeDrainRetryPause
-	codeDrainRetryPause = d
+	codeDrainRetryPause = pause
 	t.Cleanup(func() { codeDrainRetryPause = prev })
 }
 
@@ -39,30 +39,30 @@ func shrinkCodeDrainRetryPause(t *testing.T, d time.Duration) {
 // the runners close.
 func newTestCodeDrainer(t *testing.T) (*CodeDrainer, store.SandboxStore, context.CancelFunc) {
 	t.Helper()
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	drainer, err := NewCodeDrainer(ctx, s, registry.New(45*time.Second), idleSweepConfig())
+	drainer, err := NewCodeDrainer(ctx, sandboxStore, registry.New(45*time.Second), idleSweepConfig())
 	if err != nil {
 		t.Fatalf("create drainer: %v", err)
 	}
-	return drainer, s, cancel
+	return drainer, sandboxStore, cancel
 }
 
 // seedDrainingSandbox saves a code sandbox that drains since drainingSince, in
 // Unix seconds, and returns its record.
-func seedDrainingSandbox(t *testing.T, s store.SandboxStore, runnerURL, controlAddr string, drainingSince int64) *store.SandboxRecord {
+func seedDrainingSandbox(t *testing.T, sandboxStore store.SandboxStore, runnerURL, controlAddr string, drainingSince int64) *store.SandboxRecord {
 	t.Helper()
-	return seedDrainingSandboxWithID(t, s, uuid.New().String(), runnerURL, controlAddr, drainingSince)
+	return seedDrainingSandboxWithID(t, sandboxStore, uuid.New().String(), runnerURL, controlAddr, drainingSince)
 }
 
 // seedDrainingSandboxWithID is seedDrainingSandbox for a sandbox with the id.
 // The SQLite store shares each sandbox lock between ids. staleID(0) to
 // staleID(4) have a lock each, so their deletes do not wait for each other.
-func seedDrainingSandboxWithID(t *testing.T, s store.SandboxStore, id, runnerURL, controlAddr string, drainingSince int64) *store.SandboxRecord {
+func seedDrainingSandboxWithID(t *testing.T, sandboxStore store.SandboxStore, id, runnerURL, controlAddr string, drainingSince int64) *store.SandboxRecord {
 	t.Helper()
 	now := time.Now().Unix()
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID:                    id,
 		Status:                "running",
 		CreatedAt:             now,
@@ -78,7 +78,7 @@ func seedDrainingSandboxWithID(t *testing.T, s store.SandboxStore, id, runnerURL
 	}); err != nil {
 		t.Fatalf("seed draining sandbox: %v", err)
 	}
-	return mustGet(t, s, id)
+	return mustGet(t, sandboxStore, id)
 }
 
 // startJob runs the job of rec. It returns a channel that is closed when the
@@ -127,7 +127,7 @@ func newDrainRunner(t *testing.T, rest http.HandlerFunc, answers ...http.Handler
 	return runner
 }
 
-func (r *drainRunner) serve(w http.ResponseWriter, req *http.Request) {
+func (r *drainRunner) serve(writer http.ResponseWriter, req *http.Request) {
 	body, _ := io.ReadAll(req.Body)
 	r.mu.Lock()
 	r.seen = append(r.seen, seenDrain{
@@ -143,7 +143,7 @@ func (r *drainRunner) serve(w http.ResponseWriter, req *http.Request) {
 		answer, r.answers = r.answers[0], r.answers[1:]
 	}
 	r.mu.Unlock()
-	answer(w, req)
+	answer(writer, req)
 }
 
 func (r *drainRunner) drains() []seenDrain {
@@ -157,9 +157,9 @@ func answerStatus(code int) http.HandlerFunc {
 }
 
 // answerGone answers like a runner that no longer has the sandbox.
-func answerGone(w http.ResponseWriter, _ *http.Request) {
-	sandboxproxy.MarkSandboxGone(w.Header())
-	w.WriteHeader(http.StatusNotFound)
+func answerGone(writer http.ResponseWriter, _ *http.Request) {
+	sandboxproxy.MarkSandboxGone(writer.Header())
+	writer.WriteHeader(http.StatusNotFound)
 }
 
 // answerNothing closes the connection without an answer.
@@ -182,10 +182,10 @@ type lockedBuffer struct {
 	buf bytes.Buffer
 }
 
-func (b *lockedBuffer) Write(p []byte) (int, error) {
+func (b *lockedBuffer) Write(data []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.buf.Write(p)
+	return b.buf.Write(data)
 }
 
 func (b *lockedBuffer) String() string {
@@ -240,12 +240,12 @@ func TestCodeDrainerDeletesASandboxThatDrained(t *testing.T) {
 			logs := captureDebugLogs(t)
 			fake := &fakeSandboxControl{}
 			runner := newDrainRunner(t, answerStatus(http.StatusServiceUnavailable), answer)
-			drainer, s, _ := newTestCodeDrainer(t)
-			rec := seedDrainingSandbox(t, s, runner.URL, startFakeRunnerControl(t, fake), time.Now().Unix())
+			drainer, sandboxStore, _ := newTestCodeDrainer(t)
+			rec := seedDrainingSandbox(t, sandboxStore, runner.URL, startFakeRunnerControl(t, fake), time.Now().Unix())
 
 			drainer.Drain([]*store.SandboxRecord{rec})
 
-			waitFor(t, "the record to go", func() bool { return mustGet(t, s, rec.ID) == nil })
+			waitFor(t, "the record to go", func() bool { return mustGet(t, sandboxStore, rec.ID) == nil })
 			if _, deleted := fake.calls(); !slices.Equal(deleted, []string{rec.ID}) {
 				t.Fatalf("runner deletes = %v, want [%s]", deleted, rec.ID)
 			}
@@ -286,13 +286,13 @@ func TestCodeDrainJobSendsAFailedDrainAgainAfterThePause(t *testing.T) {
 			shrinkCodeDrainRetryPause(t, pause)
 			fake := &fakeSandboxControl{}
 			deletedAtSecondDrain := make(chan []string, 1)
-			runner := newDrainRunner(t, answerStatus(http.StatusServiceUnavailable), failure, func(w http.ResponseWriter, _ *http.Request) {
+			runner := newDrainRunner(t, answerStatus(http.StatusServiceUnavailable), failure, func(writer http.ResponseWriter, _ *http.Request) {
 				_, deleted := fake.calls()
 				deletedAtSecondDrain <- deleted
-				w.WriteHeader(http.StatusNoContent)
+				writer.WriteHeader(http.StatusNoContent)
 			})
-			drainer, s, _ := newTestCodeDrainer(t)
-			rec := seedDrainingSandbox(t, s, runner.URL, startFakeRunnerControl(t, fake), time.Now().Unix())
+			drainer, sandboxStore, _ := newTestCodeDrainer(t)
+			rec := seedDrainingSandbox(t, sandboxStore, runner.URL, startFakeRunnerControl(t, fake), time.Now().Unix())
 
 			waitClosed(t, "the job to end", startJob(drainer, rec))
 
@@ -306,7 +306,7 @@ func TestCodeDrainJobSendsAFailedDrainAgainAfterThePause(t *testing.T) {
 			if gap := drains[1].at.Sub(drains[0].at); gap < pause {
 				t.Fatalf("second drain came %s after the first, want %s or more", gap, pause)
 			}
-			if rec := mustGet(t, s, rec.ID); rec != nil {
+			if rec := mustGet(t, sandboxStore, rec.ID); rec != nil {
 				t.Fatalf("record still present after the second drain: %+v", rec)
 			}
 		})
@@ -318,9 +318,9 @@ func TestCodeDrainJobSendsAFailedDrainAgainAfterThePause(t *testing.T) {
 func TestCodeDrainJobFollowsNoRedirect(t *testing.T) {
 	shrinkCodeDrainRetryPause(t, 10*time.Millisecond)
 	var redirected atomic.Int32
-	elsewhere := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	elsewhere := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		redirected.Add(1)
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 	fake := &fakeSandboxControl{}
 	runner := newDrainRunner(t, answerStatus(http.StatusNoContent), func(w http.ResponseWriter, req *http.Request) {
@@ -344,9 +344,9 @@ func TestCodeDrainJobFollowsNoRedirect(t *testing.T) {
 func TestCodeDrainJobSendsNoDrainToARunnerWithoutHTTPS(t *testing.T) {
 	logs := captureDebugLogs(t)
 	var requests atomic.Int32
-	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	plain := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(plain.Close)
 	fake := &fakeSandboxControl{}
@@ -430,13 +430,13 @@ func TestCodeDrainJobTriesAFailedDeleteAgain(t *testing.T) {
 	fake := &fakeSandboxControl{}
 	fake.failDeletes(status.Error(codes.Internal, "delete failed"))
 	runner := newDrainRunner(t, answerStatus(http.StatusNoContent))
-	drainer, s, _ := newTestCodeDrainer(t)
-	rec := seedDrainingSandbox(t, s, runner.URL, startFakeRunnerControl(t, fake), time.Now().Unix())
+	drainer, sandboxStore, _ := newTestCodeDrainer(t)
+	rec := seedDrainingSandbox(t, sandboxStore, runner.URL, startFakeRunnerControl(t, fake), time.Now().Unix())
 
 	ended := startJob(drainer, rec)
 
 	waitFor(t, "a second drain after the failed delete", func() bool { return len(runner.drains()) >= 2 })
-	if mustGet(t, s, rec.ID) == nil {
+	if mustGet(t, sandboxStore, rec.ID) == nil {
 		t.Fatal("record deleted, want it kept while the runner delete fails")
 	}
 	_, events := logs()
@@ -446,7 +446,7 @@ func TestCodeDrainJobTriesAFailedDeleteAgain(t *testing.T) {
 
 	fake.failDeletes(nil)
 	waitClosed(t, "the job to end", ended)
-	if rec := mustGet(t, s, rec.ID); rec != nil {
+	if rec := mustGet(t, sandboxStore, rec.ID); rec != nil {
 		t.Fatalf("record still present after the delete went through: %+v", rec)
 	}
 }
@@ -456,8 +456,8 @@ func TestCodeDrainJobTriesAFailedDeleteAgain(t *testing.T) {
 func TestCodeDrainJobKeepsASandboxThatIsNoMoreDraining(t *testing.T) {
 	fake := &fakeSandboxControl{}
 	runner := newDrainRunner(t, answerStatus(http.StatusNoContent))
-	drainer, s, _ := newTestCodeDrainer(t)
-	notDraining := seedDrainingSandbox(t, s, runner.URL, startFakeRunnerControl(t, fake), 0)
+	drainer, sandboxStore, _ := newTestCodeDrainer(t)
+	notDraining := seedDrainingSandbox(t, sandboxStore, runner.URL, startFakeRunnerControl(t, fake), 0)
 	outOfDate := *notDraining
 	outOfDate.DrainingSince = time.Now().Unix()
 
@@ -466,7 +466,7 @@ func TestCodeDrainJobKeepsASandboxThatIsNoMoreDraining(t *testing.T) {
 	if _, deleted := fake.calls(); len(deleted) != 0 {
 		t.Fatalf("runner deletes = %v, want none", deleted)
 	}
-	if mustGet(t, s, notDraining.ID) == nil {
+	if mustGet(t, sandboxStore, notDraining.ID) == nil {
 		t.Fatal("record deleted, want it kept")
 	}
 	if drains := runner.drains(); len(drains) != 1 {
@@ -481,10 +481,10 @@ func TestCodeDrainJobEndsAtTheDrainTimeoutWithoutADelete(t *testing.T) {
 	fake := &fakeSandboxControl{}
 	left := make(chan struct{})
 	runner := newDrainRunner(t, holdDrain(left))
-	drainer, s, _ := newTestCodeDrainer(t)
+	drainer, sandboxStore, _ := newTestCodeDrainer(t)
 	// In whole seconds, so the timeout comes 1 to 2 seconds from now.
 	drainingSince := time.Now().Add(2*time.Second - codeDrainTimeout).Unix()
-	rec := seedDrainingSandbox(t, s, runner.URL, startFakeRunnerControl(t, fake), drainingSince)
+	rec := seedDrainingSandbox(t, sandboxStore, runner.URL, startFakeRunnerControl(t, fake), drainingSince)
 
 	waitClosed(t, "the job to end", startJob(drainer, rec))
 
@@ -492,7 +492,7 @@ func TestCodeDrainJobEndsAtTheDrainTimeoutWithoutADelete(t *testing.T) {
 	if _, deleted := fake.calls(); len(deleted) != 0 {
 		t.Fatalf("runner deletes = %v, want none", deleted)
 	}
-	if mustGet(t, s, rec.ID) == nil {
+	if mustGet(t, sandboxStore, rec.ID) == nil {
 		t.Fatal("record deleted, want it left to the drain timeout sweep")
 	}
 	if text, _ := logs(); strings.Contains(text, rec.ID) {
@@ -507,22 +507,22 @@ func TestCodeDrainerBoundsTheDeletesNotTheDrains(t *testing.T) {
 
 	var drainsInProgress atomic.Int32
 	releaseDrains := make(chan struct{})
-	runner := newDrainRunner(t, func(w http.ResponseWriter, req *http.Request) {
+	runner := newDrainRunner(t, func(writer http.ResponseWriter, req *http.Request) {
 		drainsInProgress.Add(1)
 		select {
 		case <-releaseDrains:
 		case <-req.Context().Done():
 		}
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	})
 	var deletesInProgress, peak atomic.Int32
 	releaseDeletes := make(chan struct{})
 	fake := &fakeSandboxControl{deleteHook: func(ctx context.Context) {
-		n := deletesInProgress.Add(1)
+		count := deletesInProgress.Add(1)
 		defer deletesInProgress.Add(-1)
 		for {
-			p := peak.Load()
-			if n <= p || peak.CompareAndSwap(p, n) {
+			currentPeak := peak.Load()
+			if count <= currentPeak || peak.CompareAndSwap(currentPeak, count) {
 				break
 			}
 		}
@@ -532,10 +532,10 @@ func TestCodeDrainerBoundsTheDeletesNotTheDrains(t *testing.T) {
 		}
 	}}
 	controlAddr := startFakeRunnerControl(t, fake)
-	drainer, s, _ := newTestCodeDrainer(t)
+	drainer, sandboxStore, _ := newTestCodeDrainer(t)
 	var records []*store.SandboxRecord
 	for i := range sandboxes {
-		records = append(records, seedDrainingSandboxWithID(t, s, staleID(i), runner.URL, controlAddr, time.Now().Unix()))
+		records = append(records, seedDrainingSandboxWithID(t, sandboxStore, staleID(i), runner.URL, controlAddr, time.Now().Unix()))
 	}
 
 	returned := make(chan struct{})
@@ -557,7 +557,7 @@ func TestCodeDrainerBoundsTheDeletesNotTheDrains(t *testing.T) {
 	close(releaseDeletes)
 
 	waitFor(t, "every record to go", func() bool {
-		left, err := s.List(store.KindFilter(store.KindCode))
+		left, err := sandboxStore.List(store.KindFilter(store.KindCode))
 		return err == nil && len(left) == 0
 	})
 	if got := peak.Load(); got != config.CodeDrainDeleteConcurrency {
@@ -610,12 +610,12 @@ func TestCodeDrainJobsEndWithTheContext(t *testing.T) {
 		}}
 		controlAddr := startFakeRunnerControl(t, fake)
 		runner := newDrainRunner(t, answerStatus(http.StatusNoContent))
-		drainer, s, cancel := newTestCodeDrainer(t)
+		drainer, sandboxStore, cancel := newTestCodeDrainer(t)
 		var deleting []*store.SandboxRecord
 		for i := range config.CodeDrainDeleteConcurrency {
-			deleting = append(deleting, seedDrainingSandboxWithID(t, s, staleID(i), runner.URL, controlAddr, time.Now().Unix()))
+			deleting = append(deleting, seedDrainingSandboxWithID(t, sandboxStore, staleID(i), runner.URL, controlAddr, time.Now().Unix()))
 		}
-		waiting := seedDrainingSandboxWithID(t, s, staleID(config.CodeDrainDeleteConcurrency), runner.URL, controlAddr, time.Now().Unix())
+		waiting := seedDrainingSandboxWithID(t, sandboxStore, staleID(config.CodeDrainDeleteConcurrency), runner.URL, controlAddr, time.Now().Unix())
 
 		drainer.Drain(deleting)
 		waitFor(t, "the deletes to reach their bound", func() bool {
@@ -636,7 +636,7 @@ func TestCodeDrainJobsEndWithTheContext(t *testing.T) {
 		if _, deleted := fake.calls(); slices.Contains(deleted, waiting.ID) {
 			t.Fatalf("runner deletes = %v, want the sandbox that waited left out", deleted)
 		}
-		if mustGet(t, s, waiting.ID) == nil {
+		if mustGet(t, sandboxStore, waiting.ID) == nil {
 			t.Fatal("record of the sandbox that waited deleted, want it kept")
 		}
 	})
@@ -645,9 +645,9 @@ func TestCodeDrainJobsEndWithTheContext(t *testing.T) {
 		logs := captureDebugLogs(t)
 		fake := &fakeSandboxControl{}
 		runner := newDrainRunner(t, answerStatus(http.StatusNoContent))
-		drainer, s, cancel := newTestCodeDrainer(t)
-		rec := seedDrainingSandbox(t, s, runner.URL, startFakeRunnerControl(t, fake), time.Now().Unix())
-		unlock, err := s.LockSandbox(context.Background(), rec.ID)
+		drainer, sandboxStore, cancel := newTestCodeDrainer(t)
+		rec := seedDrainingSandbox(t, sandboxStore, runner.URL, startFakeRunnerControl(t, fake), time.Now().Unix())
+		unlock, err := sandboxStore.LockSandbox(context.Background(), rec.ID)
 		if err != nil {
 			t.Fatalf("lock sandbox: %v", err)
 		}
