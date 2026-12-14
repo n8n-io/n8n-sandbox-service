@@ -281,7 +281,17 @@ func TestGatewayServesOnlyTheConfiguredSandboxKinds(t *testing.T) {
 		{http.MethodGet, "/sandboxes/not-a-uuid"},
 		{http.MethodDelete, "/sandboxes/not-a-uuid"},
 		{http.MethodPost, "/sandboxes/not-a-uuid/executions"},
+		{http.MethodGet, "/sandboxes/not-a-uuid/executions/e_1"},
+		{http.MethodDelete, "/sandboxes/not-a-uuid/executions/e_1"},
+		{http.MethodPost, "/sandboxes/not-a-uuid/files/copy"},
+		{http.MethodPost, "/sandboxes/not-a-uuid/files/move"},
 		{http.MethodGet, "/sandboxes/not-a-uuid/files"},
+		{http.MethodGet, "/sandboxes/not-a-uuid/files/content"},
+		{http.MethodPut, "/sandboxes/not-a-uuid/files"},
+		{http.MethodPost, "/sandboxes/not-a-uuid/files"},
+		{http.MethodPost, "/sandboxes/not-a-uuid/files/archive"},
+		{http.MethodDelete, "/sandboxes/not-a-uuid/files"},
+		{http.MethodPost, "/sandboxes/not-a-uuid/mkdir"},
 		{http.MethodGet, "/sandboxes/not-a-uuid/stat"},
 	}
 
