@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Firecracker rootfs template (rootfs.ext4 + vmlinux) from a sandbox
-# OCI image (same userspace as Dockerfile.sandbox) plus a Firecracker CI kernel.
+# OCI image (Dockerfile.sandbox or Dockerfile.code-base) plus a Firecracker CI kernel.
 # Used by e2e VM setup and golden-build bundle consumers.
 set -euo pipefail
 
@@ -91,6 +91,20 @@ ensure_sandbox_user() {
 	# sandbox home so daemon (drops to uid 1000) can write workspace/skills/etc.
 	maybe_sudo chown -R 1000:1000 "$rootfs_dir/home/user"
 	maybe_sudo install -d -m 1777 -o root -g root "$rootfs_dir/tmp"
+}
+
+# The code daemon runs as uid 1000 and writes task files to /work. Only the
+# code base image has /work, with the same owner and mode. A symlink is refused:
+# root would follow it out of the staged tree, onto the host.
+restore_code_work_dir() {
+	local rootfs_dir=$1
+	if maybe_sudo test -L "$rootfs_dir/work"; then
+		echo "ERROR: /work in the image is a symlink" >&2
+		exit 1
+	fi
+	if maybe_sudo test -d "$rootfs_dir/work"; then
+		maybe_sudo install -d -m 0700 -o 1000 -g 1000 "$rootfs_dir/work"
+	fi
 }
 
 unpack_sandbox_image() {
@@ -227,6 +241,7 @@ fi
 # afterward — the guest daemon drops to uid 1000 and must be able to write workspace.
 maybe_sudo chown -R root:root "$rootfs_dir"
 ensure_sandbox_user "$rootfs_dir"
+restore_code_work_dir "$rootfs_dir"
 seed_resolv_conf "$rootfs_dir"
 
 used_mb="$(maybe_sudo du -sm "$rootfs_dir" | awk '{print $1}')"

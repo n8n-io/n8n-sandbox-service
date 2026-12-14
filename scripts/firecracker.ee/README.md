@@ -12,7 +12,7 @@ code (see `AGENTS.md`).
 | `check-firecracker-advisories.sh` | Report published advisories unfixed at the pin and a pinned line outside upstream's patch window (weekly workflow, not in the bundle) |
 | `firecracker-ci-assets.sh` | Download the pinned `vmlinux` from Firecracker's weekly CI builds, verify its SHA-256 |
 | `bump-firecracker-kernel.sh` | Move that pin to the newest same-line kernel in those builds (weekly workflow, not in the bundle) |
-| `build-rootfs-template.sh` | `rootfs.ext4` from sandbox OCI image + `vmlinux` |
+| `build-rootfs-template.sh` | `rootfs.ext4` from the sandbox or code base OCI image + `vmlinux` |
 | `configure-host-nat.sh` | Host MASQUERADE / FORWARD for `fc-veth+` |
 | `create-golden-snapshot.sh` | Host-local golden snapshot (injects daemon as PID 1) |
 | `setup-firecracker-e2e-vm.sh` | Full e2e VM bootstrap (uses the scripts above) |
