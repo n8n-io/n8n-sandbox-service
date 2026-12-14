@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +47,22 @@ func TestStreamFlushesThroughTerminal(t *testing.T) {
 	daemon.Handler().ServeHTTP(recorder, taskRequest(t, `{"taskId":"quiet","timeoutMs":60000}`, nil))
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("duplicate status = %d", recorder.Code)
+	}
+}
+
+func TestFailedRuntimeStartupReleasesTaskResources(t *testing.T) {
+	daemon := testDaemon(t, Config{RuntimeCommand: []string{filepath.Join(t.TempDir(), "missing")}})
+	for range 2 {
+		response := httptest.NewRecorder()
+		daemon.Handler().ServeHTTP(response, taskRequest(t, `{"taskId":"retry","timeoutMs":60000}`, nil))
+		finishTask(t, json.NewDecoder(response.Body), "crashed")
+		entries, err := os.ReadDir(daemon.cfg.WorkDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 0 || len(daemon.lanes) != 0 {
+			t.Fatalf("after failed startup: files = %v, occupied lanes = %daemon", entries, len(daemon.lanes))
+		}
 	}
 }
 

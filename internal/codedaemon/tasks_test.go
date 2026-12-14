@@ -2,8 +2,33 @@ package codedaemon
 
 import (
 	"errors"
+	"os"
 	"testing"
 )
+
+func TestTaskEndAfterPartialDirectorySetup(t *testing.T) {
+	registry := newTaskRegistry()
+	task, err := registry.reserve(taskSpec{TaskID: "partial"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lanes := make(chan struct{}, 2)
+	lanes <- struct{}{}
+	task.holdLane(lanes)
+	dir := t.TempDir() // No output directory.
+	if err := task.attachDir(dir); !errors.Is(err, errOpenOutputDir) {
+		t.Fatalf("attachDir = %v", err)
+	}
+	task.end()
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("task directory after cleanup: %v", err)
+	}
+	lanes <- struct{}{} // Another task took a lane.
+	task.end()
+	if len(lanes) != 1 {
+		t.Fatalf("occupied lanes after repeated cleanup = %d", len(lanes))
+	}
+}
 
 func TestTaskRequestDelete(t *testing.T) {
 	for name, tc := range map[string]struct {
