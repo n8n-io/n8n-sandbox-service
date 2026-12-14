@@ -1,0 +1,48 @@
+internal/codedaemon/protocol.go
+  h_8fb27e0cdf6d1e 1-77
+internal/codedaemon/tasks.go
+  h_8fb27e0cdf6d1e 1-2,3-8,9-11,12-24,25,26-27,28-29,30-33,34,35,36-39,40,41-43,44-46,47-48,49-50,51-63,64,65-66,67,68,69-70,71-72,73-80,81-82,83-92,90,93,94,95-98,99,100-102,103-104,105-106,107,108-120,121-122,123-124,125,126-129,130,131-133,134,135,136-142,143,144-151,152,153-155,156,157-165,166,167,168-169,170-174,175,176,177,178-179,180,181-182,183
+internal/codedaemon/worker_control.go
+  h_8fb27e0cdf6d1e 1-2
+e2e/code-runtime/Dockerfile
+  h_8fb27e0cdf6d1e 3
+e2e/code-runtime/runtime.cjs
+  h_8fb27e0cdf6d1e 3-8
+internal/codedaemon/admission.go
+  h_8fb27e0cdf6d1e 31-35,46,51,56,58-59,62,69,71,74
+internal/codedaemon/daemon.go
+  h_8fb27e0cdf6d1e 18,38-41
+internal/codedaemon/execution.go
+  h_8fb27e0cdf6d1e 8,15-23,25-26,32,34-38,52-54,58-63,113,147-164,166-171,179,181-182,192-193,195-199,205,208-209,211-214
+internal/codedaemon/handle_cancel.go
+  h_8fb27e0cdf6d1e 14,15-16,18,20-22,25-26,30,31-32
+internal/codedaemon/handle_cancel_test.go
+  h_8fb27e0cdf6d1e 95,98-101,103-108,110-130,200,206,211,214,254,257-258,273,283,286-287
+internal/codedaemon/handle_task.go
+  h_8fb27e0cdf6d1e 28-29,74,78-80,81,83-85,86,88-89,91-92,96,99,104-105
+internal/codedaemon/staging_test.go
+  h_8fb27e0cdf6d1e 135,165
+internal/codedaemon/supervisor.go
+  h_8fb27e0cdf6d1e 2,90-93
+internal/codedaemon/supervisor_test.go
+  h_8fb27e0cdf6d1e 14-15,18-20,22-23,25-26
+internal/codedaemon/tasks_test.go
+  h_8fb27e0cdf6d1e 1-9,10,11-13,14-17,18-42,43-44,45-46,47-50,51-57,58-61,62-70
+internal/codedaemon/worker_test.go
+  h_8fb27e0cdf6d1e 139-140,219
+internal/codedaemon/doc.go
+  h_8fb27e0cdf6d1e 5-6
+internal/codedaemon/worker.go
+  h_8fb27e0cdf6d1e 33-35,160-161,164-168,192,197,200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2da3a5b7e75b86f86015fc2d2a1c878e064382e9",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

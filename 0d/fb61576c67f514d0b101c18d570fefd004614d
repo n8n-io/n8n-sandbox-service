@@ -1,0 +1,14 @@
+internal/codedaemon/worker.go
+  h_8fb27e0cdf6d1e 139,145,154,157,160-161,164,176,184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0dfb61576c67f514d0b101c18d570fefd004614d",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
