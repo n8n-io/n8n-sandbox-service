@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -76,10 +77,36 @@ func stringConstantsByName(files []*ast.File) map[string]ast.Expr {
 	return constantsByName
 }
 
-// routeResolver evaluates the first argument of a Handle call.
+const modulePrefix = "github.com/n8n-io/sandbox-service/"
+
+// routeResolver evaluates the first argument of a Handle call in one file.
 type routeResolver struct {
-	constantsByName         map[string]ast.Expr
-	constantsByPackageAlias map[string]map[string]ast.Expr
+	t               *testing.T
+	fileSet         *token.FileSet
+	constantsByName map[string]ast.Expr
+	// importDirsByName holds the directory of each module package the file
+	// imports, by the name the file uses for it.
+	importDirsByName map[string]string
+}
+
+func newRouteResolver(t *testing.T, fileSet *token.FileSet, constantsByName map[string]ast.Expr, file *ast.File) routeResolver {
+	importDirsByName := map[string]string{}
+	for _, spec := range file.Imports {
+		importPath, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		relativePath, ok := strings.CutPrefix(importPath, modulePrefix)
+		if !ok {
+			continue
+		}
+		name := path.Base(relativePath)
+		if spec.Name != nil {
+			name = spec.Name.Name
+		}
+		importDirsByName[name] = filepath.Join("../..", relativePath)
+	}
+	return routeResolver{t: t, fileSet: fileSet, constantsByName: constantsByName, importDirsByName: importDirsByName}
 }
 
 func (resolver routeResolver) resolve(expr ast.Expr) (string, error) {
@@ -102,11 +129,15 @@ func (resolver routeResolver) resolve(expr ast.Expr) (string, error) {
 		if !ok {
 			return "", fmt.Errorf("unsupported selector")
 		}
-		constant, ok := resolver.constantsByPackageAlias[alias.Name][node.Sel.Name]
+		dir, ok := resolver.importDirsByName[alias.Name]
 		if !ok {
-			return "", fmt.Errorf("%s.%s is not a string constant of a subpackage", alias.Name, node.Sel.Name)
+			return "", fmt.Errorf("%s is not a package of this module that the file imports", alias.Name)
 		}
-		return resolver.resolve(constant)
+		literal, ok := stringConstantsByName(parseDir(resolver.t, resolver.fileSet, dir))[node.Sel.Name].(*ast.BasicLit)
+		if !ok || literal.Kind != token.STRING {
+			return "", fmt.Errorf("%s.%s is not a string literal constant", alias.Name, node.Sel.Name)
+		}
+		return strconv.Unquote(literal.Value)
 	case *ast.BinaryExpr:
 		if node.Op != token.ADD {
 			return "", fmt.Errorf("unsupported operator %s", node.Op)
@@ -129,22 +160,12 @@ func (resolver routeResolver) resolve(expr ast.Expr) (string, error) {
 func registeredRoutes(t *testing.T) []string {
 	t.Helper()
 	fileSet := token.NewFileSet()
-	resolver := routeResolver{
-		constantsByName:         stringConstantsByName(parseDir(t, fileSet, ".")),
-		constantsByPackageAlias: map[string]map[string]ast.Expr{},
-	}
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			resolver.constantsByPackageAlias[entry.Name()] = stringConstantsByName(parseDir(t, fileSet, entry.Name()))
-		}
-	}
+	files := parseDir(t, fileSet, ".")
+	constantsByName := stringConstantsByName(files)
 
 	var patterns []string
-	for _, file := range parseDir(t, fileSet, ".") {
+	for _, file := range files {
+		resolver := newRouteResolver(t, fileSet, constantsByName, file)
 		ast.Inspect(file, func(node ast.Node) bool {
 			call, ok := node.(*ast.CallExpr)
 			if !ok {
@@ -157,7 +178,7 @@ func registeredRoutes(t *testing.T) []string {
 			position := fileSet.Position(call.Pos())
 			pattern, err := resolver.resolve(call.Args[0])
 			if err != nil {
-				t.Errorf("%s: cannot read the route pattern of this %s call: %v: use a string literal or a string constant", position, selector.Sel.Name, err)
+				t.Errorf("%s: cannot read the route pattern of this %s call: %v: use a string literal, a string constant of the package, a string literal constant of another package of this module as name.Constant, or a + of these", position, selector.Sel.Name, err)
 				return true
 			}
 			if !docsRoutePattern.MatchString(pattern) {
