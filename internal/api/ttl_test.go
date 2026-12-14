@@ -391,26 +391,26 @@ func TestIdleSeconds(t *testing.T) {
 // The stop sweep counts an orphan as acted only when the store deleted its
 // record.
 func TestIdleStopSweepCountsNoOrphanWhoseRecordStays(t *testing.T) {
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg, reg := idleSweepConfig(), registry.New(45*time.Second)
 	reg.Remove("runner-gone")
 	const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	now := time.Now().Add(orphanReapBuffer(cfg))
 	stale := now.Add(-cfg.IdleStopAfter - activityLag(cfg) - time.Second).Unix()
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: id, Status: "running", CreatedAt: stale, LastActiveAt: stale,
 		RunnerID: "runner-gone", TenantID: store.AdminTenantID, Kind: store.KindGeneral,
 	}); err != nil {
 		t.Fatalf("seed sandbox: %v", err)
 	}
 
-	stats := sweepIdleStopSandboxes(context.Background(), deleteFailingStore{s}, reg, cfg, runnerControlTLS(cfg), now)
+	stats := sweepIdleStopSandboxes(context.Background(), deleteFailingStore{sandboxStore}, reg, cfg, runnerControlTLS(cfg), now)
 	if stats.acted != 0 {
 		t.Fatalf("stats = %+v, want no sandbox acted while the record stays", stats)
 	}
 
-	stats = sweepIdleStopSandboxes(context.Background(), s, reg, cfg, runnerControlTLS(cfg), now)
-	if stats.acted != 1 || mustGet(t, s, id) != nil {
+	stats = sweepIdleStopSandboxes(context.Background(), sandboxStore, reg, cfg, runnerControlTLS(cfg), now)
+	if stats.acted != 1 || mustGet(t, sandboxStore, id) != nil {
 		t.Fatalf("stats = %+v, want the orphan acted and its record gone", stats)
 	}
 }

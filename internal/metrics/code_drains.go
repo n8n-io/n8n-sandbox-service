@@ -77,10 +77,10 @@ func (r *APIRecorder) CodeDrainsEndedCount(result string) float64 {
 	return testutil.ToFloat64(r.codeDrainsEnded.WithLabelValues(result))
 }
 
-// SetDrainingCodeSandboxes registers a scrape-time gauge that calls f to read
-// the number of code sandboxes that are draining. Safe to call exactly once
-// per recorder.
-func (r *APIRecorder) SetDrainingCodeSandboxes(f func() float64) {
+// SetDrainingCodeSandboxes registers a scrape-time gauge that calls
+// countDraining to read the number of code sandboxes that are draining. Safe
+// to call exactly once per recorder.
+func (r *APIRecorder) SetDrainingCodeSandboxes(countDraining func() float64) {
 	if r == nil || r.reg == nil {
 		return
 	}
@@ -91,6 +91,6 @@ func (r *APIRecorder) SetDrainingCodeSandboxes(f func() float64) {
 			Help:        "Current number of draining code sandboxes in the API store.",
 			ConstLabels: prometheus.Labels{"role": RoleAPI},
 		},
-		f,
+		countDraining,
 	))
 }

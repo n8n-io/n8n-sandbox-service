@@ -138,15 +138,15 @@ func TestAPIRecorderScrapeIncludesExpectedFamilies(t *testing.T) {
 }
 
 func TestAPIRecorderCountsCodeDrains(t *testing.T) {
-	r := NewAPIRecorder(true)
-	r.SetDrainingCodeSandboxes(func() float64 { return 4 })
-	r.ObserveCodeDrainsStarted(3)
-	r.ObserveCodeDrainsStarted(0)
-	r.ObserveCodeDrainEnded(CodeDrainResultDrained)
-	r.ObserveCodeDrainEnded(CodeDrainResultDrained)
-	r.ObserveCodeDrainEnded(CodeDrainResultTimeout)
+	recorder := NewAPIRecorder(true)
+	recorder.SetDrainingCodeSandboxes(func() float64 { return 4 })
+	recorder.ObserveCodeDrainsStarted(3)
+	recorder.ObserveCodeDrainsStarted(0)
+	recorder.ObserveCodeDrainEnded(CodeDrainResultDrained)
+	recorder.ObserveCodeDrainEnded(CodeDrainResultDrained)
+	recorder.ObserveCodeDrainEnded(CodeDrainResultTimeout)
 
-	if got := r.CodeDrainsStartedCount(); got != 3 {
+	if got := recorder.CodeDrainsStartedCount(); got != 3 {
 		t.Errorf("code_sandbox_drains_started_total = %v, want 3", got)
 	}
 	for result, want := range map[string]float64{
@@ -154,11 +154,11 @@ func TestAPIRecorderCountsCodeDrains(t *testing.T) {
 		CodeDrainResultTimeout: 1,
 		CodeDrainResultOther:   0,
 	} {
-		if got := r.CodeDrainsEndedCount(result); got != want {
+		if got := recorder.CodeDrainsEndedCount(result); got != want {
 			t.Errorf("code_sandbox_drains_ended_total{result=%q} = %v, want %v", result, got, want)
 		}
 	}
-	body := scrape(t, r.Registry())
+	body := scrape(t, recorder.Registry())
 	for _, want := range []string{
 		`sandbox_code_sandbox_drains_started_total{role="api"} 3`,
 		`sandbox_code_sandbox_drains_ended_total{result="drained",role="api"} 2`,
@@ -173,14 +173,14 @@ func TestAPIRecorderCountsCodeDrains(t *testing.T) {
 
 // A nil recorder and a disabled recorder record no code drain.
 func TestAPIRecorderWithoutMetricsRecordsNoCodeDrain(t *testing.T) {
-	for name, r := range map[string]*APIRecorder{"nil": nil, "disabled": NewAPIRecorder(false)} {
-		r.ObserveCodeDrainsStarted(2)
-		r.ObserveCodeDrainEnded(CodeDrainResultOther)
-		r.SetDrainingCodeSandboxes(func() float64 { return 1 })
-		if got := r.CodeDrainsStartedCount(); got != 0 {
+	for name, recorder := range map[string]*APIRecorder{"nil": nil, "disabled": NewAPIRecorder(false)} {
+		recorder.ObserveCodeDrainsStarted(2)
+		recorder.ObserveCodeDrainEnded(CodeDrainResultOther)
+		recorder.SetDrainingCodeSandboxes(func() float64 { return 1 })
+		if got := recorder.CodeDrainsStartedCount(); got != 0 {
 			t.Errorf("%s recorder: drains started = %v, want 0", name, got)
 		}
-		if got := r.CodeDrainsEndedCount(CodeDrainResultOther); got != 0 {
+		if got := recorder.CodeDrainsEndedCount(CodeDrainResultOther); got != 0 {
 			t.Errorf("%s recorder: drains ended = %v, want 0", name, got)
 		}
 	}

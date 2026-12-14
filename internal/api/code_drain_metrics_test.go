@@ -22,7 +22,7 @@ import (
 
 // seedCodeSandboxRecord saves rec as a running code sandbox of the admin
 // tenant with a new id, and returns the stored record.
-func seedCodeSandboxRecord(t *testing.T, s store.SandboxStore, rec store.SandboxRecord) *store.SandboxRecord {
+func seedCodeSandboxRecord(t *testing.T, sandboxStore store.SandboxStore, rec store.SandboxRecord) *store.SandboxRecord {
 	t.Helper()
 	now := time.Now().Unix()
 	rec.ID = uuid.New().String()
@@ -37,10 +37,10 @@ func seedCodeSandboxRecord(t *testing.T, s store.SandboxStore, rec store.Sandbox
 	if rec.RunnerHTTPBase == "" {
 		rec.RunnerHTTPBase = "https://127.0.0.1:9"
 	}
-	if err := s.Create(&rec); err != nil {
+	if err := sandboxStore.Create(&rec); err != nil {
 		t.Fatalf("seed code sandbox: %v", err)
 	}
-	return mustGet(t, s, rec.ID)
+	return mustGet(t, sandboxStore, rec.ID)
 }
 
 // newMeteredCodeDrainGateway returns a gateway whose routes and drainer record
@@ -50,18 +50,18 @@ func seedCodeSandboxRecord(t *testing.T, s store.SandboxStore, rec store.Sandbox
 // before the runners close.
 func newMeteredCodeDrainGateway(t *testing.T, wrap func(store.SandboxStore) store.SandboxStore) (http.Handler, store.SandboxStore, *metrics.APIRecorder) {
 	t.Helper()
-	drainer, s, _ := newTestCodeDrainer(t)
+	drainer, sandboxStore, _ := newTestCodeDrainer(t)
 	mrec := drainer.metrics
-	mrec.SetDrainingCodeSandboxes(CountDrainingCodeSandboxes(s))
-	routed := s
+	mrec.SetDrainingCodeSandboxes(CountDrainingCodeSandboxes(sandboxStore))
+	routed := sandboxStore
 	if wrap != nil {
-		routed = wrap(s)
+		routed = wrap(sandboxStore)
 	}
-	router, err := NewGatewayRouter(routed, codeDrainGatewayConfig(), registry.New(45*time.Second), mrec, NewActivityRecorder(s, nil), WithCodeDrainer(drainer))
+	router, err := NewGatewayRouter(routed, codeDrainGatewayConfig(), registry.New(45*time.Second), mrec, NewActivityRecorder(sandboxStore, nil), WithCodeDrainer(drainer))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
-	return router, s, mrec
+	return router, sandboxStore, mrec
 }
 
 // drainingGauge scrapes mrec and returns its gauge of draining code sandboxes.
@@ -94,10 +94,10 @@ func assertDrainEnds(t *testing.T, mrec *metrics.APIRecorder, want map[string]fl
 // answerDrainedAfter answers like the runner of a daemon that has drained
 // when released is closed.
 func answerDrainedAfter(released <-chan struct{}) http.HandlerFunc {
-	return func(w http.ResponseWriter, req *http.Request) {
+	return func(writer http.ResponseWriter, req *http.Request) {
 		select {
 		case <-released:
-			w.WriteHeader(http.StatusNoContent)
+			writer.WriteHeader(http.StatusNoContent)
 		case <-req.Context().Done():
 		}
 	}
@@ -107,9 +107,9 @@ func answerDrainedAfter(released <-chan struct{}) http.HandlerFunc {
 // sandbox and a repeated request add none.
 func TestDrainRouteCountsTheSandboxesThatItMadeDraining(t *testing.T) {
 	runner := newDrainRunner(t, keepDrainOpen)
-	router, s, mrec := newMeteredCodeDrainGateway(t, nil)
+	router, sandboxStore, mrec := newMeteredCodeDrainGateway(t, nil)
 	for _, group := range []string{"abc:e:42", "abc:e:42", "abc:e:43"} {
-		seedCodeSandboxRecord(t, s, store.SandboxRecord{Group: group, RunnerHTTPBase: runner.URL})
+		seedCodeSandboxRecord(t, sandboxStore, store.SandboxRecord{Group: group, RunnerHTTPBase: runner.URL})
 	}
 
 	for _, request := range []string{"first", "repeated"} {
@@ -146,9 +146,9 @@ func TestDrainingGaugeFollowsTheDrainsAndTheDeletes(t *testing.T) {
 	drained := make(chan struct{})
 	runner := newDrainRunner(t, answerDrainedAfter(drained))
 	controlAddr := startFakeRunnerControl(t, &fakeSandboxControl{})
-	router, s, mrec := newMeteredCodeDrainGateway(t, nil)
+	router, sandboxStore, mrec := newMeteredCodeDrainGateway(t, nil)
 	seed := func(group string) string {
-		return seedCodeSandboxRecord(t, s, store.SandboxRecord{Group: group, RunnerHTTPBase: runner.URL, RunnerControlGRPCAddr: controlAddr}).ID
+		return seedCodeSandboxRecord(t, sandboxStore, store.SandboxRecord{Group: group, RunnerHTTPBase: runner.URL, RunnerControlGRPCAddr: controlAddr}).ID
 	}
 	deletedByClient, deletedByDrainer := seed("abc:e:42"), seed("abc:e:42")
 	seed("abc:e:43")
@@ -172,7 +172,7 @@ func TestDrainingGaugeFollowsTheDrainsAndTheDeletes(t *testing.T) {
 	assertDrainEnds(t, mrec, map[string]float64{metrics.CodeDrainResultOther: 1})
 
 	close(drained)
-	waitFor(t, "the drainer to delete its sandbox", func() bool { return mustGet(t, s, deletedByDrainer) == nil })
+	waitFor(t, "the drainer to delete its sandbox", func() bool { return mustGet(t, sandboxStore, deletedByDrainer) == nil })
 	if got := drainingGauge(t, mrec); got != 0 {
 		t.Fatalf("gauge after the delete of the drainer = %v, want 0", got)
 	}
@@ -248,19 +248,19 @@ func TestCodeDrainSweepCountsTheSandboxesThatItDeleted(t *testing.T) {
 	failing := &fakeSandboxControl{}
 	failing.failDeletes(status.Error(codes.Internal, "delete failed"))
 	healthyAddr, failingAddr := startFakeRunnerControl(t, &fakeSandboxControl{}), startFakeRunnerControl(t, failing)
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg := drainSweepConfig()
 	mrec := metrics.NewAPIRecorder(true)
 
 	now := time.Now()
 	timedOut := now.Add(-codeDrainTimeout).Unix()
-	seedCodeSandbox(t, s, store.AdminTenantID, "timed-out", healthyAddr, timedOut)
-	seedCodeSandbox(t, s, store.AdminTenantID, "timed-out", healthyAddr, timedOut)
-	seedCodeSandbox(t, s, store.AdminTenantID, "delete-fails", failingAddr, timedOut)
-	seedCodeSandbox(t, s, store.AdminTenantID, "still-draining", healthyAddr, timedOut+1)
-	seedCodeSandbox(t, s, store.AdminTenantID, "not-draining", healthyAddr, 0)
+	seedCodeSandbox(t, sandboxStore, store.AdminTenantID, "timed-out", healthyAddr, timedOut)
+	seedCodeSandbox(t, sandboxStore, store.AdminTenantID, "timed-out", healthyAddr, timedOut)
+	seedCodeSandbox(t, sandboxStore, store.AdminTenantID, "delete-fails", failingAddr, timedOut)
+	seedCodeSandbox(t, sandboxStore, store.AdminTenantID, "still-draining", healthyAddr, timedOut+1)
+	seedCodeSandbox(t, sandboxStore, store.AdminTenantID, "not-draining", healthyAddr, 0)
 
-	sweepCodeDrainTimeouts(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), mrec, now)
+	sweepCodeDrainTimeouts(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), mrec, now)
 
 	assertDrainEnds(t, mrec, map[string]float64{metrics.CodeDrainResultTimeout: 2})
 }
@@ -268,17 +268,17 @@ func TestCodeDrainSweepCountsTheSandboxesThatItDeleted(t *testing.T) {
 // When the runner of a sandbox is gone, the sweep deletes only the record. It
 // counts the sandbox when the store deleted the record, and not before.
 func TestCodeDrainSweepCountsNoSandboxWhoseRecordStays(t *testing.T) {
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg, reg, mrec := drainSweepConfig(), registry.New(45*time.Second), metrics.NewAPIRecorder(true)
 	reg.Remove("runner-gone")
-	rec := seedCodeSandboxRecord(t, s, store.SandboxRecord{RunnerID: "runner-gone", DrainingSince: time.Now().Unix()})
+	rec := seedCodeSandboxRecord(t, sandboxStore, store.SandboxRecord{RunnerID: "runner-gone", DrainingSince: time.Now().Unix()})
 	now := time.Now().Add(codeDrainTimeout + orphanReapBuffer(cfg))
 
-	sweepCodeDrainTimeouts(context.Background(), deleteFailingStore{s}, reg, cfg, runnerControlTLS(cfg), mrec, now)
+	sweepCodeDrainTimeouts(context.Background(), deleteFailingStore{sandboxStore}, reg, cfg, runnerControlTLS(cfg), mrec, now)
 	assertDrainEnds(t, mrec, nil)
 
-	sweepCodeDrainTimeouts(context.Background(), s, reg, cfg, runnerControlTLS(cfg), mrec, now)
-	if stored := mustGet(t, s, rec.ID); stored != nil {
+	sweepCodeDrainTimeouts(context.Background(), sandboxStore, reg, cfg, runnerControlTLS(cfg), mrec, now)
+	if stored := mustGet(t, sandboxStore, rec.ID); stored != nil {
 		t.Fatalf("record still present: %+v", stored)
 	}
 	assertDrainEnds(t, mrec, map[string]float64{metrics.CodeDrainResultTimeout: 1})
@@ -291,12 +291,12 @@ func TestDeletesOutsideTheDrainCountADrainingSandboxAsOther(t *testing.T) {
 
 	t.Run("client delete by id", func(t *testing.T) {
 		controlAddr := startFakeRunnerControl(t, &fakeSandboxControl{})
-		router, s, mrec := newMeteredCodeDrainGateway(t, nil)
+		router, sandboxStore, mrec := newMeteredCodeDrainGateway(t, nil)
 		for _, tc := range []struct {
 			drainingSince int64
 			wantOther     float64
 		}{{0, 0}, {draining, 1}} {
-			rec := seedCodeSandboxRecord(t, s, store.SandboxRecord{RunnerControlGRPCAddr: controlAddr, DrainingSince: tc.drainingSince})
+			rec := seedCodeSandboxRecord(t, sandboxStore, store.SandboxRecord{RunnerControlGRPCAddr: controlAddr, DrainingSince: tc.drainingSince})
 			if rr := deleteCodeSandboxRequest(t, router, "admin-key", "/code/sandboxes/"+rec.ID); rr.Code != http.StatusNoContent {
 				t.Fatalf("delete: got %d body=%s", rr.Code, rr.Body.String())
 			}
@@ -306,9 +306,9 @@ func TestDeletesOutsideTheDrainCountADrainingSandboxAsOther(t *testing.T) {
 
 	t.Run("client delete by name", func(t *testing.T) {
 		controlAddr := startFakeRunnerControl(t, &fakeSandboxControl{})
-		router, s, mrec := newMeteredCodeDrainGateway(t, nil)
+		router, sandboxStore, mrec := newMeteredCodeDrainGateway(t, nil)
 		for _, drainingSince := range []int64{draining, draining, 0} {
-			seedCodeSandboxRecord(t, s, store.SandboxRecord{Name: "scope-1", RunnerControlGRPCAddr: controlAddr, DrainingSince: drainingSince})
+			seedCodeSandboxRecord(t, sandboxStore, store.SandboxRecord{Name: "scope-1", RunnerControlGRPCAddr: controlAddr, DrainingSince: drainingSince})
 		}
 		if rr := deleteCodeSandboxRequest(t, router, "admin-key", "/code/sandboxes/names/scope-1"); rr.Code != http.StatusNoContent {
 			t.Fatalf("delete: got %d body=%s", rr.Code, rr.Body.String())
@@ -320,28 +320,28 @@ func TestDeletesOutsideTheDrainCountADrainingSandboxAsOther(t *testing.T) {
 		failing := &fakeSandboxControl{}
 		failing.failDeletes(status.Error(codes.Internal, "delete failed"))
 		controlAddr, failingAddr := startFakeRunnerControl(t, &fakeSandboxControl{}), startFakeRunnerControl(t, failing)
-		s := newSweepStore(t)
+		sandboxStore := newSweepStore(t)
 		cfg := idleSweepConfig()
 		mrec := metrics.NewAPIRecorder(true)
 		now := time.Now()
 		idle := idleLongEnoughForTheEphemeralSweep(cfg, now)
 		var ids []string
 		for _, drainingSince := range []int64{draining, 0} {
-			rec := seedCodeSandboxRecord(t, s, store.SandboxRecord{RunnerControlGRPCAddr: controlAddr, LastActiveAt: idle, DrainingSince: drainingSince})
+			rec := seedCodeSandboxRecord(t, sandboxStore, store.SandboxRecord{RunnerControlGRPCAddr: controlAddr, LastActiveAt: idle, DrainingSince: drainingSince})
 			ids = append(ids, rec.ID)
 		}
-		kept := seedCodeSandboxRecord(t, s, store.SandboxRecord{RunnerControlGRPCAddr: failingAddr, LastActiveAt: idle, DrainingSince: draining})
+		kept := seedCodeSandboxRecord(t, sandboxStore, store.SandboxRecord{RunnerControlGRPCAddr: failingAddr, LastActiveAt: idle, DrainingSince: draining})
 
-		if err := sweepIdleSandboxes(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), mrec, now); err != nil {
+		if err := sweepIdleSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), mrec, now); err != nil {
 			t.Fatalf("sweep: %v", err)
 		}
 
 		for _, id := range ids {
-			if rec := mustGet(t, s, id); rec != nil {
+			if rec := mustGet(t, sandboxStore, id); rec != nil {
 				t.Fatalf("row %s still present after the sweep", id)
 			}
 		}
-		if rec := mustGet(t, s, kept.ID); rec == nil {
+		if rec := mustGet(t, sandboxStore, kept.ID); rec == nil {
 			t.Fatal("the row whose delete failed is gone")
 		}
 		assertDrainEnds(t, mrec, map[string]float64{metrics.CodeDrainResultOther: 1})
@@ -351,7 +351,7 @@ func TestDeletesOutsideTheDrainCountADrainingSandboxAsOther(t *testing.T) {
 	// and deletes it after.
 	t.Run("create by name that finds the sandbox idle", func(t *testing.T) {
 		controlAddr := startFakeRunnerControl(t, &fakeSandboxControl{})
-		s := newSweepStore(t)
+		sandboxStore := newSweepStore(t)
 		cfg, mrec := idleSweepConfig(), metrics.NewAPIRecorder(true)
 		now := time.Now()
 		idle := idleLongEnoughForTheEphemeralSweep(cfg, now)
@@ -364,11 +364,11 @@ func TestDeletesOutsideTheDrainCountADrainingSandboxAsOther(t *testing.T) {
 			{now.Unix(), draining, false, 0},
 			{idle, draining, true, 1},
 		} {
-			found := seedCodeSandboxRecord(t, s, store.SandboxRecord{RunnerControlGRPCAddr: controlAddr, LastActiveAt: tc.lastActiveAt, DrainingSince: tc.drainingSince})
-			if err := deleteIdleCodeSandbox(context.Background(), s, registry.New(45*time.Second), cfg, mrec, found); err != nil {
+			found := seedCodeSandboxRecord(t, sandboxStore, store.SandboxRecord{RunnerControlGRPCAddr: controlAddr, LastActiveAt: tc.lastActiveAt, DrainingSince: tc.drainingSince})
+			if err := deleteIdleCodeSandbox(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, mrec, found); err != nil {
 				t.Fatalf("delete: %v", err)
 			}
-			if deleted := mustGet(t, s, found.ID) == nil; deleted != tc.wantDeleted {
+			if deleted := mustGet(t, sandboxStore, found.ID) == nil; deleted != tc.wantDeleted {
 				t.Fatalf("deleted = %v, want %v", deleted, tc.wantDeleted)
 			}
 			assertDrainEnds(t, mrec, map[string]float64{metrics.CodeDrainResultOther: tc.wantOther})
@@ -377,17 +377,17 @@ func TestDeletesOutsideTheDrainCountADrainingSandboxAsOther(t *testing.T) {
 
 	t.Run("create route when the idle sandbox starts to drain", func(t *testing.T) {
 		controlAddr := startFakeRunnerControl(t, &fakeSandboxControl{})
-		router, s, mrec := newMeteredCodeDrainGateway(t, func(s store.SandboxStore) store.SandboxStore {
-			return drainsOnLock{SandboxStore: s, group: "abc:e:42"}
+		router, sandboxStore, mrec := newMeteredCodeDrainGateway(t, func(wrapped store.SandboxStore) store.SandboxStore {
+			return drainsOnLock{SandboxStore: wrapped, group: "abc:e:42"}
 		})
 		idle := idleLongEnoughForTheEphemeralSweep(codeDrainGatewayConfig(), time.Now())
-		found := seedCodeSandboxRecord(t, s, store.SandboxRecord{Name: "scope-1", Group: "abc:e:42", RunnerControlGRPCAddr: controlAddr, LastActiveAt: idle})
+		found := seedCodeSandboxRecord(t, sandboxStore, store.SandboxRecord{Name: "scope-1", Group: "abc:e:42", RunnerControlGRPCAddr: controlAddr, LastActiveAt: idle})
 
 		// The answer does not matter, because the create has no runner for the
 		// new sandbox.
 		postCreateCodeSandbox(t, router, "admin-key", codeCreateBody)
 
-		if rec := mustGet(t, s, found.ID); rec != nil {
+		if rec := mustGet(t, sandboxStore, found.ID); rec != nil {
 			t.Fatalf("record still present: %+v", rec)
 		}
 		assertDrainEnds(t, mrec, map[string]float64{metrics.CodeDrainResultOther: 1})
@@ -418,21 +418,21 @@ func idleLongEnoughForTheEphemeralSweep(cfg *config.APIConfig, now time.Time) in
 // The loop of the drain timeout sweep counts on the recorder that it got.
 func TestRunCodeDrainSweepsCountsTheSandboxesThatItDeleted(t *testing.T) {
 	controlAddr := startFakeRunnerControl(t, &fakeSandboxControl{})
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	shrinkCodeDrainSweepInterval(t, 5*time.Millisecond)
 	mrec := metrics.NewAPIRecorder(true)
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		RunCodeDrainSweeps(ctx, s, registry.New(45*time.Second), drainSweepConfig(), mrec)
+		RunCodeDrainSweeps(ctx, sandboxStore, registry.New(45*time.Second), drainSweepConfig(), mrec)
 	}()
 	// Before the interval is restored, so the sweeps never read it meanwhile.
 	t.Cleanup(func() {
 		cancel()
 		<-ended
 	})
-	seedCodeSandbox(t, s, store.AdminTenantID, "timed-out", controlAddr, time.Now().Add(-codeDrainTimeout).Unix())
+	seedCodeSandbox(t, sandboxStore, store.AdminTenantID, "timed-out", controlAddr, time.Now().Add(-codeDrainTimeout).Unix())
 
 	waitFor(t, "the sweep to count the sandbox", func() bool {
 		return mrec.CodeDrainsEndedCount(metrics.CodeDrainResultTimeout) == 1
@@ -467,26 +467,26 @@ func TestTwoDeletesOfOneDrainingSandboxCountItOneTime(t *testing.T) {
 				}
 			}})
 			runner := newDrainRunner(t, answerStatus(http.StatusNoContent))
-			s := &lockCounter{SandboxStore: newSweepStore(t)}
+			sandboxStore := &lockCounter{SandboxStore: newSweepStore(t)}
 			cfg, reg, mrec := idleSweepConfig(), registry.New(45*time.Second), metrics.NewAPIRecorder(true)
 			ctx, cancel := context.WithCancel(context.Background())
 			t.Cleanup(cancel)
-			codeDrainer, err := NewCodeDrainer(ctx, s, reg, cfg, mrec)
+			codeDrainer, err := NewCodeDrainer(ctx, sandboxStore, reg, cfg, mrec)
 			if err != nil {
 				t.Fatalf("create drainer: %v", err)
 			}
-			rec := seedCodeSandboxRecord(t, s, store.SandboxRecord{RunnerHTTPBase: runner.URL, RunnerControlGRPCAddr: controlAddr, DrainingSince: time.Now().Unix()})
+			rec := seedCodeSandboxRecord(t, sandboxStore, store.SandboxRecord{RunnerHTTPBase: runner.URL, RunnerControlGRPCAddr: controlAddr, DrainingSince: time.Now().Unix()})
 
 			deletes := map[string]func(){
 				drainer: func() { codeDrainer.drainThenDelete(rec) },
 				sweep: func() {
-					sweepCodeDrainTimeouts(ctx, s, reg, cfg, runnerControlTLS(cfg), mrec, time.Now().Add(codeDrainTimeout))
+					sweepCodeDrainTimeouts(ctx, sandboxStore, reg, cfg, runnerControlTLS(cfg), mrec, time.Now().Add(codeDrainTimeout))
 				},
 				client: func() {
 					req := httptest.NewRequest(http.MethodDelete, "/code/sandboxes/"+rec.ID, nil)
 					req.SetPathValue("id", rec.ID)
 					req = req.WithContext(withAuthIdentity(req.Context(), authIdentity{Role: roleAdmin}))
-					handleDeleteCodeSandbox(s, reg, cfg, mrec)(httptest.NewRecorder(), req)
+					handleDeleteCodeSandbox(sandboxStore, reg, cfg, mrec)(httptest.NewRecorder(), req)
 				},
 			}
 			start := func(name string) <-chan struct{} {
@@ -501,12 +501,12 @@ func TestTwoDeletesOfOneDrainingSandboxCountItOneTime(t *testing.T) {
 			firstEnded := start(tc.first)
 			waitClosed(t, "the first delete to reach the runner", inDelete)
 			secondEnded := start(tc.second)
-			waitFor(t, "the second delete to ask for the sandbox lock", func() bool { return s.locks.Load() == 2 })
+			waitFor(t, "the second delete to ask for the sandbox lock", func() bool { return sandboxStore.locks.Load() == 2 })
 			close(release)
 			waitClosed(t, "the first delete", firstEnded)
 			waitClosed(t, "the second delete", secondEnded)
 
-			if stored := mustGet(t, s, rec.ID); stored != nil {
+			if stored := mustGet(t, sandboxStore, rec.ID); stored != nil {
 				t.Fatalf("record still present: %+v", stored)
 			}
 			assertDrainEnds(t, mrec, map[string]float64{resultOf[tc.first]: 1})
@@ -518,28 +518,28 @@ func TestTwoDeletesOfOneDrainingSandboxCountItOneTime(t *testing.T) {
 func TestCodeDrainsWorkWithoutARecorder(t *testing.T) {
 	runner := newDrainRunner(t, answerStatus(http.StatusNoContent))
 	controlAddr := startFakeRunnerControl(t, &fakeSandboxControl{})
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg, reg := idleSweepConfig(), registry.New(45*time.Second)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	drainer, err := NewCodeDrainer(ctx, s, reg, cfg, nil)
+	drainer, err := NewCodeDrainer(ctx, sandboxStore, reg, cfg, nil)
 	if err != nil {
 		t.Fatalf("create drainer: %v", err)
 	}
-	drained := seedCodeSandboxRecord(t, s, store.SandboxRecord{Group: "abc:e:42", RunnerHTTPBase: runner.URL, RunnerControlGRPCAddr: controlAddr})
-	timedOut := seedCodeSandboxRecord(t, s, store.SandboxRecord{RunnerControlGRPCAddr: controlAddr, DrainingSince: time.Now().Add(-codeDrainTimeout).Unix()})
+	drained := seedCodeSandboxRecord(t, sandboxStore, store.SandboxRecord{Group: "abc:e:42", RunnerHTTPBase: runner.URL, RunnerControlGRPCAddr: controlAddr})
+	timedOut := seedCodeSandboxRecord(t, sandboxStore, store.SandboxRecord{RunnerControlGRPCAddr: controlAddr, DrainingSince: time.Now().Add(-codeDrainTimeout).Unix()})
 
 	req := httptest.NewRequest(http.MethodPost, "/code/sandbox-drains", strings.NewReader(codeDrainBody(t, "abc:e:42")))
 	req = req.WithContext(withAuthIdentity(req.Context(), authIdentity{Role: roleAdmin}))
 	rr := httptest.NewRecorder()
-	handleDrainCodeSandboxGroups(s, drainer, nil)(rr, req)
+	handleDrainCodeSandboxGroups(sandboxStore, drainer, nil)(rr, req)
 	if rr.Code != http.StatusAccepted {
 		t.Fatalf("drain: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusAccepted)
 	}
-	waitFor(t, "the drainer to delete its sandbox", func() bool { return mustGet(t, s, drained.ID) == nil })
+	waitFor(t, "the drainer to delete its sandbox", func() bool { return mustGet(t, sandboxStore, drained.ID) == nil })
 
-	sweepCodeDrainTimeouts(ctx, s, reg, cfg, runnerControlTLS(cfg), nil, time.Now())
-	if rec := mustGet(t, s, timedOut.ID); rec != nil {
+	sweepCodeDrainTimeouts(ctx, sandboxStore, reg, cfg, runnerControlTLS(cfg), nil, time.Now())
+	if rec := mustGet(t, sandboxStore, timedOut.ID); rec != nil {
 		t.Fatalf("record past the drain timeout still present: %+v", rec)
 	}
 }

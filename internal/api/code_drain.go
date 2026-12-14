@@ -69,11 +69,11 @@ func NewCodeDrainer(ctx context.Context, sandboxStore codeSandboxStore, reg regi
 }
 
 // CountDrainingCodeSandboxes returns a function that returns the number of
-// code sandboxes that are draining in s. After a store error, the function
-// logs a warning and returns 0.
-func CountDrainingCodeSandboxes(s store.SandboxStore) func() float64 {
+// code sandboxes that are draining in sandboxStore. After a store error, the
+// function logs a warning and returns 0.
+func CountDrainingCodeSandboxes(sandboxStore store.SandboxStore) func() float64 {
 	return func() float64 {
-		count, err := s.Count(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, Draining: true})
+		count, err := sandboxStore.Count(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, Draining: true})
 		if err != nil {
 			slog.Warn("metrics: count draining code sandboxes", "error", err)
 			return 0
