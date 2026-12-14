@@ -11,25 +11,25 @@ func (d *Daemon) handleCancel(writer http.ResponseWriter, request *http.Request)
 	id := request.PathValue("taskId")
 	// Record the deletion first: a task can still finish while it is being
 	// cancelled, and its outputs must not stay then.
-	state, ok := d.requestOutputDeletion(id)
-	if d.supervisor.requestCancel(id) {
-		writer.WriteHeader(http.StatusAccepted)
-		return
-	}
-	switch {
-	case !ok:
+	decision, ended := d.tasks.requestDelete(id)
+	switch decision {
+	case deleteNotFound:
 		writeTaskRejection(writer, http.StatusNotFound, "not_found", "task not running")
-	case state == taskPublishing || state == taskFinished:
+	case deleteAfterPublication:
 		// Remove the outputs only after the terminal event that lists them.
-		if !d.awaitPublication(request.Context(), id) {
-			http.Error(writer, "daemon shutting down", http.StatusServiceUnavailable)
-			return
+		if ended != nil {
+			select {
+			case <-ended:
+			case <-request.Context().Done():
+				http.Error(writer, "daemon shutting down", http.StatusServiceUnavailable)
+				return
+			}
 		}
 		d.outputs.remove(id)
 		writer.WriteHeader(http.StatusNoContent)
-	default:
-		// The handler can still publish outputs. It removes them when it
-		// marks the task finished.
+	case deleteDeferred:
+		// Registration can precede dispatch. Only cancel after recording deletion.
+		d.supervisor.requestCancel(id)
 		writer.WriteHeader(http.StatusAccepted)
 	}
 }

@@ -101,7 +101,7 @@ func testRuntimeGroupCleanup(t *testing.T, killLeader bool) {
 // watcher has read it.
 func TestCancelAfterTaskFinishedKeepsRuntime(t *testing.T) {
 	daemon := testDaemon(t, Config{})
-	taskExecution, err := daemon.supervisor.dispatch(t.Context(), "no-outputs", daemon.cfg.WorkDir, time.Minute, daemon.markDispatched)
+	taskExecution, err := dispatchTask(t.Context(), daemon, "no-outputs", daemon.cfg.WorkDir, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func isFinished(taskExecution *execution) bool {
 
 func TestTaskThatFinishesDuringCancelReportsResult(t *testing.T) {
 	daemon := testDaemon(t, Config{})
-	taskExecution, err := daemon.supervisor.dispatch(t.Context(), "finish-on-cancel", daemon.cfg.WorkDir, time.Minute, daemon.markDispatched)
+	taskExecution, err := dispatchTask(t.Context(), daemon, "finish-on-cancel", daemon.cfg.WorkDir, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

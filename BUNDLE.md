@@ -159,14 +159,14 @@ the attestation for immutable releases, and refuses a missing pin or a mismatch.
 
 ## Consumer workflow
 
-Step-by-step host setup: [docs/quickstart-firecracker-linux.md](docs/quickstart-firecracker-linux.md). The tarball's `README.md` ([source](scripts/firecracker-golden-build/README.md)) carries the same commands for operators without a checkout.
+Step-by-step host setup: [docs/quickstart-firecracker-linux.md](docs/quickstart-firecracker-linux.md). The tarball's `README.md` ([source](scripts/firecracker.ee/golden-build-README.md)) carries the same commands for operators without a checkout.
 
 ## Packaging and CI
 
 Package locally:
 
 ```sh
-./scripts/package-firecracker-golden-build.sh --version "$(tr -d '[:space:]' < VERSION)"
+./scripts/firecracker.ee/package-golden-build.sh --version "$(tr -d '[:space:]' < VERSION)"
 ```
 
 `sandbox_image.ref` defaults to `n8nio/n8n-sandbox-service-sandbox:{VERSION}` for local packaging. The release and staging workflows set `SANDBOX_IMAGE_REF` to the digest ref of the sandbox image they just pushed; `repository` and `tag` in the manifest derive from it, with `tag` empty for a digest ref, and anything after `@` that is not a full `sha256:` digest is rejected.

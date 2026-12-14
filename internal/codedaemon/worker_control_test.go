@@ -37,7 +37,7 @@ func TestControlMessageLimit(t *testing.T) {
 	daemon := testDaemon(t, Config{})
 	result := func(id string) (workerMessage, bool) {
 		t.Helper()
-		taskExecution, err := daemon.supervisor.dispatch(t.Context(), id, daemon.cfg.WorkDir, daemon.cfg.taskTimeout(0), daemon.markDispatched)
+		taskExecution, err := dispatchTask(t.Context(), daemon, id, daemon.cfg.WorkDir, daemon.cfg.taskTimeout(0))
 		if err != nil {
 			t.Fatal(err)
 		}

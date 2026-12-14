@@ -35,6 +35,18 @@ func newExecution(runtimeWorker *worker, id string, deadline time.Time) *executi
 	}
 }
 
+// start sends the start command to the runtime. On failure it unregisters
+// the execution.
+func (x *execution) start(dir string) error {
+	runtimeWorker := x.worker
+	if err := runtimeWorker.send(workerMessage{Type: messageTypeStart, TaskID: x.id, Dir: dir, Deadline: x.deadline.UnixMilli()}, time.Now().Add(time.Second)); err != nil {
+		runtimeWorker.kill() // a partial command leaves the shared protocol unusable
+		x.close()
+		return err
+	}
+	return nil
+}
+
 type executionOutcome struct {
 	result        workerMessage // Terminal runtime reply, including a possible user error.
 	code, message string        // Daemon error details; when code is set, result is unused.

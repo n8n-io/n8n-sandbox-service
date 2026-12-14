@@ -79,7 +79,7 @@ fi
 echo "==> Packaging golden-build bundle..."
 bundle_tar="${work}/bundle.tar.gz"
 FIRECRACKER_ROOTFS_SIZE_MB="$FIRECRACKER_ROOTFS_SIZE_MB" \
-	bash "${ROOT}/scripts/package-firecracker-golden-build.sh" \
+	bash "${ROOT}/scripts/firecracker.ee/package-golden-build.sh" \
 	--version "ci-self-test" \
 	--output "$bundle_tar"
 

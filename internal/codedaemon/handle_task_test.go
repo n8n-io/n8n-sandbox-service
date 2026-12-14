@@ -78,7 +78,7 @@ func (w *readDeadlineRecorder) SetReadDeadline(deadline time.Time) error {
 
 func TestRejectedUploadKeepsReadDeadline(t *testing.T) {
 	daemon := testDaemon(t, Config{})
-	if err := daemon.reserveTask("duplicate"); err != nil {
+	if _, err := daemon.tasks.reserve(taskSpec{TaskID: "duplicate"}); err != nil {
 		t.Fatal(err)
 	}
 	recorder := &readDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}

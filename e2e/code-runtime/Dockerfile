@@ -1,7 +1,6 @@
 # Code runtime volume for e2e tests only. It is not published.
 #
-# It holds Node.js and the test runtime in runtime.cjs, in the layout of
-# docs/code-runtime-volume.md. The build exports the volume as runtime.tar.
+# The build packages Node.js and the test runtime in runtime.tar.
 # Build it from the repository root:
 #
 #   docker buildx build -f e2e/code-runtime/Dockerfile --output type=local,dest=<dir> e2e/code-runtime

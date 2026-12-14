@@ -37,25 +37,25 @@ RUNNER2_CONTROL_ALIAS="runner-control-b"
 cleanup() {
 	echo "Stopping e2e resources..."
 	docker stop "$API_CONTAINER_NAME" >/dev/null 2>&1 || true
-	docker rm "$API_CONTAINER_NAME" >/dev/null 2>&1 || true
+	docker rm -v "$API_CONTAINER_NAME" >/dev/null 2>&1 || true
 	docker stop "$RUNNER1_NAME" >/dev/null 2>&1 || true
-	docker rm "$RUNNER1_NAME" >/dev/null 2>&1 || true
+	docker rm -v "$RUNNER1_NAME" >/dev/null 2>&1 || true
 	docker stop "$RUNNER2_NAME" >/dev/null 2>&1 || true
-	docker rm "$RUNNER2_NAME" >/dev/null 2>&1 || true
+	docker rm -v "$RUNNER2_NAME" >/dev/null 2>&1 || true
 
+	e2e_stop_postgres_container "$POSTGRES_CONTAINER_NAME"
 	if ! $STARTED_REGISTRY && docker network inspect "$NETWORK_NAME" >/dev/null 2>&1; then
 		docker network disconnect "$NETWORK_NAME" "$REGISTRY_NAME" >/dev/null 2>&1 || true
 	fi
 
-	docker network rm "$NETWORK_NAME" >/dev/null 2>&1 || true
 	if $STARTED_REGISTRY; then
 		docker stop "$REGISTRY_NAME" >/dev/null 2>&1 || true
-		docker rm "$REGISTRY_NAME" >/dev/null 2>&1 || true
+		docker rm -v "$REGISTRY_NAME" >/dev/null 2>&1 || true
 	fi
+	docker network rm "$NETWORK_NAME" >/dev/null 2>&1 || true
 	if [[ "$TLS_DIR_OWNED" == "1" ]]; then
 		rm -rf "$TLS_DIR"
 	fi
-	e2e_stop_postgres_container "$POSTGRES_CONTAINER_NAME"
 }
 trap cleanup EXIT
 
@@ -76,7 +76,7 @@ e2e_configure_api_store "$NETWORK_NAME" "$POSTGRES_CONTAINER_NAME"
 
 if ! docker ps --format '{{.Names}}' | grep -qx "${REGISTRY_NAME}"; then
 	echo "Starting local registry..."
-	docker rm -f "${REGISTRY_NAME}" >/dev/null 2>&1 || true
+	docker rm -f -v "${REGISTRY_NAME}" >/dev/null 2>&1 || true
 	docker run -d \
 		--restart unless-stopped \
 		--name "$REGISTRY_NAME" \
