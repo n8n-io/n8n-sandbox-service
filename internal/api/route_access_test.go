@@ -158,9 +158,9 @@ type routeAccessGateway struct {
 func newRouteAccessGateway(t *testing.T) *routeAccessGateway {
 	t.Helper()
 	var runnerHits atomic.Int64
-	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		runnerHits.Add(1)
-		_, _ = w.Write([]byte(`{}`))
+		_, _ = writer.Write([]byte(`{}`))
 	}))
 	controlAddr := startFakeRunnerControl(t, &fakeSandboxControl{})
 
