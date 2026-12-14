@@ -1,0 +1,14 @@
+internal/api/gateway_test.go
+  h_8fb27e0cdf6d1e 284-287,289-294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3ee26d1b96ea62c47334227cbebae87494bdbbb9",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
