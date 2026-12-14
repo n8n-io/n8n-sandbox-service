@@ -1,0 +1,16 @@
+e2e/code-runtime/Dockerfile
+  h_8fb27e0cdf6d1e 3
+e2e/code-runtime/runtime.cjs
+  h_8fb27e0cdf6d1e 3-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "71f6040c369e16124e1095856e665bc5a734155f",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
