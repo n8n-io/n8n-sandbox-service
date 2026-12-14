@@ -92,7 +92,7 @@ Ships with the service release; no separate version or workflow. Firecracker run
 
 ## Code base image
 
-Ships with the service release; no separate version or workflow. Built from `Dockerfile.code-base` for `SANDBOX_RUNNER_DOCKER_CODE_IMAGE`. It holds the code daemon only: no Node.js and no runtime. The daemon reads the runtime registry from `/mnt/code-runtime/runtimes.json` and does not start without it. The service mounts no volume there, so a code sandbox cannot start from this image alone.
+Ships with the service release; no separate version or workflow. Built from `Dockerfile.code-base` for `SANDBOX_RUNNER_DOCKER_CODE_IMAGE`. It holds the code daemon only: no Node.js and no runtime. The daemon reads the runtime registry from `/mnt/code-runtime/runtimes.json` and does not start without it. The service mounts the [runtime volume](code-runtime-volume.md) there.
 
 ## SDK release (npm)
 

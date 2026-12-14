@@ -206,7 +206,7 @@ async function executeCommand() {
     const result = await getClient().exec(selectedSandboxId, {
       command: cmd,
       timeoutMs: 300000,
-      abortSignal: currentAbortController.signal,
+      signal: currentAbortController.signal,
       onStdout: (data) => appendOutput(data.replace(/\n$/, ''), 'stdout'),
       onStderr: (data) => appendOutput(data.replace(/\n$/, ''), 'stderr'),
     });

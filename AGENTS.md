@@ -94,3 +94,12 @@ Firecracker-only e2e spec `FIRECRACKER_ONLY` instead.
   or wire format (for example, `Env`, `Labels`) are exceptions.
 - Use descriptive names. Do not use abbreviations. Method receivers are an
   exception: they can use short names (for example, `func (s *Server)`).
+
+### SDK
+
+- Each SDK function that sends a request accepts an optional
+  `signal?: AbortSignal` in its options object, as `listSharedVolumes` does.
+  Options objects extend `RequestOptions`, which holds `signal`. When the
+  function has no options object, add an optional `options?: RequestOptions`
+  as the last parameter. Pass the signal to each request and to each wait
+  between retries, so that an abort stops them.

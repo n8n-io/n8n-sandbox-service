@@ -224,7 +224,7 @@ describe("SandboxClient", () => {
 
     const result = await client.getSandbox("xyz");
 
-    expect(mock.requestJson).toHaveBeenCalledWith("GET", "/sandboxes/xyz");
+    expect(mock.requestJson).toHaveBeenCalledWith("GET", "/sandboxes/xyz", { signal: undefined });
     expect(result.id).toBe("xyz");
     // A service from before ownership was reported leaves the field out entirely.
     expect("tenantId" in result).toBe(false);
@@ -386,7 +386,9 @@ describe("SandboxClient", () => {
 
     await client.deleteSandbox("abc");
 
-    expect(mock.requestVoid).toHaveBeenCalledWith("DELETE", "/sandboxes/abc");
+    expect(mock.requestVoid).toHaveBeenCalledWith("DELETE", "/sandboxes/abc", {
+      signal: undefined,
+    });
   });
 
   it("deleteSandbox treats 404 as success", async () => {

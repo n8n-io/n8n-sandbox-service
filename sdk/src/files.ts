@@ -10,11 +10,18 @@ import type {
   FileStatWireResponse,
   ListFilesOptions,
   MoveFileRequest,
+  RequestOptions,
 } from "./types";
 
-export async function readFile(http: HttpClient, id: string, path: string): Promise<Buffer> {
+export async function readFile(
+  http: HttpClient,
+  id: string,
+  path: string,
+  options: RequestOptions = {},
+): Promise<Buffer> {
   return http.requestBuffer("GET", `/sandboxes/${id}/files/content`, {
     params: { path },
+    signal: options.signal,
   });
 }
 
@@ -24,11 +31,13 @@ export async function writeFile(
   path: string,
   content: FileContent,
   overwrite = true,
+  options: RequestOptions = {},
 ): Promise<void> {
   await http.requestVoid("PUT", `/sandboxes/${id}/files`, {
     params: { path, overwrite: String(overwrite) },
     headers: { "Content-Type": "application/octet-stream" },
     data: asBuffer(content),
+    signal: options.signal,
   });
 }
 
@@ -36,6 +45,7 @@ export async function writeFiles(
   http: HttpClient,
   id: string,
   files: Array<{ path: string; content: FileContent }>,
+  options: RequestOptions = {},
 ): Promise<void> {
   // Archive paths are relative, so the archive is unpacked into "/".
   const archive = await gzipTar(
@@ -51,6 +61,7 @@ export async function writeFiles(
     data: archive,
     retry: "always",
     withoutRequestTimeout: true,
+    signal: options.signal,
   });
 }
 
@@ -59,11 +70,13 @@ export async function appendFile(
   id: string,
   path: string,
   content: FileContent,
+  options: RequestOptions = {},
 ): Promise<void> {
   await http.requestVoid("POST", `/sandboxes/${id}/files`, {
     params: { path },
     headers: { "Content-Type": "application/octet-stream" },
     data: asBuffer(content),
+    signal: options.signal,
   });
 }
 
@@ -79,6 +92,7 @@ export async function deleteFile(
       recursive: String(options?.recursive ?? false),
       force: String(options?.force ?? false),
     },
+    signal: options?.signal,
   });
 }
 
@@ -86,6 +100,7 @@ export async function copyFile(
   http: HttpClient,
   id: string,
   request: CopyFileRequest,
+  options: RequestOptions = {},
 ): Promise<void> {
   await http.requestVoid("POST", `/sandboxes/${id}/files/copy`, {
     data: {
@@ -94,6 +109,7 @@ export async function copyFile(
       recursive: request.recursive ?? false,
       overwrite: request.overwrite ?? false,
     },
+    signal: options.signal,
   });
 }
 
@@ -101,6 +117,7 @@ export async function moveFile(
   http: HttpClient,
   id: string,
   request: MoveFileRequest,
+  options: RequestOptions = {},
 ): Promise<void> {
   await http.requestVoid("POST", `/sandboxes/${id}/files/move`, {
     data: {
@@ -108,6 +125,7 @@ export async function moveFile(
       dest: request.dest,
       overwrite: request.overwrite ?? false,
     },
+    signal: options.signal,
   });
 }
 
@@ -116,9 +134,11 @@ export async function mkdir(
   id: string,
   path: string,
   recursive = false,
+  options: RequestOptions = {},
 ): Promise<void> {
   await http.requestVoid("POST", `/sandboxes/${id}/mkdir`, {
     params: { path, recursive: String(recursive) },
+    signal: options.signal,
   });
 }
 
@@ -134,6 +154,7 @@ export async function listFiles(
 
   const payload = await http.requestJson<FileEntryWireResponse[]>("GET", `/sandboxes/${id}/files`, {
     params,
+    signal: options.signal,
   });
 
   return payload.map((entry) => ({
@@ -145,9 +166,15 @@ export async function listFiles(
   }));
 }
 
-export async function stat(http: HttpClient, id: string, path: string): Promise<FileStat> {
+export async function stat(
+  http: HttpClient,
+  id: string,
+  path: string,
+  options: RequestOptions = {},
+): Promise<FileStat> {
   const payload = await http.requestJson<FileStatWireResponse>("GET", `/sandboxes/${id}/stat`, {
     params: { path },
+    signal: options.signal,
   });
 
   return {

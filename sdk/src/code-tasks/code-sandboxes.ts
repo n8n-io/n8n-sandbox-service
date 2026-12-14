@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 import { InvalidStreamEventError, SandboxServiceError } from "../errors";
 import type { HttpClient } from "../http";
 import { readNdjsonLines } from "../ndjson";
+import type { RequestOptions } from "../types";
 import { destroyStreams, multipartBody, type MultipartPart } from "./multipart";
 import type {
   CodeSandbox,
@@ -39,21 +40,37 @@ export async function createCodeSandbox(
  * Deletes a code sandbox and stops all its tasks. Treats 404 as success so retries
  * after a dropped 204 stay idempotent.
  */
-export async function deleteCodeSandbox(http: HttpClient, id: string): Promise<void> {
-  await deleteIgnoringNotFound(http, codeSandboxPath(id));
+export async function deleteCodeSandbox(
+  http: HttpClient,
+  id: string,
+  options: RequestOptions = {},
+): Promise<void> {
+  await deleteIgnoringNotFound(http, codeSandboxPath(id), options.signal);
 }
 
 /**
  * Deletes all code sandboxes of `name`, draining ones too, and stops all their tasks.
  * Treats 404 as success so retries after a dropped 204 stay idempotent.
  */
-export async function deleteCodeSandboxByName(http: HttpClient, name: string): Promise<void> {
-  await deleteIgnoringNotFound(http, `/code/sandboxes/names/${encodeURIComponent(name)}`);
+export async function deleteCodeSandboxByName(
+  http: HttpClient,
+  name: string,
+  options: RequestOptions = {},
+): Promise<void> {
+  await deleteIgnoringNotFound(
+    http,
+    `/code/sandboxes/names/${encodeURIComponent(name)}`,
+    options.signal,
+  );
 }
 
-async function deleteIgnoringNotFound(http: HttpClient, path: string): Promise<void> {
+async function deleteIgnoringNotFound(
+  http: HttpClient,
+  path: string,
+  signal: AbortSignal | undefined,
+): Promise<void> {
   try {
-    await http.requestVoid("DELETE", path);
+    await http.requestVoid("DELETE", path, { signal });
   } catch (err) {
     if (err instanceof SandboxServiceError && err.status === 404) return;
     throw err;
@@ -138,8 +155,9 @@ export async function cancelCodeTask(
   http: HttpClient,
   sandboxId: string,
   taskId: string,
+  options: RequestOptions = {},
 ): Promise<void> {
-  await http.requestVoid("DELETE", taskPath(sandboxId, taskId));
+  await http.requestVoid("DELETE", taskPath(sandboxId, taskId), { signal: options.signal });
 }
 
 /**
@@ -154,7 +172,7 @@ export async function downloadCodeTaskOutput(
   sandboxId: string,
   taskId: string,
   path: string,
-  options: { signal?: AbortSignal } = {},
+  options: RequestOptions = {},
 ): Promise<Readable> {
   const requestPath = outputFilePath(sandboxId, taskId, path);
   const { stream } = await withSignalUntilSettled(options.signal, (signal) =>
@@ -204,8 +222,9 @@ export async function deleteCodeTaskOutputs(
   http: HttpClient,
   sandboxId: string,
   taskId: string,
+  options: RequestOptions = {},
 ): Promise<void> {
-  await deleteIgnoringNotFound(http, taskPath(sandboxId, taskId));
+  await deleteIgnoringNotFound(http, taskPath(sandboxId, taskId), options.signal);
 }
 
 /**
