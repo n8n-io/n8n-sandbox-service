@@ -4,6 +4,7 @@ package config
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -19,6 +20,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/codetask"
 	"github.com/n8n-io/sandbox-service/internal/envvar"
 	"github.com/n8n-io/sandbox-service/internal/logging"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
@@ -37,6 +39,8 @@ const (
 	defaultMaxSandboxes     = 50
 
 	defaultMaxInflightPerTenant = 512
+
+	defaultSandboxKinds = string(runnerruntime.KindGeneral)
 
 	// The runner's default maximum, SANDBOX_RUNNER_CODE_MAX_MEMORY_MB.
 	defaultCodeMaxMemoryMB    = 1024
@@ -162,9 +166,10 @@ type APIConfig struct {
 	// EnableCORS enables CORS headers (allow all origins). Default false.
 	EnableCORS bool
 
-	// CodeSandboxesEnabled serves the /code/sandboxes routes. Parsed from
-	// SANDBOX_API_CODE_SANDBOXES_ENABLED (default false).
-	CodeSandboxesEnabled bool
+	// SandboxKinds are the kinds of sandbox whose routes the API serves.
+	// Parsed from SANDBOX_API_SANDBOX_KINDS (comma-separated, default
+	// general). Nil means the default. Use ServesSandboxKind to read it.
+	SandboxKinds runnerruntime.Kinds
 
 	// CodeMaxConcurrency is the largest maxConcurrency a code sandbox can ask
 	// for. Parsed from SANDBOX_API_CODE_MAX_CONCURRENCY (default 32).
@@ -275,6 +280,31 @@ type APIConfig struct {
 	// which the API has them build at publish, and tars otherwise. A service
 	// has one kind of runner.
 	RunnerVolumeKind volume.Kind
+}
+
+// ServesSandboxKind reports whether the API serves the routes of kind.
+func (c *APIConfig) ServesSandboxKind(kind runnerruntime.Kind) bool {
+	if c.SandboxKinds == nil {
+		return kind == runnerruntime.KindGeneral
+	}
+	return c.SandboxKinds.Has(kind)
+}
+
+func loadSandboxKinds(cfg *APIConfig) error {
+	// Refuse the old variable, so a deployment that sets it does not lose
+	// its code sandboxes without notice.
+	if envvar.Get("SANDBOX_API_CODE_SANDBOXES_ENABLED") != "" {
+		return errors.New("SANDBOX_API_CODE_SANDBOXES_ENABLED is no longer read: set SANDBOX_API_SANDBOX_KINDS instead, for example general,code")
+	}
+	kinds, err := runnerruntime.ParseKinds(defaultSandboxKinds)
+	if v := envvar.Get("SANDBOX_API_SANDBOX_KINDS"); v != "" {
+		kinds, err = runnerruntime.ParseKinds(v)
+	}
+	if err != nil {
+		return fmt.Errorf("SANDBOX_API_SANDBOX_KINDS: %w", err)
+	}
+	cfg.SandboxKinds = kinds
+	return nil
 }
 
 // loadCodeSandboxLimits reads the largest limits a code sandbox can ask for.
@@ -429,7 +459,7 @@ func LoadAPI() (*APIConfig, error) {
 	if err := envvar.Bool("SANDBOX_API_ENABLE_CORS", &cfg.EnableCORS); err != nil {
 		return nil, err
 	}
-	if err := envvar.Bool("SANDBOX_API_CODE_SANDBOXES_ENABLED", &cfg.CodeSandboxesEnabled); err != nil {
+	if err := loadSandboxKinds(cfg); err != nil {
 		return nil, err
 	}
 	if err := loadCodeSandboxLimits(cfg); err != nil {

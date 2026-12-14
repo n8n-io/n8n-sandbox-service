@@ -185,7 +185,7 @@ func idleSweepConfig() *config.APIConfig {
 		IdleStopAfter:          time.Hour,
 		IdleDeleteAfter:        24 * time.Hour,
 		IdleDeleteSafetyBuffer: time.Minute,
-		CodeSandboxesEnabled:   true,
+		SandboxKinds:           generalAndCodeKinds,
 		CodeMaxConcurrency:     codetask.MaxSandboxConcurrency,
 		CodeMaxMemoryMB:        1024,
 		CodeMaxIdleTimeout:     time.Hour,

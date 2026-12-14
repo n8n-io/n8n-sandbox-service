@@ -39,7 +39,7 @@ func newCodeProxyTestGateway(t *testing.T) (http.Handler, store.SandboxStore, *A
 	cfg.MaxFileBytes = 1 << 20
 	cfg.MaxTaskInputBytes = codeProxyMaxTaskInput
 	cfg.DefaultMaxSandboxes = 50
-	cfg.CodeSandboxesEnabled = true
+	cfg.SandboxKinds = generalAndCodeKinds
 	cfg.ActivityWriteInterval = time.Hour
 	activity := NewActivityRecorder(s, cfg)
 	router, err := NewGatewayRouter(s, cfg, registry.New(45*time.Second), metrics.NewAPIRecorder(false), activity)

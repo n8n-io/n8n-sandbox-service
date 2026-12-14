@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
@@ -919,30 +920,59 @@ func TestLoadAPIRejectsInvalidSQLiteWAL(t *testing.T) {
 	}
 }
 
-func TestLoadAPICodeSandboxesEnabled(t *testing.T) {
-	setRequiredAPIEnv(t)
-	t.Setenv("SANDBOX_API_CODE_SANDBOXES_ENABLED", "")
+func TestLoadAPISandboxKinds(t *testing.T) {
+	for _, tc := range []struct {
+		value, want string
+		wantErr     bool
+	}{
+		{value: "", want: "general"},
+		{value: "general", want: "general"},
+		{value: "code", want: "code"},
+		{value: " code , general ", want: "code,general"},
+		{value: "general,,code", want: "code,general"},
+		{value: ",", wantErr: true},
+		{value: "gpu", wantErr: true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			setRequiredAPIEnv(t)
+			t.Setenv("SANDBOX_API_SANDBOX_KINDS", tc.value)
 
-	cfg, err := LoadAPI()
-	if err != nil {
-		t.Fatalf("LoadAPI() failed: %v", err)
+			cfg, err := LoadAPI()
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("LoadAPI() accepted SANDBOX_API_SANDBOX_KINDS=%q", tc.value)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("LoadAPI() failed: %v", err)
+			}
+			if got := cfg.SandboxKinds.String(); got != tc.want {
+				t.Fatalf("SandboxKinds = %q, want %q", got, tc.want)
+			}
+		})
 	}
-	if cfg.CodeSandboxesEnabled {
-		t.Fatal("expected CodeSandboxesEnabled false by default")
-	}
+}
 
-	t.Setenv("SANDBOX_API_CODE_SANDBOXES_ENABLED", "true")
-	cfg, err = LoadAPI()
-	if err != nil {
-		t.Fatalf("LoadAPI() failed: %v", err)
+func TestLoadAPIRefusesCodeSandboxesEnabled(t *testing.T) {
+	for _, value := range []string{"true", "false"} {
+		setRequiredAPIEnv(t)
+		t.Setenv("SANDBOX_API_CODE_SANDBOXES_ENABLED", value)
+		_, err := LoadAPI()
+		if err == nil || !strings.Contains(err.Error(), "SANDBOX_API_SANDBOX_KINDS") {
+			t.Fatalf("LoadAPI() with SANDBOX_API_CODE_SANDBOXES_ENABLED=%s: err = %v, want a pointer to SANDBOX_API_SANDBOX_KINDS", value, err)
+		}
 	}
-	if !cfg.CodeSandboxesEnabled {
-		t.Fatal("expected CodeSandboxesEnabled true")
-	}
+}
 
-	t.Setenv("SANDBOX_API_CODE_SANDBOXES_ENABLED", "maybe")
-	if _, err := LoadAPI(); err == nil {
-		t.Fatal("expected error for invalid SANDBOX_API_CODE_SANDBOXES_ENABLED")
+func TestServesSandboxKind(t *testing.T) {
+	var unset APIConfig
+	if !unset.ServesSandboxKind(runnerruntime.KindGeneral) || unset.ServesSandboxKind(runnerruntime.KindCode) {
+		t.Fatal("a config without SandboxKinds must serve only general sandboxes")
+	}
+	codeOnly := APIConfig{SandboxKinds: runnerruntime.Kinds{runnerruntime.KindCode: {}}}
+	if codeOnly.ServesSandboxKind(runnerruntime.KindGeneral) || !codeOnly.ServesSandboxKind(runnerruntime.KindCode) {
+		t.Fatal("a code-only config must serve only code sandboxes")
 	}
 }
 
