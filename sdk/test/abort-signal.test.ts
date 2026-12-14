@@ -37,6 +37,46 @@ const callsByMethod: Record<string, Call> = {
   stat: (client, options) => client.stat(sandboxId, "/a", options),
 };
 
+// Methods whose abort test is in another file, to the path of that file.
+const abortTestFilesByMethod: Record<string, string> = {
+  exec: "test/abort-signal.test.ts",
+  listSharedVolumes: "test/shared-volumes.test.ts",
+  publishSharedVolume: "test/shared-volumes.test.ts",
+  createCodeSandbox: "test/code-tasks/code-sandboxes.test.ts",
+  runCodeTask: "test/code-tasks/code-sandboxes.test.ts",
+  downloadCodeTaskOutput: "test/code-tasks/code-sandboxes.test.ts",
+};
+
+describe("abort signal coverage", () => {
+  const clientMethods = Object.getOwnPropertyNames(SandboxClient.prototype).filter(
+    (name) => name !== "constructor",
+  );
+  // A key such as "createSandbox with an id" covers createSandbox.
+  const tableMethods = Object.keys(callsByMethod).map((key) => key.split(" ")[0]);
+  const coveredMethods = new Set([...tableMethods, ...Object.keys(abortTestFilesByMethod)]);
+
+  it("has an abort test for every SandboxClient method", () => {
+    const uncoveredMethods = clientMethods.filter((method) => !coveredMethods.has(method));
+
+    expect(
+      uncoveredMethods,
+      `SandboxClient methods without an abort test: ${uncoveredMethods.join(", ")}. ` +
+        "Add a row to callsByMethod in sdk/test/abort-signal.test.ts. " +
+        "If the abort test is in another file, add the method and that file to abortTestFilesByMethod.",
+    ).toEqual([]);
+  });
+
+  it("lists only SandboxClient methods", () => {
+    const unknownMethods = [...coveredMethods].filter((method) => !clientMethods.includes(method));
+
+    expect(
+      unknownMethods,
+      `callsByMethod or abortTestFilesByMethod lists names that are not SandboxClient methods: ${unknownMethods.join(", ")}. ` +
+        "Remove them, or rename them if the method was renamed.",
+    ).toEqual([]);
+  });
+});
+
 describe("abort signal", () => {
   let server: TestServer | undefined;
 
