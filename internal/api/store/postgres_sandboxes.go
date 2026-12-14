@@ -161,7 +161,7 @@ func (s *PostgresStore) SetCodeSandboxGroupsDraining(ctx context.Context, tenant
 	}
 	// The row locks are in id order, as in RecordActivity, so the two
 	// statements cannot deadlock.
-	q := `
+	query := `
 		WITH locked AS (
 			SELECT id
 			  FROM sandboxes
@@ -176,7 +176,7 @@ func (s *PostgresStore) SetCodeSandboxGroupsDraining(ctx context.Context, tenant
 	// The transaction is READ COMMITTED, whatever the server default. So a
 	// call that waits for the row locks of another call skips the rows that
 	// call made draining, and does not fail.
-	return newPostgresDialect(s).changedSandboxes(ctx, q, drainingSince, tenantID, groups)
+	return newPostgresDialect(s).changedSandboxes(ctx, query, drainingSince, tenantID, groups)
 }
 
 func (s *PostgresStore) UpdateStatus(id, status string) error {

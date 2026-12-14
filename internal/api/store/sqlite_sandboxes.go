@@ -177,11 +177,11 @@ func (s *SQLiteStore) SetCodeSandboxGroupsDraining(ctx context.Context, tenantID
 	if err != nil {
 		return nil, fmt.Errorf("store: set code sandbox groups draining: %w", err)
 	}
-	q := `UPDATE sandboxes SET draining_since = ?
+	query := `UPDATE sandboxes SET draining_since = ?
 		WHERE tenant_id = ? AND kind = 'code' AND draining_since = 0
 		  AND group_key <> '' AND group_key IN (SELECT value FROM json_each(?))
 		RETURNING ` + sqliteSandboxCols
-	return newSQLiteDialect(s).changedSandboxes(ctx, q, drainingSince, tenantID, string(groupList))
+	return newSQLiteDialect(s).changedSandboxes(ctx, query, drainingSince, tenantID, string(groupList))
 }
 
 func (s *SQLiteStore) UpdateStatus(id, status string) error {

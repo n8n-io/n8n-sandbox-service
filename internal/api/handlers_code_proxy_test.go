@@ -426,19 +426,19 @@ func TestCodeTaskRefusesSandboxesTheCallerCannotUse(t *testing.T) {
 // earlier task still reach the runner.
 func TestDrainingCodeSandboxRefusesOnlyNewTasks(t *testing.T) {
 	var taskPosts, otherRequests atomic.Int64
-	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPost {
 			taskPosts.Add(1)
 		} else {
 			otherRequests.Add(1)
 		}
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 
-	router, s, _ := newCodeProxyTestGateway(t)
+	router, sandboxStore, _ := newCodeProxyTestGateway(t)
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 	now := time.Now().Unix()
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: codeProxySandboxID, Status: "running", CreatedAt: now, LastActiveAt: now,
 		TenantID: tenant.Tenant.ID, RunnerHTTPBase: runner.URL, Ephemeral: true,
 		Kind: store.KindCode, Name: "scope", DrainingSince: now,
@@ -481,9 +481,9 @@ func TestDrainingCodeSandboxRefusesOnlyNewTasks(t *testing.T) {
 // The 410 of a draining sandbox reaches the client while the client still
 // holds the upload open.
 func TestDrainingCodeSandboxRefusesANewTaskBeforeItsUpload(t *testing.T) {
-	router, s, _ := newCodeProxyTestGateway(t)
+	router, sandboxStore, _ := newCodeProxyTestGateway(t)
 	now := time.Now().Unix()
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: codeProxySandboxID, Status: "running", CreatedAt: now, LastActiveAt: now,
 		TenantID: store.AdminTenantID, RunnerHTTPBase: "https://127.0.0.1:9", Ephemeral: true,
 		Kind: store.KindCode, Name: "scope", DrainingSince: now,
@@ -491,9 +491,9 @@ func TestDrainingCodeSandboxRefusesANewTaskBeforeItsUpload(t *testing.T) {
 		t.Fatalf("create draining sandbox: %v", err)
 	}
 	handlerDone := make(chan struct{})
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	api := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		defer close(handlerDone)
-		router.ServeHTTP(w, r)
+		router.ServeHTTP(writer, request)
 	}))
 	defer api.Close()
 
