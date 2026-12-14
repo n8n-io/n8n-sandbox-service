@@ -17,7 +17,7 @@ linters:
         enterprise:
           # LICENSE.md puts .ee paths under the Enterprise License.
           files:
-            - '!**/*.ee/**'
+            - '!**/*.ee*/**'
             - '!**/*.ee.*'
           deny:
             - pkg: github.com/n8n-io/sandbox-service/internal/runner/runtime/firecracker.ee
