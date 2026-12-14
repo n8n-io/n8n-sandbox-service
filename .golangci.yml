@@ -3,13 +3,26 @@ version: "2"
 linters:
   default: standard
   enable:
+    - depguard
     - err113
     - errorlint
     - forbidigo
     - gosec
+    - nolintlint
     - revive
 
   settings:
+    depguard:
+      rules:
+        enterprise:
+          # LICENSE.md puts .ee paths under the Enterprise License.
+          files:
+            - '!**/*.ee*/**'
+            - '!**/*.ee.*'
+          deny:
+            - pkg: github.com/n8n-io/sandbox-service/internal/runner/runtime/firecracker.ee
+              desc: Move this code into a .ee directory or file, or do not import enterprise code.
+
     errcheck:
       # A failed deadline shows up as an error on the next read or write.
       exclude-functions:
@@ -29,6 +42,10 @@ linters:
     gosec:
       excludes:
         - G104 # errcheck reports these.
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
 
     revive:
       rules:
