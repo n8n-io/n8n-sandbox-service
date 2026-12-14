@@ -390,7 +390,7 @@ e2e_stop_postgres_container() {
 	local container=${1:-${E2E_POSTGRES_CONTAINER:-}}
 	[[ -n "$container" ]] || return 0
 	docker stop "$container" >/dev/null 2>&1 || true
-	docker rm "$container" >/dev/null 2>&1 || true
+	docker rm -v "$container" >/dev/null 2>&1 || true
 }
 
 # e2e_start_api_grpc_proxy runs nginx TCP passthrough to two API pods (simulates a k8s Service).
@@ -413,7 +413,7 @@ stream {
 	}
 }
 EOF
-	docker rm -f "$proxy_name" >/dev/null 2>&1 || true
+	docker rm -f -v "$proxy_name" >/dev/null 2>&1 || true
 	docker run -d \
 		--network "$network" \
 		--network-alias "$alias" \
