@@ -181,6 +181,7 @@ func TestStageAndDispatchSharedRuntime(t *testing.T) {
 		if mr == nil {
 			t.Fatal("request was not admitted")
 		}
+		defer admitted.end()
 		dir, err := daemon.stageInputs(mr)
 		if err != nil {
 			t.Fatal(err)
