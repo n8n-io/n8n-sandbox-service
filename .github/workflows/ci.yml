@@ -119,6 +119,14 @@ jobs:
         run: pnpm install --frozen-lockfile
         working-directory: sdk
 
+      - name: Lint
+        run: pnpm lint
+        working-directory: sdk
+
+      - name: Check formatting
+        run: pnpm fmt:check
+        working-directory: sdk
+
       - name: Typecheck
         run: pnpm typecheck
         working-directory: sdk
