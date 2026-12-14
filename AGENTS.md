@@ -96,6 +96,11 @@ Firecracker-only e2e spec `FIRECRACKER_ONLY` instead.
   or wire format (for example, `Env`, `Labels`) are exceptions.
 - Use descriptive names. Do not use abbreviations. Method receivers are an
   exception: they can use short names (for example, `func (s *Server)`).
+  Do not use a single-letter name for a variable, constant, parameter, named
+  result or loop variable. `make lint` reports them, except a name used only
+  on the line after its declaration, but the rule applies to that name too.
+  `w` and `r` in HTTP handlers are not exceptions: use `writer` and
+  `request`. `t *testing.T` and `t testing.TB` are exceptions.
 
 ### SDK
 

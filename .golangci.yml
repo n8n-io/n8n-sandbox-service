@@ -10,6 +10,7 @@ linters:
     - gosec
     - nolintlint
     - revive
+    - varnamelen
 
   settings:
     depguard:
@@ -52,6 +53,17 @@ linters:
         # forbidigo cannot match interface{}, but use-any reports it.
         - name: use-any
 
+    varnamelen:
+      # Report names of one letter. Receivers, type parameters and
+      # `t *testing.T` stay allowed by default.
+      min-name-length: 2
+      # 0 means the default of 5. A name used only within 1 line of its
+      # declaration passes.
+      max-distance: 1
+      check-return: true
+      ignore-decls:
+        - t testing.TB
+
   exclusions:
     presets:
       - std-error-handling
@@ -68,3 +80,5 @@ linters:
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
+  # Show every finding on a line, so `w, r` in one signature is not fixed in two runs.
+  uniq-by-line: false
