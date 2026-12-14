@@ -133,6 +133,7 @@ const muxNotFoundBody = "404 page not found"
 const (
 	ownerSandboxID       = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	ownerCodeSandboxID   = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+	adminCodeSandboxID   = "cccccccc-dddd-eeee-ffff-aaaaaaaaaaaa"
 	ownerCodeSandboxName = "owner-code"
 	missingSandboxID     = "11111111-2222-3333-4444-555555555555"
 	missingCodeName      = "missing-code"
@@ -200,11 +201,15 @@ func newRouteAccessGateway(t *testing.T) *routeAccessGateway {
 	for _, record := range []*store.SandboxRecord{
 		{ID: ownerSandboxID, Kind: store.KindGeneral},
 		{ID: ownerCodeSandboxID, Kind: store.KindCode, Name: ownerCodeSandboxName, OptionsHash: "h", Ephemeral: true},
+		// Delete by name looks in the tenant of the caller, so admin needs a sandbox of its own to find.
+		{ID: adminCodeSandboxID, Kind: store.KindCode, Name: ownerCodeSandboxName, OptionsHash: "h", Ephemeral: true, TenantID: store.AdminTenantID},
 	} {
 		record.Status = "running"
 		record.CreatedAt = now
 		record.LastActiveAt = now
-		record.TenantID = ownerTenant.Tenant.ID
+		if record.TenantID == "" {
+			record.TenantID = ownerTenant.Tenant.ID
+		}
 		record.RunnerHTTPBase = runner.URL
 		record.RunnerControlGRPCAddr = controlAddr
 		if err := sandboxStore.Create(record); err != nil {
@@ -325,12 +330,10 @@ func TestRouteAccessMatrix(t *testing.T) {
 				t.Errorf("denied requests reached the runner %d times, want 0", hits)
 			}
 
-			// The owner goes before admin, so a delete by the owner cannot make
-			// the positive control see a missing resource.
-			for _, kind := range []callerKind{callerOwnerTenant, callerAdmin, callerProvisioner, callerScaler, callerVolumePublisher, callerOtherTenant, callerNone, callerUnknown} {
-				if !slices.Contains(allowedCallers, kind) {
-					continue
-				}
+			// Each allowed kind gets its own gateway: an earlier call can delete
+			// the resource, and a later 404 would prove nothing.
+			for _, kind := range allowedCallers {
+				gateway := newRouteAccessGateway(t)
 				got := gateway.call(t, method, entry, kind, gateway.present)
 				if got.Code == http.StatusUnauthorized || got.Code == http.StatusForbidden {
 					t.Errorf("%s key = %d %s, want an answer that is not 401 or 403", kind, got.Code, got.Body.String())
@@ -339,8 +342,8 @@ func TestRouteAccessMatrix(t *testing.T) {
 					// A denial would come from the auth middleware even if no handler was registered.
 					t.Errorf("%s key = %d %s: the router does not serve this route in the test gateway", kind, got.Code, got.Body.String())
 				}
-				if entry.class == accessOwnedByTenant && kind == callerOwnerTenant && got.Code == http.StatusNotFound {
-					t.Errorf("owner tenant = %d %s: the fixture is missing, so the denials above prove nothing", got.Code, got.Body.String())
+				if entry.class == accessOwnedByTenant && got.Code == http.StatusNotFound {
+					t.Errorf("%s key = %d %s: the fixture is missing, so the denials above prove nothing", kind, got.Code, got.Body.String())
 				}
 			}
 		})
