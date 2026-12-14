@@ -157,7 +157,7 @@ func TestCreateCodeSandboxKeepsGroupOfCurrentSandbox(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeSandboxControl{}
-			router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+			router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 			tenant := mintTenantKey(t, router, `{"name":"code"}`)
 
 			rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, tc.first)
@@ -165,7 +165,7 @@ func TestCreateCodeSandboxKeepsGroupOfCurrentSandbox(t *testing.T) {
 				t.Fatalf("first create: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusCreated)
 			}
 			id := decodeCodeSandbox(t, rr).ID
-			if rec := mustGet(t, s, id); rec.Group != tc.wantGroup {
+			if rec := mustGet(t, sandboxStore, id); rec.Group != tc.wantGroup {
 				t.Fatalf("stored group = %q, want %q", rec.Group, tc.wantGroup)
 			}
 
@@ -173,7 +173,7 @@ func TestCreateCodeSandboxKeepsGroupOfCurrentSandbox(t *testing.T) {
 			if rr.Code != http.StatusOK || decodeCodeSandbox(t, rr).ID != id {
 				t.Fatalf("second create: got %d body=%s, want %d with id %s", rr.Code, rr.Body.String(), http.StatusOK, id)
 			}
-			if rec := mustGet(t, s, id); rec.Group != tc.wantGroup {
+			if rec := mustGet(t, sandboxStore, id); rec.Group != tc.wantGroup {
 				t.Fatalf("group after the second create = %q, want %q", rec.Group, tc.wantGroup)
 			}
 			if n := fake.creates(); n != 1 {
