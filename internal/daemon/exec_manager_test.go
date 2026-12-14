@@ -12,8 +12,8 @@ import (
 
 func parseEvents(raw [][]byte) []Response {
 	out := make([]Response, len(raw))
-	for i, data := range raw {
-		if err := json.Unmarshal(data, &out[i]); err != nil {
+	for index, data := range raw {
+		if err := json.Unmarshal(data, &out[index]); err != nil {
 			panic("parseEvents: " + err.Error())
 		}
 	}
@@ -168,8 +168,8 @@ func TestExecutionResumeReturnsNoDuplicates(t *testing.T) {
 
 	resumeReq := httptest.NewRequest(http.MethodGet,
 		"/executions/"+execID+"?after="+func() string {
-			b, _ := json.Marshal(lastSeq)
-			return string(b)
+			encoded, _ := json.Marshal(lastSeq)
+			return string(encoded)
 		}(),
 		nil,
 	)
@@ -218,9 +218,9 @@ func TestExecutionResumePartial(t *testing.T) {
 	}
 
 	partialEvents := parseEvents(partialRaw)
-	for _, e := range partialEvents {
-		if *e.Seq <= 1 {
-			t.Fatalf("resume returned event with seq %d, expected > 1", *e.Seq)
+	for _, resp := range partialEvents {
+		if *resp.Seq <= 1 {
+			t.Fatalf("resume returned event with seq %d, expected > 1", *resp.Seq)
 		}
 	}
 
@@ -333,8 +333,8 @@ func TestDisconnectDoesNotKillCommand(t *testing.T) {
 
 	events := parseEvents(raw)
 	var sawExit bool
-	for _, e := range events {
-		if e.Type == ResponseTypeExit {
+	for _, resp := range events {
+		if resp.Type == ResponseTypeExit {
 			sawExit = true
 		}
 	}

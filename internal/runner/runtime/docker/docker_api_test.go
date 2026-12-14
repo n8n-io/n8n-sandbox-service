@@ -42,11 +42,11 @@ func newTestDockerAPI(t *testing.T, handler http.HandlerFunc) *dockerAPI {
 }
 
 func TestDockerAPIInspectContainer(t *testing.T) {
-	api := newTestDockerAPI(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.EscapedPath() != "/containers/abc%2F..%2Fx/json" {
-			t.Errorf("request = %s %s", r.Method, r.URL.EscapedPath())
+	api := newTestDockerAPI(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet || request.URL.EscapedPath() != "/containers/abc%2F..%2Fx/json" {
+			t.Errorf("request = %s %s", request.Method, request.URL.EscapedPath())
 		}
-		_, _ = w.Write([]byte(`{
+		_, _ = writer.Write([]byte(`{
 			"Id": "abc",
 			"Name": "/sandbox-abc",
 			"State": {"Status": "running", "Running": true},
@@ -69,22 +69,22 @@ func TestDockerAPIInspectContainer(t *testing.T) {
 
 func TestDockerAPIListContainerIDsEncodesFilters(t *testing.T) {
 	full := strings.Repeat("a", 64)
-	api := newTestDockerAPI(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/containers/json" {
-			t.Errorf("path = %q", r.URL.Path)
+	api := newTestDockerAPI(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/containers/json" {
+			t.Errorf("path = %q", request.URL.Path)
 		}
-		if got := r.URL.Query().Get("all"); got != "true" {
+		if got := request.URL.Query().Get("all"); got != "true" {
 			t.Errorf("all = %q", got)
 		}
 		var filters map[string][]string
-		if err := json.Unmarshal([]byte(r.URL.Query().Get("filters")), &filters); err != nil {
+		if err := json.Unmarshal([]byte(request.URL.Query().Get("filters")), &filters); err != nil {
 			t.Errorf("decode filters: %v", err)
 		}
 		want := map[string][]string{"label": {"sandbox-service.managed=true", "sandbox-service.id=a&b=\"c\""}}
 		if !reflect.DeepEqual(filters, want) {
 			t.Errorf("filters = %#v, want %#v", filters, want)
 		}
-		_, _ = w.Write([]byte(`[{"Id":"` + full + `"},{"Id":"` + strings.Repeat("b", 64) + `"}]`))
+		_, _ = writer.Write([]byte(`[{"Id":"` + full + `"},{"Id":"` + strings.Repeat("b", 64) + `"}]`))
 	})
 
 	ids, err := api.listContainerIDs(context.Background(),
@@ -98,8 +98,8 @@ func TestDockerAPIListContainerIDsEncodesFilters(t *testing.T) {
 }
 
 func TestDockerAPIListContainerIDsEmpty(t *testing.T) {
-	api := newTestDockerAPI(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`[]`))
+	api := newTestDockerAPI(t, func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write([]byte(`[]`))
 	})
 	ids, err := api.listContainerIDs(context.Background(), managedLabelFilter)
 	if err != nil || len(ids) != 0 {
@@ -114,9 +114,9 @@ func TestDockerAPIFiltersRejectsMalformed(t *testing.T) {
 }
 
 func TestDockerAPINotFound(t *testing.T) {
-	api := newTestDockerAPI(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(`{"message":"No such container: abc"}`))
+	api := newTestDockerAPI(t, func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusNotFound)
+		_, _ = writer.Write([]byte(`{"message":"No such container: abc"}`))
 	})
 
 	_, err := api.inspectContainer(context.Background(), "abc")
@@ -129,9 +129,9 @@ func TestDockerAPINotFound(t *testing.T) {
 }
 
 func TestDockerAPIErrorReportsOnlyTheMessage(t *testing.T) {
-	api := newTestDockerAPI(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`{"message":"daemon broke","Env":["TOKEN=secret"]}`))
+	api := newTestDockerAPI(t, func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusInternalServerError)
+		_, _ = writer.Write([]byte(`{"message":"daemon broke","Env":["TOKEN=secret"]}`))
 	})
 
 	_, err := api.inspectContainer(context.Background(), "abc")
@@ -147,9 +147,9 @@ func TestDockerAPIErrorReportsOnlyTheMessage(t *testing.T) {
 }
 
 func TestDockerAPIErrorWithoutMessageUsesStatusText(t *testing.T) {
-	api := newTestDockerAPI(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`TOKEN=secret`))
+	api := newTestDockerAPI(t, func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusInternalServerError)
+		_, _ = writer.Write([]byte(`TOKEN=secret`))
 	})
 
 	_, err := api.inspectContainer(context.Background(), "abc")

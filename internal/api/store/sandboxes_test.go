@@ -12,9 +12,9 @@ import (
 )
 
 func TestSandboxFilterWhere(t *testing.T) {
-	pg := func(n int) string { return fmt.Sprintf("$%d", n) }
+	pg := func(position int) string { return fmt.Sprintf("$%d", position) }
 	for _, tc := range []struct {
-		f        SandboxFilter
+		filter   SandboxFilter
 		wantCond string
 		wantArgs []any
 	}{
@@ -25,9 +25,9 @@ func TestSandboxFilterWhere(t *testing.T) {
 		{SandboxFilter{Kinds: AllKinds(), TenantID: "t"}, "id = $1 AND tenant_id = $2", []any{"id", "t"}},
 		{SandboxFilter{Kinds: []Kind{KindCode}, TenantID: "t"}, "id = $1 AND kind IN ($2) AND tenant_id = $3", []any{"id", "code", "t"}},
 	} {
-		cond, args, err := tc.f.where([]string{"id = $1"}, []any{"id"}, pg)
+		cond, args, err := tc.filter.where([]string{"id = $1"}, []any{"id"}, pg)
 		if err != nil || cond != tc.wantCond || !slices.Equal(args, tc.wantArgs) {
-			t.Errorf("where(%+v) = %q %v err=%v, want %q %v", tc.f, cond, args, err, tc.wantCond, tc.wantArgs)
+			t.Errorf("where(%+v) = %q %v err=%v, want %q %v", tc.filter, cond, args, err, tc.wantCond, tc.wantArgs)
 		}
 	}
 	// No condition at all is "", so callers leave out WHERE and SQLite counts
@@ -35,25 +35,25 @@ func TestSandboxFilterWhere(t *testing.T) {
 	if cond, args, err := KindFilter(AllKinds()...).where(nil, nil, pg); err != nil || cond != "" || len(args) != 0 {
 		t.Errorf("where(all kinds) = %q %v err=%v, want no condition", cond, args, err)
 	}
-	for _, f := range []SandboxFilter{{}, KindFilter(KindGeneral, "x"), KindFilter(KindGeneral, KindCode, "")} {
-		if _, _, err := f.where(nil, nil, pg); err == nil {
-			t.Errorf("where(%+v): got nil error", f)
+	for _, filter := range []SandboxFilter{{}, KindFilter(KindGeneral, "x"), KindFilter(KindGeneral, KindCode, "")} {
+		if _, _, err := filter.where(nil, nil, pg); err == nil {
+			t.Errorf("where(%+v): got nil error", filter)
 		}
 	}
 }
 
 func TestKindScoping(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
-	testKindScoping(t, s, "18181818-1818-1818-1818-181818181818", "19191919-1919-1919-1919-191919191919")
+	defer sqlite.Close()
+	testKindScoping(t, sqlite, "18181818-1818-1818-1818-181818181818", "19191919-1919-1919-1919-191919191919")
 }
 
 // testKindScoping runs against both backends; tenantA and tenantB must not
 // exist yet. Each getter and filter sees only the kinds and tenants it names.
-func testKindScoping(t *testing.T, s SandboxStore, tenantA, tenantB string) {
+func testKindScoping(t *testing.T, sandboxStore SandboxStore, tenantA, tenantB string) {
 	t.Helper()
 	// Each tenant has a sandbox of each kind: tenantA's are running, tenantB's
 	// stopped.
@@ -65,20 +65,20 @@ func testKindScoping(t *testing.T, s SandboxStore, tenantA, tenantB string) {
 		{tenantA, "running", &genA, &codeA},
 		{tenantB, "stopped", &genB, &codeB},
 	} {
-		if err := s.CreateTenant(&Tenant{ID: tc.tenantID, Name: "t", CreatedAt: 1}); err != nil {
+		if err := sandboxStore.CreateTenant(&Tenant{ID: tc.tenantID, Name: "t", CreatedAt: 1}); err != nil {
 			t.Fatalf("create tenant: %v", err)
 		}
-		t.Cleanup(func() { _ = s.DeleteTenant(tc.tenantID) })
+		t.Cleanup(func() { _ = sandboxStore.DeleteTenant(tc.tenantID) })
 		*tc.gen, *tc.code = "general-"+tc.tenantID, "code-"+tc.tenantID
 		for _, rec := range []*SandboxRecord{
 			{ID: *tc.gen, Kind: KindGeneral},
 			{ID: *tc.code, Kind: KindCode, Name: "n"},
 		} {
 			rec.Status, rec.CreatedAt, rec.LastActiveAt, rec.TenantID = tc.status, 1, 100, tc.tenantID
-			if err := s.Create(rec); err != nil {
+			if err := sandboxStore.Create(rec); err != nil {
 				t.Fatalf("create %s: %v", rec.ID, err)
 			}
-			t.Cleanup(func() { _ = s.Delete(rec.ID) })
+			t.Cleanup(func() { _ = sandboxStore.Delete(rec.ID) })
 		}
 	}
 
@@ -86,9 +86,9 @@ func testKindScoping(t *testing.T, s SandboxStore, tenantA, tenantB string) {
 	// the two tenants count.
 	ids := func(recs []*SandboxRecord) []string {
 		var out []string
-		for _, r := range recs {
-			if r.TenantID == tenantA || r.TenantID == tenantB {
-				out = append(out, r.ID)
+		for _, record := range recs {
+			if record.TenantID == tenantA || record.TenantID == tenantB {
+				out = append(out, record.ID)
 			}
 		}
 		slices.Sort(out)
@@ -104,10 +104,10 @@ func testKindScoping(t *testing.T, s SandboxStore, tenantA, tenantB string) {
 	ofTenant := func(tenantID string, kinds ...Kind) SandboxFilter {
 		return SandboxFilter{Kinds: kinds, TenantID: tenantID}
 	}
-	wantCount := func(what string, f SandboxFilter, want int64) {
+	wantCount := func(what string, filter SandboxFilter, want int64) {
 		t.Helper()
-		if n, err := s.Count(f); err != nil || n != want {
-			t.Fatalf("%s = %d err=%v, want %d", what, n, err, want)
+		if count, err := sandboxStore.Count(filter); err != nil || count != want {
+			t.Fatalf("%s = %d err=%v, want %d", what, count, err, want)
 		}
 	}
 
@@ -118,12 +118,12 @@ func testKindScoping(t *testing.T, s SandboxStore, tenantA, tenantB string) {
 		id   string
 		want bool
 	}{
-		{"GetAnyKind(genA)", s.GetAnyKind, genA, true},
-		{"GetAnyKind(codeA)", s.GetAnyKind, codeA, true},
-		{"GetGeneralSandbox(genA)", s.GetGeneralSandbox, genA, true},
-		{"GetGeneralSandbox(codeA)", s.GetGeneralSandbox, codeA, false},
-		{"GetCodeSandbox(codeA)", s.GetCodeSandbox, codeA, true},
-		{"GetCodeSandbox(genA)", s.GetCodeSandbox, genA, false},
+		{"GetAnyKind(genA)", sandboxStore.GetAnyKind, genA, true},
+		{"GetAnyKind(codeA)", sandboxStore.GetAnyKind, codeA, true},
+		{"GetGeneralSandbox(genA)", sandboxStore.GetGeneralSandbox, genA, true},
+		{"GetGeneralSandbox(codeA)", sandboxStore.GetGeneralSandbox, codeA, false},
+		{"GetCodeSandbox(codeA)", sandboxStore.GetCodeSandbox, codeA, true},
+		{"GetCodeSandbox(genA)", sandboxStore.GetCodeSandbox, genA, false},
 	} {
 		got, err := tc.get(tc.id)
 		if err != nil || (got != nil) != tc.want || (got != nil && got.ID != tc.id) {
@@ -131,42 +131,42 @@ func testKindScoping(t *testing.T, s SandboxStore, tenantA, tenantB string) {
 		}
 	}
 
-	recs, err := s.List(KindFilter(KindGeneral))
+	recs, err := sandboxStore.List(KindFilter(KindGeneral))
 	wantIDs("List(general)", recs, err, genA, genB)
-	recs, err = s.List(KindFilter(AllKinds()...))
+	recs, err = sandboxStore.List(KindFilter(AllKinds()...))
 	wantIDs("List(all)", recs, err, genA, codeA, genB, codeB)
-	recs, err = s.List(ofTenant(tenantA, KindCode))
+	recs, err = sandboxStore.List(ofTenant(tenantA, KindCode))
 	wantIDs("List(tenantA, code)", recs, err, codeA)
-	recs, err = s.List(ofTenant(tenantB, AllKinds()...))
+	recs, err = sandboxStore.List(ofTenant(tenantB, AllKinds()...))
 	wantIDs("List(tenantB, all)", recs, err, genB, codeB)
 	wantCount("Count(tenantA, general)", ofTenant(tenantA, KindGeneral), 1)
 	wantCount("Count(tenantA, all)", ofTenant(tenantA, AllKinds()...), 2)
 	wantCount("Count(tenantB, code)", ofTenant(tenantB, KindCode), 1)
 
 	// The idle reap lists cover every kind.
-	recs, err = s.ListForIdleReapStop(200, false)
+	recs, err = sandboxStore.ListForIdleReapStop(200, false)
 	wantIDs("ListForIdleReapStop", recs, err, genA, codeA)
-	recs, err = s.ListForIdleReapDelete(200)
+	recs, err = sandboxStore.ListForIdleReapDelete(200)
 	wantIDs("ListForIdleReapDelete", recs, err, genB, codeB)
 
 	// Kinds are checked, and no kinds is an error rather than every kind.
-	if _, err := s.List(KindFilter("")); err == nil {
+	if _, err := sandboxStore.List(KindFilter("")); err == nil {
 		t.Fatal("List with an empty kind: got nil error")
 	}
-	if _, err := s.List(SandboxFilter{}); err == nil {
+	if _, err := sandboxStore.List(SandboxFilter{}); err == nil {
 		t.Fatal("List without kinds: got nil error")
 	}
-	if _, err := s.Count(KindFilter("Code")); err == nil {
+	if _, err := sandboxStore.Count(KindFilter("Code")); err == nil {
 		t.Fatal("Count with an unknown kind: got nil error")
 	}
 }
 
 func TestStorePersistsDockerMetadata(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	rec := &SandboxRecord{
 		ID:           "sandbox-1",
@@ -180,11 +180,11 @@ func TestStorePersistsDockerMetadata(t *testing.T) {
 		Kind:         KindGeneral,
 		Volumes:      `[{"name":"a","mount_path":"/mnt/a"}]`,
 	}
-	if err := s.Create(rec); err != nil {
+	if err := sqlite.Create(rec); err != nil {
 		t.Fatalf("create record: %v", err)
 	}
 
-	got, err := s.GetAnyKind(rec.ID)
+	got, err := sqlite.GetAnyKind(rec.ID)
 	if err != nil {
 		t.Fatalf("get record: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestStorePersistsDockerMetadata(t *testing.T) {
 	if got.ContainerIP != rec.ContainerIP || got.DaemonPort != rec.DaemonPort || !got.Ephemeral || got.Egress != "none" || got.Volumes != rec.Volumes {
 		t.Fatalf("unexpected docker metadata: %+v", got)
 	}
-	if err := s.Create(&SandboxRecord{ID: "sandbox-bad-json", Status: "running", Kind: KindGeneral, Volumes: "not json"}); err == nil {
+	if err := sqlite.Create(&SandboxRecord{ID: "sandbox-bad-json", Status: "running", Kind: KindGeneral, Volumes: "not json"}); err == nil {
 		t.Fatal("Create() accepted invalid JSON in Volumes")
 	}
 }
@@ -202,28 +202,28 @@ func TestStorePersistsDockerMetadata(t *testing.T) {
 // Rows from before the egress column existed read back as public.
 func TestEgressMigrationBackfillsPublic(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api.db")
-	s, err := New(path)
+	sqlite, err := New(path)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
 	// Roll the schema back to before the column and plant a row there.
-	if _, err := s.db.Exec(`ALTER TABLE sandboxes DROP COLUMN egress`); err != nil {
+	if _, err := sqlite.db.Exec(`ALTER TABLE sandboxes DROP COLUMN egress`); err != nil {
 		t.Fatalf("drop egress column: %v", err)
 	}
-	if _, err := s.db.Exec(`INSERT INTO sandboxes (id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip)
+	if _, err := sqlite.db.Exec(`INSERT INTO sandboxes (id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip)
 		VALUES ('legacy', 'running', 1, 2, '', '', '')`); err != nil {
 		t.Fatalf("insert legacy row: %v", err)
 	}
-	if err := s.Close(); err != nil {
+	if err := sqlite.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
 
-	s, err = New(path)
+	sqlite, err = New(path)
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
 	}
-	defer s.Close()
-	got, err := s.GetAnyKind("legacy")
+	defer sqlite.Close()
+	got, err := sqlite.GetAnyKind("legacy")
 	if err != nil || got == nil {
 		t.Fatalf("get legacy row: got=%v err=%v", got, err)
 	}
@@ -236,33 +236,33 @@ func TestEgressMigrationBackfillsPublic(t *testing.T) {
 // sandboxes without a name or lifetime settings.
 func TestCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api.db")
-	s, err := New(path)
+	sqlite, err := New(path)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
 	// Roll the schema back to before the columns and plant a row there.
-	if _, err := s.db.Exec(`DROP INDEX ` + codeNameIndex); err != nil {
+	if _, err := sqlite.db.Exec(`DROP INDEX ` + codeNameIndex); err != nil {
 		t.Fatalf("drop code name index: %v", err)
 	}
 	for _, col := range []string{"kind", "name", "options_hash", "idle_timeout_ms", "max_age_ms", "draining_since"} {
-		if _, err := s.db.Exec(`ALTER TABLE sandboxes DROP COLUMN ` + col); err != nil {
+		if _, err := sqlite.db.Exec(`ALTER TABLE sandboxes DROP COLUMN ` + col); err != nil {
 			t.Fatalf("drop %s column: %v", col, err)
 		}
 	}
-	if _, err := s.db.Exec(`INSERT INTO sandboxes (id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip)
+	if _, err := sqlite.db.Exec(`INSERT INTO sandboxes (id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip)
 		VALUES ('legacy', 'running', 1, 2, '', '', '')`); err != nil {
 		t.Fatalf("insert legacy row: %v", err)
 	}
-	if err := s.Close(); err != nil {
+	if err := sqlite.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
 
-	s, err = New(path)
+	sqlite, err = New(path)
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
-	got, err := s.GetAnyKind("legacy")
+	t.Cleanup(func() { _ = sqlite.Close() })
+	got, err := sqlite.GetAnyKind("legacy")
 	if err != nil || got == nil {
 		t.Fatalf("get legacy row: got=%v err=%v", got, err)
 	}
@@ -271,27 +271,27 @@ func TestCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 		t.Fatalf("legacy row: %+v, want general kind and zero code sandbox fields", got)
 	}
 	// The migration also brings back the name index and the column checks.
-	testCodeSandboxNames(t, s, "16161616-1616-1616-1616-161616161616", "17171717-1717-1717-1717-171717171717")
+	testCodeSandboxNames(t, sqlite, "16161616-1616-1616-1616-161616161616", "17171717-1717-1717-1717-171717171717")
 }
 
 func TestCodeSandboxNames(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
-	testCodeSandboxNames(t, s, "14141414-1414-1414-1414-141414141414", "15151515-1515-1515-1515-151515151515")
+	defer sqlite.Close()
+	testCodeSandboxNames(t, sqlite, "14141414-1414-1414-1414-141414141414", "15151515-1515-1515-1515-151515151515")
 }
 
 // testCodeSandboxNames runs against both backends; the tenants must not exist yet.
-func testCodeSandboxNames(t *testing.T, s SandboxStore, tenantA, tenantB string) {
+func testCodeSandboxNames(t *testing.T, sandboxStore SandboxStore, tenantA, tenantB string) {
 	t.Helper()
 	now := time.Now().Unix()
 	for _, id := range []string{tenantA, tenantB} {
-		if err := s.CreateTenant(&Tenant{ID: id, Name: "t", CreatedAt: now}); err != nil {
+		if err := sandboxStore.CreateTenant(&Tenant{ID: id, Name: "t", CreatedAt: now}); err != nil {
 			t.Fatalf("create tenant: %v", err)
 		}
-		t.Cleanup(func() { _ = s.DeleteTenant(id) })
+		t.Cleanup(func() { _ = sandboxStore.DeleteTenant(id) })
 	}
 
 	created := 0
@@ -299,9 +299,9 @@ func testCodeSandboxNames(t *testing.T, s SandboxStore, tenantA, tenantB string)
 		created++
 		rec.ID = fmt.Sprintf("code-%d-%s", created, tenantA)
 		rec.Status, rec.CreatedAt, rec.LastActiveAt = "running", now, now
-		err := s.Create(&rec)
+		err := sandboxStore.Create(&rec)
 		if err == nil {
-			t.Cleanup(func() { _ = s.Delete(rec.ID) })
+			t.Cleanup(func() { _ = sandboxStore.Delete(rec.ID) })
 		}
 		return &rec, err
 	}
@@ -317,11 +317,11 @@ func testCodeSandboxNames(t *testing.T, s SandboxStore, tenantA, tenantB string)
 	if err != nil {
 		t.Fatalf("create code sandbox: %v", err)
 	}
-	got, err := s.GetAnyKind(first.ID)
+	got, err := sandboxStore.GetAnyKind(first.ID)
 	if err != nil || got == nil || *got != *first {
 		t.Fatalf("Get: %+v err=%v, want %+v", got, err, first)
 	}
-	got, err = s.GetCodeSandboxByName(tenantA, "n1")
+	got, err = sandboxStore.GetCodeSandboxByName(tenantA, "n1")
 	if err != nil || got == nil || got.ID != first.ID {
 		t.Fatalf("GetCodeSandboxByName: %+v err=%v, want %s", got, err, first.ID)
 	}
@@ -344,10 +344,10 @@ func testCodeSandboxNames(t *testing.T, s SandboxStore, tenantA, tenantB string)
 	if _, err := create(SandboxRecord{Kind: KindGeneral, TenantID: tenantA, Name: "n2"}); err != nil {
 		t.Fatalf("second general kind with the same name: %v", err)
 	}
-	if got, err := s.GetCodeSandboxByName(tenantA, "n2"); err != nil || got != nil {
+	if got, err := sandboxStore.GetCodeSandboxByName(tenantA, "n2"); err != nil || got != nil {
 		t.Fatalf("GetCodeSandboxByName(general kind): %+v err=%v, want nil", got, err)
 	}
-	if got, err := s.GetCodeSandboxByName(tenantA, "missing"); err != nil || got != nil {
+	if got, err := sandboxStore.GetCodeSandboxByName(tenantA, "missing"); err != nil || got != nil {
 		t.Fatalf("GetCodeSandboxByName(missing): %+v err=%v, want nil", got, err)
 	}
 
@@ -358,14 +358,14 @@ func testCodeSandboxNames(t *testing.T, s SandboxStore, tenantA, tenantB string)
 	if err != nil {
 		t.Fatalf("create draining code sandbox: %v", err)
 	}
-	if got, err := s.GetCodeSandboxByName(tenantA, "n3"); err != nil || got != nil {
+	if got, err := sandboxStore.GetCodeSandboxByName(tenantA, "n3"); err != nil || got != nil {
 		t.Fatalf("GetCodeSandboxByName(draining only): %+v err=%v, want nil", got, err)
 	}
 	current, err := create(code(tenantA, "n3"))
 	if err != nil {
 		t.Fatalf("create next to a draining sandbox: %v", err)
 	}
-	got, err = s.GetCodeSandboxByName(tenantA, "n3")
+	got, err = sandboxStore.GetCodeSandboxByName(tenantA, "n3")
 	if err != nil || got == nil || got.ID != current.ID {
 		t.Fatalf("GetCodeSandboxByName(n3): %+v err=%v, want %s, not draining %s", got, err, current.ID, drained.ID)
 	}
@@ -374,7 +374,7 @@ func testCodeSandboxNames(t *testing.T, s SandboxStore, tenantA, tenantB string)
 	// of other tenants.
 	listIDs := func(tenantID, name string) map[string]bool {
 		t.Helper()
-		recs, err := s.ListCodeSandboxesByName(tenantID, name)
+		recs, err := sandboxStore.ListCodeSandboxesByName(tenantID, name)
 		if err != nil {
 			t.Fatalf("ListCodeSandboxesByName(%s): %v", name, err)
 		}
@@ -405,12 +405,12 @@ func testCodeSandboxNames(t *testing.T, s SandboxStore, tenantA, tenantB string)
 	newer := code(tenantA, "n5")
 	newer.ID, newer.Status, newer.CreatedAt, newer.LastActiveAt = "code-a-"+tenantA, "running", now, now
 	for _, rec := range []*SandboxRecord{&older, &newer} {
-		if err := s.Create(rec); err != nil {
+		if err := sandboxStore.Create(rec); err != nil {
 			t.Fatalf("create %s: %v", rec.ID, err)
 		}
-		t.Cleanup(func() { _ = s.Delete(rec.ID) })
+		t.Cleanup(func() { _ = sandboxStore.Delete(rec.ID) })
 	}
-	recs, err := s.ListCodeSandboxesByName(tenantA, "n5")
+	recs, err := sandboxStore.ListCodeSandboxesByName(tenantA, "n5")
 	if err != nil || len(recs) != 2 || recs[0].ID != older.ID || recs[1].ID != newer.ID {
 		t.Fatalf("ListCodeSandboxesByName(n5) = %v err=%v, want [%s %s]", recs, err, older.ID, newer.ID)
 	}
@@ -418,7 +418,7 @@ func testCodeSandboxNames(t *testing.T, s SandboxStore, tenantA, tenantB string)
 	// A duplicate id is not a name conflict.
 	dup := code(tenantA, "n4")
 	dup.ID, dup.Status, dup.CreatedAt, dup.LastActiveAt = first.ID, "running", now, now
-	if err := s.Create(&dup); err == nil || errors.Is(err, ErrSandboxNameTaken) {
+	if err := sandboxStore.Create(&dup); err == nil || errors.Is(err, ErrSandboxNameTaken) {
 		t.Fatalf("duplicate id: got %v, want a non-name error", err)
 	}
 
@@ -444,7 +444,7 @@ func testCodeSandboxNames(t *testing.T, s SandboxStore, tenantA, tenantB string)
 	}
 
 	// Deleting the sandbox frees its name.
-	if err := s.Delete(first.ID); err != nil {
+	if err := sandboxStore.Delete(first.ID); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	if _, err := create(code(tenantA, "n1")); err != nil {
@@ -453,19 +453,19 @@ func testCodeSandboxNames(t *testing.T, s SandboxStore, tenantA, tenantB string)
 }
 
 func TestListForIdleReapDeleteAndStop(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	old := int64(100)
 	recent := int64(500)
 	ctl := "runner:9091"
 
-	must := func(r *SandboxRecord) {
+	must := func(record *SandboxRecord) {
 		t.Helper()
-		if err := s.Create(r); err != nil {
+		if err := sqlite.Create(record); err != nil {
 			t.Fatalf("create: %v", err)
 		}
 	}
@@ -491,13 +491,13 @@ func TestListForIdleReapDeleteAndStop(t *testing.T) {
 	})
 
 	cutoff := int64(200)
-	delRows, err := s.ListForIdleReapDelete(cutoff)
+	delRows, err := sqlite.ListForIdleReapDelete(cutoff)
 	if err != nil {
 		t.Fatalf("ListForIdleReapDelete: %v", err)
 	}
 	ids := make([]string, 0, len(delRows))
-	for _, r := range delRows {
-		ids = append(ids, r.ID)
+	for _, record := range delRows {
+		ids = append(ids, record.ID)
 	}
 	// Old last_active_at: stopped row only (running rows are stop candidates).
 	if len(ids) != 1 {
@@ -513,13 +513,13 @@ func TestListForIdleReapDeleteAndStop(t *testing.T) {
 		ephemeral bool
 		want      string
 	}{{false, "a-run-old"}, {true, "d-eph-old"}} {
-		stopRows, err := s.ListForIdleReapStop(cutoff, tc.ephemeral)
+		stopRows, err := sqlite.ListForIdleReapStop(cutoff, tc.ephemeral)
 		if err != nil {
 			t.Fatalf("ListForIdleReapStop(ephemeral=%v): %v", tc.ephemeral, err)
 		}
 		var stopIDs []string
-		for _, r := range stopRows {
-			stopIDs = append(stopIDs, r.ID)
+		for _, record := range stopRows {
+			stopIDs = append(stopIDs, record.ID)
 		}
 		if len(stopIDs) != 1 || stopIDs[0] != tc.want {
 			t.Fatalf("stop candidates (ephemeral=%v): got %v want [%s]", tc.ephemeral, stopIDs, tc.want)
@@ -528,25 +528,25 @@ func TestListForIdleReapDeleteAndStop(t *testing.T) {
 }
 
 func TestRecordActivity(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
-	testRecordActivity(t, s, "activity-1")
+	defer sqlite.Close()
+	testRecordActivity(t, sqlite, "activity-1")
 }
 
 // testRecordActivity runs against both backends; no id starting with prefix
 // may exist yet.
-func testRecordActivity(t *testing.T, s SandboxStore, prefix string) {
+func testRecordActivity(t *testing.T, sandboxStore SandboxStore, prefix string) {
 	t.Helper()
 	ctx := context.Background()
-	a, b := prefix+"-a", prefix+"-b"
-	for _, id := range []string{a, b} {
-		if err := s.Create(&SandboxRecord{Kind: KindGeneral, ID: id, Status: "running", CreatedAt: 100, LastActiveAt: 100}); err != nil {
+	firstID, secondID := prefix+"-a", prefix+"-b"
+	for _, id := range []string{firstID, secondID} {
+		if err := sandboxStore.Create(&SandboxRecord{Kind: KindGeneral, ID: id, Status: "running", CreatedAt: 100, LastActiveAt: 100}); err != nil {
 			t.Fatalf("create: %v", err)
 		}
-		t.Cleanup(func() { _ = s.Delete(id) })
+		t.Cleanup(func() { _ = sandboxStore.Delete(id) })
 	}
 
 	type row struct {
@@ -555,35 +555,35 @@ func testRecordActivity(t *testing.T, s SandboxStore, prefix string) {
 	}
 	check := func(step string, batch map[string]int64, want map[string]row) {
 		t.Helper()
-		if err := s.RecordActivity(ctx, batch); err != nil {
+		if err := sandboxStore.RecordActivity(ctx, batch); err != nil {
 			t.Fatalf("%s: record activity: %v", step, err)
 		}
-		for id, w := range want {
-			got, err := s.GetAnyKind(id)
+		for id, wantRow := range want {
+			got, err := sandboxStore.GetAnyKind(id)
 			if err != nil || got == nil {
 				t.Fatalf("%s: get %s: %+v err=%v", step, id, got, err)
 			}
-			if got.LastActiveAt != w.lastActiveAt || got.Status != w.status {
-				t.Fatalf("%s: %s last_active_at=%d status=%q, want %d %q", step, id, got.LastActiveAt, got.Status, w.lastActiveAt, w.status)
+			if got.LastActiveAt != wantRow.lastActiveAt || got.Status != wantRow.status {
+				t.Fatalf("%s: %s last_active_at=%d status=%q, want %d %q", step, id, got.LastActiveAt, got.Status, wantRow.lastActiveAt, wantRow.status)
 			}
 		}
 	}
 
 	check("newer times, and a sandbox without a row",
-		map[string]int64{a: 200, b: 300, prefix + "-missing": 400},
-		map[string]row{a: {200, "running"}, b: {300, "running"}})
+		map[string]int64{firstID: 200, secondID: 300, prefix + "-missing": 400},
+		map[string]row{firstID: {200, "running"}, secondID: {300, "running"}})
 	// Another API pod may write an older time after a newer one.
 	check("same and older times",
-		map[string]int64{a: 200, b: 250},
-		map[string]row{a: {200, "running"}, b: {300, "running"}})
+		map[string]int64{firstID: 200, secondID: 250},
+		map[string]row{firstID: {200, "running"}, secondID: {300, "running"}})
 
-	if err := s.UpdateStatus(a, "stopped"); err != nil {
+	if err := sandboxStore.UpdateStatus(firstID, "stopped"); err != nil {
 		t.Fatalf("update status: %v", err)
 	}
 	// A wake: running again, without moving the time back.
 	check("older time on a stopped row",
-		map[string]int64{a: 150},
-		map[string]row{a: {200, "running"}, b: {300, "running"}})
+		map[string]int64{firstID: 150},
+		map[string]row{firstID: {200, "running"}, secondID: {300, "running"}})
 
-	check("nothing", map[string]int64{}, map[string]row{a: {200, "running"}})
+	check("nothing", map[string]int64{}, map[string]row{firstID: {200, "running"}})
 }

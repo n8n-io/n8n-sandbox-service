@@ -19,14 +19,14 @@ type sqliteExecer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-func (s *SQLiteStore) insertSandbox(e sqliteExecer, record *SandboxRecord) error {
-	const q = `
+func (s *SQLiteStore) insertSandbox(executor sqliteExecer, record *SandboxRecord) error {
+	const query = `
 		INSERT INTO sandboxes
 			(` + sqliteSandboxCols + `)
 		VALUES
 			(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-	_, err := e.ExecContext(context.Background(), q,
+	_, err := executor.ExecContext(context.Background(), query,
 		record.ID,
 		record.Status,
 		record.CreatedAt,
@@ -97,11 +97,11 @@ func (s *SQLiteStore) Create(record *SandboxRecord) error {
 		return fmt.Errorf("store: get tenant %s: %w", record.TenantID, err)
 	}
 	if maxSandboxes > 0 {
-		var n int64
-		if err := conn.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM sandboxes WHERE tenant_id = ?`, record.TenantID).Scan(&n); err != nil {
+		var sandboxCount int64
+		if err := conn.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM sandboxes WHERE tenant_id = ?`, record.TenantID).Scan(&sandboxCount); err != nil {
 			return fmt.Errorf("store: count sandboxes by tenant: %w", err)
 		}
-		if n >= int64(maxSandboxes) {
+		if sandboxCount >= int64(maxSandboxes) {
 			return ErrTenantQuotaExceeded
 		}
 	}
@@ -137,8 +137,8 @@ func (s *SQLiteStore) getSandbox(id string, kinds ...Kind) (*SandboxRecord, erro
 	if err != nil {
 		return nil, err
 	}
-	q := `SELECT ` + sqliteSandboxCols + ` FROM sandboxes WHERE ` + cond
-	rec, err := scanRecord(s.db.QueryRow(q, args...))
+	query := `SELECT ` + sqliteSandboxCols + ` FROM sandboxes WHERE ` + cond
+	rec, err := scanRecord(s.db.QueryRow(query, args...))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
@@ -149,9 +149,9 @@ func (s *SQLiteStore) getSandbox(id string, kinds ...Kind) (*SandboxRecord, erro
 }
 
 func (s *SQLiteStore) GetCodeSandboxByName(tenantID, name string) (*SandboxRecord, error) {
-	q := `SELECT ` + sqliteSandboxCols + ` FROM sandboxes
+	query := `SELECT ` + sqliteSandboxCols + ` FROM sandboxes
 		WHERE tenant_id = ? AND name = ? AND kind = 'code' AND draining_since = 0`
-	rec, err := scanRecord(s.db.QueryRow(q, tenantID, name))
+	rec, err := scanRecord(s.db.QueryRow(query, tenantID, name))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -162,15 +162,15 @@ func (s *SQLiteStore) GetCodeSandboxByName(tenantID, name string) (*SandboxRecor
 }
 
 func (s *SQLiteStore) ListCodeSandboxesByName(tenantID, name string) ([]*SandboxRecord, error) {
-	q := `SELECT ` + sqliteSandboxCols + ` FROM sandboxes
+	query := `SELECT ` + sqliteSandboxCols + ` FROM sandboxes
 		WHERE tenant_id = ? AND name = ? AND kind = 'code'
 		ORDER BY created_at, id`
-	return s.querySandboxRecords(q, tenantID, name)
+	return s.querySandboxRecords(query, tenantID, name)
 }
 
 func (s *SQLiteStore) UpdateStatus(id, status string) error {
-	const q = `UPDATE sandboxes SET status = ? WHERE id = ?`
-	if _, err := s.db.Exec(q, status, id); err != nil {
+	const query = `UPDATE sandboxes SET status = ? WHERE id = ?`
+	if _, err := s.db.Exec(query, status, id); err != nil {
 		return fmt.Errorf("store: update status for %s: %w", id, err)
 	}
 	return nil
@@ -184,21 +184,21 @@ func (s *SQLiteStore) RecordActivity(ctx context.Context, lastActiveAt map[strin
 	if err != nil {
 		return fmt.Errorf("store: record activity: %w", err)
 	}
-	const q = `
+	const query = `
 		UPDATE sandboxes
 		   SET last_active_at = MAX(sandboxes.last_active_at, b.at), status = 'running'
 		  FROM (SELECT key AS id, value AS at FROM json_each(?)) AS b
 		 WHERE sandboxes.id = b.id
 		   AND (sandboxes.last_active_at < b.at OR sandboxes.status <> 'running')`
-	if _, err := s.db.ExecContext(ctx, q, string(batch)); err != nil {
+	if _, err := s.db.ExecContext(ctx, query, string(batch)); err != nil {
 		return fmt.Errorf("store: record activity for %d sandboxes: %w", len(lastActiveAt), err)
 	}
 	return nil
 }
 
 func (s *SQLiteStore) Delete(id string) error {
-	const q = `DELETE FROM sandboxes WHERE id = ?`
-	if _, err := s.db.Exec(q, id); err != nil {
+	const query = `DELETE FROM sandboxes WHERE id = ?`
+	if _, err := s.db.Exec(query, id); err != nil {
 		return fmt.Errorf("store: delete sandbox %s: %w", id, err)
 	}
 	return nil
@@ -217,24 +217,24 @@ func (s *SQLiteStore) LockSandbox(ctx context.Context, id string) (func(), error
 }
 
 func (s *SQLiteStore) ListForIdleReapDelete(cutoff int64) ([]*SandboxRecord, error) {
-	q := `SELECT ` + sqliteSandboxCols + `
+	query := `SELECT ` + sqliteSandboxCols + `
 		FROM sandboxes
 		WHERE status = 'stopped'
 		  AND last_active_at <= ?`
-	return s.querySandboxRecords(q, cutoff)
+	return s.querySandboxRecords(query, cutoff)
 }
 
 func (s *SQLiteStore) ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*SandboxRecord, error) {
-	q := `SELECT ` + sqliteSandboxCols + `
+	query := `SELECT ` + sqliteSandboxCols + `
 		FROM sandboxes
 		WHERE status = 'running'
 		  AND last_active_at <= ?
 		  AND ephemeral = ?`
-	return s.querySandboxRecords(q, cutoff, ephemeral)
+	return s.querySandboxRecords(query, cutoff, ephemeral)
 }
 
-func (s *SQLiteStore) querySandboxRecords(q string, args ...any) ([]*SandboxRecord, error) {
-	rows, err := s.db.Query(q, args...)
+func (s *SQLiteStore) querySandboxRecords(query string, args ...any) ([]*SandboxRecord, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: query sandboxes: %w", err)
 	}
@@ -254,31 +254,31 @@ func (s *SQLiteStore) querySandboxRecords(q string, args ...any) ([]*SandboxReco
 	return records, nil
 }
 
-func (s *SQLiteStore) Count(f SandboxFilter) (int64, error) {
-	cond, args, err := f.where(nil, nil, sqlitePlaceholder)
+func (s *SQLiteStore) Count(filter SandboxFilter) (int64, error) {
+	cond, args, err := filter.where(nil, nil, sqlitePlaceholder)
 	if err != nil {
 		return 0, err
 	}
-	q := `SELECT COUNT(*) FROM sandboxes`
+	query := `SELECT COUNT(*) FROM sandboxes`
 	if cond != "" {
-		q += ` WHERE ` + cond
+		query += ` WHERE ` + cond
 	}
-	var n int64
-	if err := s.db.QueryRow(q, args...).Scan(&n); err != nil {
+	var count int64
+	if err := s.db.QueryRow(query, args...).Scan(&count); err != nil {
 		return 0, fmt.Errorf("store: count sandboxes: %w", err)
 	}
-	return n, nil
+	return count, nil
 }
 
-func (s *SQLiteStore) List(f SandboxFilter) ([]*SandboxRecord, error) {
-	cond, args, err := f.where(nil, nil, sqlitePlaceholder)
+func (s *SQLiteStore) List(filter SandboxFilter) ([]*SandboxRecord, error) {
+	cond, args, err := filter.where(nil, nil, sqlitePlaceholder)
 	if err != nil {
 		return nil, err
 	}
-	q := `SELECT ` + sqliteSandboxCols + ` FROM sandboxes`
+	query := `SELECT ` + sqliteSandboxCols + ` FROM sandboxes`
 	if cond != "" {
-		q += ` WHERE ` + cond
+		query += ` WHERE ` + cond
 	}
-	q += ` ORDER BY created_at DESC`
-	return s.querySandboxRecords(q, args...)
+	query += ` ORDER BY created_at DESC`
+	return s.querySandboxRecords(query, args...)
 }

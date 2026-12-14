@@ -19,17 +19,17 @@ import (
 )
 
 func TestGatewayHandlesSandboxList(t *testing.T) {
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
-	router, err := NewGatewayRouter(s, &config.APIConfig{
+	router, err := NewGatewayRouter(sqlite, &config.APIConfig{
 		APIKeys:      map[string]struct{}{"public-key": {}},
 		RunnerAPIKey: "runner-key",
 		MaxFileBytes: 1024,
-	}, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	}, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
@@ -53,15 +53,15 @@ func TestGatewayHandlesSandboxList(t *testing.T) {
 // The archive route has no size limit of its own, only the body cap.
 func TestGatewayCapsArchiveBody(t *testing.T) {
 	var received atomic.Int64
-	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n, _ := io.Copy(io.Discard, r.Body)
-		received.Add(n)
-		w.WriteHeader(http.StatusOK)
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		bodyBytes, _ := io.Copy(io.Discard, request.Body)
+		received.Add(bodyBytes)
+		writer.WriteHeader(http.StatusOK)
 	}))
 
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	sid := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: store.AdminTenantID, RunnerHTTPBase: runner.URL,
 		Kind: store.KindGeneral,
@@ -77,22 +77,22 @@ func TestGatewayCapsArchiveBody(t *testing.T) {
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("expected %d, got %d body=%s", http.StatusBadRequest, rr.Code, rr.Body.String())
 	}
-	if n := received.Load(); n > 1024 {
-		t.Fatalf("runner received %d bytes, past the 1024-byte cap", n)
+	if receivedCount := received.Load(); receivedCount > 1024 {
+		t.Fatalf("runner received %d bytes, past the 1024-byte cap", receivedCount)
 	}
 }
 
 // Only the runner may call the daemon's volume mount endpoint.
 func TestGatewayDoesNotProxyVolumeMount(t *testing.T) {
 	var received atomic.Int32
-	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		received.Add(1)
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	sid := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: store.AdminTenantID, RunnerHTTPBase: runner.URL,
 		Kind: store.KindGeneral,
@@ -109,23 +109,23 @@ func TestGatewayDoesNotProxyVolumeMount(t *testing.T) {
 			t.Errorf("POST %s: status %d, want it refused", path, rr.Code)
 		}
 	}
-	if n := received.Load(); n != 0 {
-		t.Fatalf("runner received %d requests, want none", n)
+	if receivedCount := received.Load(); receivedCount != 0 {
+		t.Fatalf("runner received %d requests, want none", receivedCount)
 	}
 }
 
 func TestGatewayRejectsMissingPublicAPIKey(t *testing.T) {
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
-	router, err := NewGatewayRouter(s, &config.APIConfig{
+	router, err := NewGatewayRouter(sqlite, &config.APIConfig{
 		APIKeys:      map[string]struct{}{"public-key": {}},
 		RunnerAPIKey: "runner-key",
 		MaxFileBytes: 1024,
-	}, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	}, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
@@ -140,16 +140,16 @@ func TestGatewayRejectsMissingPublicAPIKey(t *testing.T) {
 }
 
 func TestGatewayMetricsEndpointEnabledBypassesAuth(t *testing.T) {
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
-	router, err := NewGatewayRouter(s, &config.APIConfig{
+	router, err := NewGatewayRouter(sqlite, &config.APIConfig{
 		APIKeys:      map[string]struct{}{"public-key": {}},
 		MaxFileBytes: 1024,
-	}, registry.New(45*time.Second), metrics.NewAPIRecorder(true), NewActivityRecorder(s, nil))
+	}, registry.New(45*time.Second), metrics.NewAPIRecorder(true), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
@@ -183,16 +183,16 @@ func TestGatewayMetricsEndpointEnabledBypassesAuth(t *testing.T) {
 // the caller-chosen method is logged but never becomes a series.
 func TestGatewayRejectsOtherMethodsOnPublicPaths(t *testing.T) {
 	logs := captureLogs(t)
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
-	router, err := NewGatewayRouter(s, &config.APIConfig{
+	router, err := NewGatewayRouter(sqlite, &config.APIConfig{
 		APIKeys:      map[string]struct{}{"public-key": {}},
 		MaxFileBytes: 1024,
-	}, registry.New(45*time.Second), metrics.NewAPIRecorder(true), NewActivityRecorder(s, nil))
+	}, registry.New(45*time.Second), metrics.NewAPIRecorder(true), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
@@ -218,8 +218,8 @@ func TestGatewayRejectsOtherMethodsOnPublicPaths(t *testing.T) {
 	}
 
 	var logged []string
-	for _, e := range logs() {
-		logged = append(logged, fmt.Sprintf("%v %v %v", e["method"], e["path"], e["status"]))
+	for _, logEntry := range logs() {
+		logged = append(logged, fmt.Sprintf("%v %v %v", logEntry["method"], logEntry["path"], logEntry["status"]))
 	}
 	if want := []string{"POST /healthz 405", "FOO /metrics 405"}; !slices.Equal(logged, want) {
 		t.Errorf("logged requests = %q, want %q", logged, want)
@@ -239,16 +239,16 @@ func TestGatewayRejectsOtherMethodsOnPublicPaths(t *testing.T) {
 }
 
 func TestGatewayMetricsEndpointDisabledReturns404(t *testing.T) {
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
-	router, err := NewGatewayRouter(s, &config.APIConfig{
+	router, err := NewGatewayRouter(sqlite, &config.APIConfig{
 		APIKeys:      map[string]struct{}{"public-key": {}},
 		MaxFileBytes: 1024,
-	}, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	}, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
@@ -306,31 +306,31 @@ func TestGatewayServesOnlyTheConfiguredSandboxKinds(t *testing.T) {
 		{name: "general,code", kinds: generalAndCodeKinds, wantGeneral: true, wantCode: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, err := store.New(":memory:")
+			sqlite, err := store.New(":memory:")
 			if err != nil {
 				t.Fatalf("create store: %v", err)
 			}
-			defer s.Close()
+			defer sqlite.Close()
 
-			router, err := NewGatewayRouter(s, &config.APIConfig{
+			router, err := NewGatewayRouter(sqlite, &config.APIConfig{
 				APIKeys:      map[string]struct{}{"public-key": {}},
 				MaxFileBytes: 1024,
 				SandboxKinds: tc.kinds,
-			}, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+			}, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(sqlite, nil))
 			if err != nil {
 				t.Fatalf("create gateway router: %v", err)
 			}
 
 			check := func(routes []route, served bool) {
 				t.Helper()
-				for _, r := range routes {
-					req := httptest.NewRequest(r.method, r.path, strings.NewReader("{}"))
+				for _, checkedRoute := range routes {
+					req := httptest.NewRequest(checkedRoute.method, checkedRoute.path, strings.NewReader("{}"))
 					req.Header.Set("X-Api-Key", "public-key")
 					rr := httptest.NewRecorder()
 					router.ServeHTTP(rr, req)
 
 					if got := rr.Code != http.StatusNotFound; got != served {
-						t.Fatalf("%s %s: served = %t (status %d), want %t: %s", r.method, r.path, got, rr.Code, served, rr.Body.String())
+						t.Fatalf("%s %s: served = %t (status %d), want %t: %s", checkedRoute.method, checkedRoute.path, got, rr.Code, served, rr.Body.String())
 					}
 				}
 			}
@@ -350,18 +350,18 @@ func TestGatewayServesOnlyTheConfiguredSandboxKinds(t *testing.T) {
 }
 
 func TestGatewayOmitsMetricsWhenOnDedicatedListener(t *testing.T) {
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
-	router, err := NewGatewayRouter(s, &config.APIConfig{
+	router, err := NewGatewayRouter(sqlite, &config.APIConfig{
 		APIKeys:           map[string]struct{}{"public-key": {}},
 		MaxFileBytes:      1024,
 		ListenAddr:        ":8080",
 		MetricsListenAddr: ":9100",
-	}, registry.New(45*time.Second), metrics.NewAPIRecorder(true), NewActivityRecorder(s, nil))
+	}, registry.New(45*time.Second), metrics.NewAPIRecorder(true), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}

@@ -35,31 +35,31 @@ type taskSpec struct {
 // waiting. On success, the caller holds the lane through upload and execution.
 // On rejection, do not advance the multipart reader or close a part: either
 // can consume data from the upload being refused.
-func (d *Daemon) admit(w http.ResponseWriter, r *http.Request) (taskSpec, *multipart.Reader) {
+func (d *Daemon) admit(writer http.ResponseWriter, request *http.Request) (taskSpec, *multipart.Reader) {
 	// For HTTP/1, net/http by default reads any unread request body before it
 	// writes the response. A rejection would then wait for the whole upload it
 	// refuses. Full duplex lets the error go out while the client is still sending.
-	if r.ProtoMajor == 1 {
-		_ = http.NewResponseController(w).EnableFullDuplex()
+	if request.ProtoMajor == 1 {
+		_ = http.NewResponseController(writer).EnableFullDuplex()
 	}
-	mr, err := r.MultipartReader()
+	mr, err := request.MultipartReader()
 	if err != nil {
-		rejectAdmission(w, r, "expected multipart/form-data", http.StatusBadRequest)
+		rejectAdmission(writer, request, "expected multipart/form-data", http.StatusBadRequest)
 		return taskSpec{}, nil
 	}
 	part, err := mr.NextPart()
 	if err != nil || part.FormName() != "spec" {
-		rejectAdmission(w, r, "first part must be spec", http.StatusBadRequest)
+		rejectAdmission(writer, request, "first part must be spec", http.StatusBadRequest)
 		return taskSpec{}, nil
 	}
 	spec, err := readTaskSpec(part)
 	if err != nil {
-		rejectAdmission(w, r, "invalid task spec", http.StatusBadRequest)
+		rejectAdmission(writer, request, "invalid task spec", http.StatusBadRequest)
 		return taskSpec{}, nil
 	}
 	if err := d.reserveTask(spec.TaskID); err != nil {
-		stopUnreadUpload(w, r)
-		writeTaskRejection(w, http.StatusConflict, "duplicate_task", err.Error())
+		stopUnreadUpload(writer, request)
+		writeTaskRejection(writer, http.StatusConflict, "duplicate_task", err.Error())
 		return taskSpec{}, nil
 	}
 	// d.lanes is a semaphore: its capacity is the lane count and each token in it
@@ -70,8 +70,8 @@ func (d *Daemon) admit(w http.ResponseWriter, r *http.Request) (taskSpec, *multi
 		return spec, mr
 	default:
 		d.releaseTask(spec.TaskID)
-		stopUnreadUpload(w, r)
-		writeTaskRejection(w, http.StatusTooManyRequests, "sandbox_full", "no free lane")
+		stopUnreadUpload(writer, request)
+		writeTaskRejection(writer, http.StatusTooManyRequests, "sandbox_full", "no free lane")
 		return taskSpec{}, nil
 	}
 }
@@ -206,18 +206,18 @@ func (d *Daemon) outputDeletionRequested(id string) bool {
 }
 
 // rejectAdmission writes the error without waiting for an unfinished HTTP/1 upload.
-func rejectAdmission(w http.ResponseWriter, r *http.Request, message string, status int) {
-	stopUnreadUpload(w, r)
-	http.Error(w, message, status)
+func rejectAdmission(writer http.ResponseWriter, request *http.Request, message string, status int) {
+	stopUnreadUpload(writer, request)
+	http.Error(writer, message, status)
 }
 
-func stopUnreadUpload(w http.ResponseWriter, r *http.Request) {
-	if r.ProtoMajor == 1 {
+func stopUnreadUpload(writer http.ResponseWriter, request *http.Request) {
+	if request.ProtoMajor == 1 {
 		// Do not drain an unread upload to reuse the connection. net/http can
 		// still read during body cleanup after sending the response, so also
 		// give those reads an expired deadline.
-		w.Header().Set("Connection", "close")
-		rc := http.NewResponseController(w)
+		writer.Header().Set("Connection", "close")
+		rc := http.NewResponseController(writer)
 		_ = rc.EnableFullDuplex()
 		_ = rc.SetReadDeadline(time.Now())
 	}
@@ -228,8 +228,8 @@ func (d *Daemon) releaseLane() { <-d.lanes }
 
 // writeTaskRejection sends a JSON error before the stream so the client gets
 // an HTTP error status instead of a terminal event in a successful response.
-func writeTaskRejection(w http.ResponseWriter, status int, code, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(newTaskRejection(code, message))
+func writeTaskRejection(writer http.ResponseWriter, status int, code, message string) {
+	writer.Header().Set("Content-Type", "application/json")
+	writer.WriteHeader(status)
+	_ = json.NewEncoder(writer).Encode(newTaskRejection(code, message))
 }

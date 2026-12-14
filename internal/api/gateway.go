@@ -24,7 +24,7 @@ import (
 // wraps the request chain, and its /metrics handler is mounted here unless
 // cfg gives metrics a listener of their own. Proxied requests report sandbox
 // activity to activity, which the caller runs.
-func NewGatewayRouter(s store.SandboxStore, cfg *config.APIConfig, reg registry.RunnerRegistry, rec *metrics.APIRecorder, activity *ActivityRecorder, opts ...RouterOption) (http.Handler, error) {
+func NewGatewayRouter(sandboxStore store.SandboxStore, cfg *config.APIConfig, reg registry.RunnerRegistry, rec *metrics.APIRecorder, activity *ActivityRecorder, opts ...RouterOption) (http.Handler, error) {
 	if activity == nil {
 		return nil, errors.New("api: an activity recorder is required")
 	}
@@ -36,15 +36,15 @@ func NewGatewayRouter(s store.SandboxStore, cfg *config.APIConfig, reg registry.
 	if err != nil {
 		return nil, err
 	}
-	quota := newTenantQuota(countTenantSandboxes(s))
-	sandboxProxy := sandboxProxyHandler(s, reg, cfg, runnerTransport, activity, rec)
+	quota := newTenantQuota(countTenantSandboxes(sandboxStore))
+	sandboxProxy := sandboxProxyHandler(sandboxStore, reg, cfg, runnerTransport, activity, rec)
 	keyCache := newAPIKeyCache(cfg.APIKeyCacheTTL)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusOK)
+		_, _ = writer.Write([]byte(`{"status":"ok"}`))
 	})
 
 	// A dedicated metrics port is served by NewMetricsRouter instead.
@@ -69,28 +69,28 @@ func NewGatewayRouter(s store.SandboxStore, cfg *config.APIConfig, reg registry.
 		attacher = options.sharedVolumes.Attacher()
 	}
 	if servesGeneral {
-		mux.HandleFunc("GET /sandboxes", handleListSandboxes(s))
+		mux.HandleFunc("GET /sandboxes", handleListSandboxes(sandboxStore))
 		// A create holds its slot until the runner is done, even after the
 		// client has gone, so a burst of creates is bounded like any other
 		// request.
-		mux.HandleFunc("POST /sandboxes", limitTenant(handleCreateSandbox(s, s, reg, cfg, rec, quota, attacher)))
-		mux.HandleFunc("GET /sandboxes/{id}", handleGetSandbox(s, cfg))
-		mux.HandleFunc("DELETE /sandboxes/{id}", handleDeleteSandbox(s, cfg, rec))
+		mux.HandleFunc("POST /sandboxes", limitTenant(handleCreateSandbox(sandboxStore, sandboxStore, reg, cfg, rec, quota, attacher)))
+		mux.HandleFunc("GET /sandboxes/{id}", handleGetSandbox(sandboxStore, cfg))
+		mux.HandleFunc("DELETE /sandboxes/{id}", handleDeleteSandbox(sandboxStore, cfg, rec))
 	}
 	if servesCode {
-		mux.HandleFunc("POST /code/sandboxes", limitTenant(handleCreateCodeSandbox(s, s, reg, cfg, rec, quota, &singleflight.Group{}, attacher)))
-		mux.HandleFunc("DELETE /code/sandboxes/{id}", handleDeleteCodeSandbox(s, reg, cfg, rec))
-		mux.HandleFunc("DELETE /code/sandboxes/names/{name}", handleDeleteCodeSandboxByName(s, reg, cfg, rec))
+		mux.HandleFunc("POST /code/sandboxes", limitTenant(handleCreateCodeSandbox(sandboxStore, sandboxStore, reg, cfg, rec, quota, &singleflight.Group{}, attacher)))
+		mux.HandleFunc("DELETE /code/sandboxes/{id}", handleDeleteCodeSandbox(sandboxStore, reg, cfg, rec))
+		mux.HandleFunc("DELETE /code/sandboxes/names/{name}", handleDeleteCodeSandboxByName(sandboxStore, reg, cfg, rec))
 	}
 
-	mux.HandleFunc("GET /admin/tenants", handleListTenants(s))
-	mux.HandleFunc("POST /admin/tenants", handleCreateTenant(s, cfg))
-	mux.HandleFunc("GET /admin/tenants/{id}", handleGetTenant(s))
-	mux.HandleFunc("PATCH /admin/tenants/{id}", handleUpdateTenant(s, cfg))
-	mux.HandleFunc("DELETE /admin/tenants/{id}", handleDeleteTenant(s, keyCache))
-	mux.HandleFunc("GET /admin/tenants/{id}/keys", handleListTenantKeys(s))
-	mux.HandleFunc("POST /admin/tenants/{id}/keys", handleCreateTenantKey(s))
-	mux.HandleFunc("DELETE /admin/tenants/{id}/keys/{keyId}", handleRevokeTenantKey(s, keyCache))
+	mux.HandleFunc("GET /admin/tenants", handleListTenants(sandboxStore))
+	mux.HandleFunc("POST /admin/tenants", handleCreateTenant(sandboxStore, cfg))
+	mux.HandleFunc("GET /admin/tenants/{id}", handleGetTenant(sandboxStore))
+	mux.HandleFunc("PATCH /admin/tenants/{id}", handleUpdateTenant(sandboxStore, cfg))
+	mux.HandleFunc("DELETE /admin/tenants/{id}", handleDeleteTenant(sandboxStore, keyCache))
+	mux.HandleFunc("GET /admin/tenants/{id}/keys", handleListTenantKeys(sandboxStore))
+	mux.HandleFunc("POST /admin/tenants/{id}/keys", handleCreateTenantKey(sandboxStore))
+	mux.HandleFunc("DELETE /admin/tenants/{id}/keys/{keyId}", handleRevokeTenantKey(sandboxStore, keyCache))
 	mux.HandleFunc("GET /admin/scaler", handleGetScaler(cfg))
 	mux.HandleFunc("GET /admin/runners", handleListRunners(reg))
 	mux.HandleFunc("PUT /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, true))
@@ -119,7 +119,7 @@ func NewGatewayRouter(s store.SandboxStore, cfg *config.APIConfig, reg registry.
 	}
 
 	if servesCode {
-		codeProxy := codeSandboxProxyHandler(s, cfg, runnerTransport, activity)
+		codeProxy := codeSandboxProxyHandler(sandboxStore, cfg, runnerTransport, activity)
 		mux.HandleFunc("POST /code/sandboxes/{id}/tasks", limitTenant(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", maxBody: codetask.MaxBodyBytes(cfg.MaxTaskInputBytes)})))
 		mux.HandleFunc("DELETE /code/sandboxes/{id}/tasks/{taskId}", limitTenantDeletes(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", withTaskID: true})))
 		mux.HandleFunc("GET /code/sandboxes/{id}/tasks/{taskId}/outputs/{path...}", limitTenant(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", withOutputFile: true})))
@@ -129,7 +129,7 @@ func NewGatewayRouter(s store.SandboxStore, cfg *config.APIConfig, reg registry.
 	if rec.Enabled() {
 		handler = metrics.HTTPMiddleware(rec)(handler)
 	}
-	handler = AuthMiddleware(cfg.APIKeys, cfg.ProvisionerKeys, cfg.ScalerKeys, cfg.VolumePublisherKeys, s, keyCache)(handler)
+	handler = AuthMiddleware(cfg.APIKeys, cfg.ProvisionerKeys, cfg.ScalerKeys, cfg.VolumePublisherKeys, sandboxStore, keyCache)(handler)
 	handler = publicPaths.RejectOtherMethods(handler)
 	handler = LoggingMiddleware(handler)
 	if cfg.EnableCORS {

@@ -35,14 +35,14 @@ type listRunnersResponse struct {
 }
 
 func handleListRunners(reg registry.RunnerRegistry) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !requireAdminOrScaler(w, r) {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		if !requireAdminOrScaler(writer, request) {
 			return
 		}
 		runners, err := reg.List()
 		if err != nil {
-			slog.ErrorContext(r.Context(), "list runners", "error", err)
-			writeError(w, http.StatusInternalServerError, "failed to list runners")
+			slog.ErrorContext(request.Context(), "list runners", "error", err)
+			writeError(writer, http.StatusInternalServerError, "failed to list runners")
 			return
 		}
 		out := listRunnersResponse{Runners: make([]runnerResponse, 0, len(runners))}
@@ -63,7 +63,7 @@ func handleListRunners(reg registry.RunnerRegistry) http.HandlerFunc {
 			}
 			out.Runners = append(out.Runners, resp)
 		}
-		writeJSON(w, http.StatusOK, out)
+		writeJSON(writer, http.StatusOK, out)
 	}
 }
 
@@ -79,24 +79,24 @@ type runnerCordonResponse struct {
 // the caller's role: an admin takes any cordon over, a scaler only changes its
 // own.
 func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, cordoned bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !requireAdminOrScaler(w, r) {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		if !requireAdminOrScaler(writer, request) {
 			return
 		}
-		caller, _ := authFromContext(r.Context())
+		caller, _ := authFromContext(request.Context())
 		owner := string(caller.Role)
-		id := r.PathValue("id")
+		id := request.PathValue("id")
 		run, ok := reg.Get(id)
 		if !ok {
-			writeError(w, http.StatusNotFound, "runner not found")
+			writeError(writer, http.StatusNotFound, "runner not found")
 			return
 		}
-		fields := obs.FieldsFrom(r.Context())
+		fields := obs.FieldsFrom(request.Context())
 		fields.Add("runner_id", id)
 		fields.Add("auth_role", owner)
 		// The Postgres registry keeps rows for runners that are long gone.
 		if time.Since(run.LastSeen) > cfg.HeartbeatGrace {
-			writeError(w, http.StatusServiceUnavailable, "runner unavailable")
+			writeError(writer, http.StatusServiceUnavailable, "runner unavailable")
 			return
 		}
 
@@ -107,31 +107,31 @@ func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, c
 		if cordoned {
 			claimed, err := reg.ClaimCordon(id, owner, caller.Role == roleAdmin)
 			if err != nil {
-				slog.ErrorContext(r.Context(), "claim runner cordon", "runner_id", id, "error", err)
-				writeError(w, http.StatusInternalServerError, "failed to record the cordon owner")
+				slog.ErrorContext(request.Context(), "claim runner cordon", "runner_id", id, "error", err)
+				writeError(writer, http.StatusInternalServerError, "failed to record the cordon owner")
 				return
 			}
 			if !claimed {
-				writeError(w, http.StatusConflict, "runner cordoned by someone else")
+				writeError(writer, http.StatusConflict, "runner cordoned by someone else")
 				return
 			}
 		} else if caller.Role != roleAdmin && cordonHeldByOther(run, owner) {
-			writeError(w, http.StatusConflict, "runner cordoned by someone else")
+			writeError(writer, http.StatusConflict, "runner cordoned by someone else")
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), runnerCordonTimeout)
+		ctx, cancel := context.WithTimeout(request.Context(), runnerCordonTimeout)
 		defer cancel()
 		got, err := runnerctl.SetCordon(ctx, run.ControlGRPCAddr, cfg.RunnerAPIKey, runnerControlTLS(cfg), id, cordoned)
 		if err != nil {
-			slog.WarnContext(r.Context(), "set runner cordon", "runner_id", id, "cordoned", cordoned, "error", err)
+			slog.WarnContext(request.Context(), "set runner cordon", "runner_id", id, "cordoned", cordoned, "error", err)
 			switch status.Code(err) {
 			case codes.Unavailable, codes.DeadlineExceeded:
-				writeError(w, http.StatusServiceUnavailable, "runner unavailable")
+				writeError(writer, http.StatusServiceUnavailable, "runner unavailable")
 			case codes.FailedPrecondition:
-				writeError(w, http.StatusConflict, "another runner now has this runner's address")
+				writeError(writer, http.StatusConflict, "another runner now has this runner's address")
 			default:
-				writeError(w, http.StatusBadGateway, "runner did not apply the cordon")
+				writeError(writer, http.StatusBadGateway, "runner did not apply the cordon")
 			}
 			return
 		}
@@ -140,19 +140,19 @@ func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, c
 			switch {
 			case err != nil:
 				// The heartbeats that report the uncordon clear the owner too.
-				slog.WarnContext(r.Context(), "release runner cordon", "runner_id", id, "error", err)
+				slog.WarnContext(request.Context(), "release runner cordon", "runner_id", id, "error", err)
 			case !released:
 				// An admin took the cordon over after the check above, and the
 				// uncordon may have undone theirs. The client may have given up on
 				// this request by now, and ctx may be spent, so cordon it again
 				// on a context of its own.
-				slog.WarnContext(r.Context(), "runner cordon taken over during an uncordon, cordoning it again", "runner_id", id)
-				againCtx, cancelAgain := context.WithTimeout(context.WithoutCancel(r.Context()), runnerCordonTimeout)
+				slog.WarnContext(request.Context(), "runner cordon taken over during an uncordon, cordoning it again", "runner_id", id)
+				againCtx, cancelAgain := context.WithTimeout(context.WithoutCancel(request.Context()), runnerCordonTimeout)
 				defer cancelAgain()
 				if _, err := runnerctl.SetCordon(againCtx, run.ControlGRPCAddr, cfg.RunnerAPIKey, runnerControlTLS(cfg), id, true); err != nil {
-					slog.ErrorContext(r.Context(), "cordon runner again", "runner_id", id, "error", err)
+					slog.ErrorContext(request.Context(), "cordon runner again", "runner_id", id, "error", err)
 				}
-				writeError(w, http.StatusConflict, "runner cordoned by someone else")
+				writeError(writer, http.StatusConflict, "runner cordoned by someone else")
 				return
 			}
 		}
@@ -161,7 +161,7 @@ func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, c
 		if got {
 			resp.CordonedBy = owner
 		}
-		writeJSON(w, http.StatusOK, resp)
+		writeJSON(writer, http.StatusOK, resp)
 	}
 }
 

@@ -23,15 +23,15 @@ type HTTPObserver interface {
 // Observation is deferred so panicking handlers are recorded too.
 func HTTPMiddleware(obs HTTPObserver) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			sw := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			sw := &statusRecorder{ResponseWriter: writer, status: http.StatusOK}
 			start := time.Now()
 			obs.AddHTTPInFlight(1)
 			defer func() {
 				obs.AddHTTPInFlight(-1)
-				obs.ObserveHTTP(routeFromPattern(r.Pattern), methodLabel(r.Method), sw.status, time.Since(start))
+				obs.ObserveHTTP(routeFromPattern(request.Pattern), methodLabel(request.Method), sw.status, time.Since(start))
 			}()
-			next.ServeHTTP(sw, r)
+			next.ServeHTTP(sw, request)
 		})
 	}
 }
@@ -52,8 +52,8 @@ func routeFromPattern(pattern string) string {
 	if pattern == "" {
 		return "unmatched"
 	}
-	if i := strings.Index(pattern, " "); i > 0 {
-		return pattern[i+1:]
+	if separatorIndex := strings.Index(pattern, " "); separatorIndex > 0 {
+		return pattern[separatorIndex+1:]
 	}
 	return pattern
 }
@@ -79,7 +79,7 @@ func (s *statusRecorder) WriteHeader(code int) {
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 func (s *statusRecorder) Flush() {
-	if f, ok := s.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
+	if flusher, ok := s.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
 	}
 }

@@ -103,84 +103,84 @@ func apiKeyPrefix(plaintext string) string {
 // keys, then env scaler keys, then env volume publisher keys, then DB-backed
 // tenant keys, whose lookups keyCache remembers. GET and HEAD on /healthz and
 // /metrics are always allowed through.
-func AuthMiddleware(adminKeys, provisionerKeys, scalerKeys, volumePublisherKeys map[string]struct{}, s apiKeyStore, keyCache *apiKeyCache) func(http.Handler) http.Handler {
+func AuthMiddleware(adminKeys, provisionerKeys, scalerKeys, volumePublisherKeys map[string]struct{}, keyStore apiKeyStore, keyCache *apiKeyCache) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if publicPaths.Public(r) {
-				next.ServeHTTP(w, r)
+		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			if publicPaths.Public(request) {
+				next.ServeHTTP(writer, request)
 				return
 			}
 
-			key := r.Header.Get("X-Api-Key")
+			key := request.Header.Get("X-Api-Key")
 			if key == "" {
-				writeError(w, http.StatusUnauthorized, "missing X-Api-Key header")
+				writeError(writer, http.StatusUnauthorized, "missing X-Api-Key header")
 				return
 			}
 
 			if constantTimeContains(adminKeys, key) {
-				next.ServeHTTP(w, r.WithContext(withAuthIdentity(r.Context(), authIdentity{Role: roleAdmin})))
+				next.ServeHTTP(writer, request.WithContext(withAuthIdentity(request.Context(), authIdentity{Role: roleAdmin})))
 				return
 			}
 
 			if constantTimeContains(provisionerKeys, key) {
-				if !strings.HasPrefix(r.URL.Path, provisionerPathPrefix) {
-					writeError(w, http.StatusForbidden, "provisioner API key may only manage tenants")
+				if !strings.HasPrefix(request.URL.Path, provisionerPathPrefix) {
+					writeError(writer, http.StatusForbidden, "provisioner API key may only manage tenants")
 					return
 				}
-				next.ServeHTTP(w, r.WithContext(withAuthIdentity(r.Context(), authIdentity{Role: roleProvisioner})))
+				next.ServeHTTP(writer, request.WithContext(withAuthIdentity(request.Context(), authIdentity{Role: roleProvisioner})))
 				return
 			}
 
 			if constantTimeContains(scalerKeys, key) {
-				if !scalerMayCall(r.URL.Path) {
-					writeError(w, http.StatusForbidden, "scaler API key may only list and cordon runners")
+				if !scalerMayCall(request.URL.Path) {
+					writeError(writer, http.StatusForbidden, "scaler API key may only list and cordon runners")
 					return
 				}
-				next.ServeHTTP(w, r.WithContext(withAuthIdentity(r.Context(), authIdentity{Role: roleScaler})))
+				next.ServeHTTP(writer, request.WithContext(withAuthIdentity(request.Context(), authIdentity{Role: roleScaler})))
 				return
 			}
 
 			if constantTimeContains(volumePublisherKeys, key) {
-				if !volumePublisherMayCall(r.URL.Path) {
-					writeError(w, http.StatusForbidden, "volume publisher API key may only manage shared volumes")
+				if !volumePublisherMayCall(request.URL.Path) {
+					writeError(writer, http.StatusForbidden, "volume publisher API key may only manage shared volumes")
 					return
 				}
-				next.ServeHTTP(w, r.WithContext(withAuthIdentity(r.Context(), authIdentity{Role: roleVolumePublisher})))
+				next.ServeHTTP(writer, request.WithContext(withAuthIdentity(request.Context(), authIdentity{Role: roleVolumePublisher})))
 				return
 			}
 
 			keyHash := hashAPIKey(key)
 			tenantID, err := keyCache.lookup(keyHash, func() (string, error) {
-				return lookupTenantKey(s, key, keyHash)
+				return lookupTenantKey(keyStore, key, keyHash)
 			})
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, "auth lookup failed")
+				writeError(writer, http.StatusInternalServerError, "auth lookup failed")
 				return
 			}
 			if tenantID != "" {
-				obs.FieldsFrom(r.Context()).Add("tenant_id", tenantID)
-				next.ServeHTTP(w, r.WithContext(withAuthIdentity(r.Context(), authIdentity{
+				obs.FieldsFrom(request.Context()).Add("tenant_id", tenantID)
+				next.ServeHTTP(writer, request.WithContext(withAuthIdentity(request.Context(), authIdentity{
 					Role:     roleTenant,
 					TenantID: tenantID,
 				})))
 				return
 			}
 
-			writeError(w, http.StatusUnauthorized, "invalid API key")
+			writeError(writer, http.StatusUnauthorized, "invalid API key")
 		})
 	}
 }
 
 // lookupTenantKey returns the tenant of the active key whose hash is keyHash,
 // or "" when there is none.
-func lookupTenantKey(s apiKeyStore, key, keyHash string) (string, error) {
-	candidates, err := s.ListActiveAPIKeysByPrefix(apiKeyPrefix(key))
+func lookupTenantKey(keyStore apiKeyStore, key, keyHash string) (string, error) {
+	candidates, err := keyStore.ListActiveAPIKeysByPrefix(apiKeyPrefix(key))
 	if err != nil {
 		return "", err
 	}
-	for _, c := range candidates {
-		if subtle.ConstantTimeCompare([]byte(c.KeyHash), []byte(keyHash)) == 1 {
-			return c.TenantID, nil
+	for _, candidate := range candidates {
+		if subtle.ConstantTimeCompare([]byte(candidate.KeyHash), []byte(keyHash)) == 1 {
+			return candidate.TenantID, nil
 		}
 	}
 	return "", nil
@@ -188,18 +188,18 @@ func lookupTenantKey(s apiKeyStore, key, keyHash string) (string, error) {
 
 // constantTimeContains checks if key exists in the allowed set using constant-time comparison.
 func constantTimeContains(allowed map[string]struct{}, key string) bool {
-	for k := range allowed {
-		if subtle.ConstantTimeCompare([]byte(k), []byte(key)) == 1 {
+	for allowedKey := range allowed {
+		if subtle.ConstantTimeCompare([]byte(allowedKey), []byte(key)) == 1 {
 			return true
 		}
 	}
 	return false
 }
 
-func requireAdmin(w http.ResponseWriter, r *http.Request) bool {
-	id, ok := authFromContext(r.Context())
+func requireAdmin(writer http.ResponseWriter, request *http.Request) bool {
+	id, ok := authFromContext(request.Context())
 	if !ok || id.Role != roleAdmin {
-		writeError(w, http.StatusForbidden, "admin API key required")
+		writeError(writer, http.StatusForbidden, "admin API key required")
 		return false
 	}
 	return true
@@ -207,19 +207,19 @@ func requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 
 // requireAdminOrProvisioner gates the three tenant routes a provisioner may call.
 // Returns the caller's role so the handler can apply provisioner-only limits.
-func requireAdminOrProvisioner(w http.ResponseWriter, r *http.Request) (authRole, bool) {
-	id, ok := authFromContext(r.Context())
+func requireAdminOrProvisioner(writer http.ResponseWriter, request *http.Request) (authRole, bool) {
+	id, ok := authFromContext(request.Context())
 	if !ok || (id.Role != roleAdmin && id.Role != roleProvisioner) {
-		writeError(w, http.StatusForbidden, "admin or provisioner API key required")
+		writeError(writer, http.StatusForbidden, "admin or provisioner API key required")
 		return "", false
 	}
 	return id.Role, true
 }
 
-func requireAdminOrScaler(w http.ResponseWriter, r *http.Request) bool {
-	id, ok := authFromContext(r.Context())
+func requireAdminOrScaler(writer http.ResponseWriter, request *http.Request) bool {
+	id, ok := authFromContext(request.Context())
 	if !ok || (id.Role != roleAdmin && id.Role != roleScaler) {
-		writeError(w, http.StatusForbidden, "admin or scaler API key required")
+		writeError(writer, http.StatusForbidden, "admin or scaler API key required")
 		return false
 	}
 	return true
@@ -227,8 +227,8 @@ func requireAdminOrScaler(w http.ResponseWriter, r *http.Request) bool {
 
 // canAccessSandbox reports whether the caller may see/mutate the sandbox.
 // Unknown identity is denied. Admin may access any; tenants only their own.
-func canAccessSandbox(r *http.Request, rec *store.SandboxRecord) bool {
-	id, ok := authFromContext(r.Context())
+func canAccessSandbox(request *http.Request, rec *store.SandboxRecord) bool {
+	id, ok := authFromContext(request.Context())
 	if !ok {
 		return false
 	}

@@ -56,21 +56,21 @@ func isTerminalEvent(typ string) bool {
 func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.RunnerRecorder) http.HandlerFunc {
 	client := &http.Client{Transport: runnerruntime.NoProxyTransport, CheckRedirect: runnerruntime.RefuseRedirect}
 
-	return func(w http.ResponseWriter, r *http.Request) {
+	return func(writer http.ResponseWriter, request *http.Request) {
 		// The body is checked before the sandbox is resolved, so a request that
 		// is refused anyway never wakes a stopped sandbox.
-		body, ok := readAndParseRequestBody(w, r)
+		body, ok := readAndParseRequestBody(writer, request)
 		if !ok {
 			return
 		}
 		// An execution outlives its stream, so timeout_ms is the only bound on
 		// how long its process, and every follow stream on it, can last.
 		if limit := cfg.MaxExecTimeout; limit > 0 && body.TimeoutMs > limit.Milliseconds() {
-			writeError(w, http.StatusBadRequest, fmt.Sprintf("timeout_ms must not exceed %d", limit.Milliseconds()))
+			writeError(writer, http.StatusBadRequest, fmt.Sprintf("timeout_ms must not exceed %d", limit.Milliseconds()))
 			return
 		}
 
-		daemonBaseURL, ok := resolveDaemonURL(w, r, rt, rec, nil)
+		daemonBaseURL, ok := resolveDaemonURL(writer, request, rt, rec, nil)
 		if !ok {
 			return
 		}
@@ -82,44 +82,44 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 
 		encoded, err := json.Marshal(body)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to encode request body")
+			writeError(writer, http.StatusInternalServerError, "failed to encode request body")
 			return
 		}
 
 		daemonURL := daemonBaseURL + "/executions"
-		upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, daemonURL, bytes.NewReader(encoded))
+		upReq, err := http.NewRequestWithContext(request.Context(), http.MethodPost, daemonURL, bytes.NewReader(encoded))
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create upstream request")
+			writeError(writer, http.StatusInternalServerError, "failed to create upstream request")
 			return
 		}
 		upReq.Header.Set("Content-Type", "application/json")
 
 		upResp, err := client.Do(upReq)
 		if err != nil {
-			logDaemonUnreachable(r, "exec proxy", err)
-			writeError(w, http.StatusServiceUnavailable, "daemon temporarily unavailable")
+			logDaemonUnreachable(request, "exec proxy", err)
+			writeError(writer, http.StatusServiceUnavailable, "daemon temporarily unavailable")
 			return
 		}
 		defer upResp.Body.Close()
 
-		if daemonRedirected(r, upResp, "exec proxy") {
-			writeError(w, http.StatusBadGateway, errDaemonRedirect.Error())
+		if daemonRedirected(request, upResp, "exec proxy") {
+			writeError(writer, http.StatusBadGateway, errDaemonRedirect.Error())
 			return
 		}
 		if upResp.StatusCode != http.StatusOK {
-			w.Header().Set("Content-Type", upResp.Header.Get("Content-Type"))
-			w.WriteHeader(upResp.StatusCode)
-			_, _ = io.Copy(w, upResp.Body)
+			writer.Header().Set("Content-Type", upResp.Header.Get("Content-Type"))
+			writer.WriteHeader(upResp.StatusCode)
+			_, _ = io.Copy(writer, upResp.Body)
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Exec-Id", execID)
-		w.WriteHeader(http.StatusOK)
+		writer.Header().Set("Content-Type", "application/x-ndjson")
+		writer.Header().Set("Cache-Control", "no-cache")
+		writer.Header().Set("X-Content-Type-Options", "nosniff")
+		writer.Header().Set("X-Exec-Id", execID)
+		writer.WriteHeader(http.StatusOK)
 
-		flusher, _ := w.(http.Flusher)
+		flusher, _ := writer.(http.Flusher)
 		flush := func() {
 			if flusher != nil {
 				flusher.Flush()
@@ -128,19 +128,19 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 		flush()
 
 		var lastSeq *uint64
-		completed, streamErr := streamNDJSON(upResp.Body, w, flush, &lastSeq)
+		completed, streamErr := streamNDJSON(upResp.Body, writer, flush, &lastSeq)
 		if completed {
 			return
 		}
 		upResp.Body.Close()
-		if !shouldRetryStreamError(r, execID, 0, streamErr, lastSeq) {
+		if !shouldRetryStreamError(request, execID, 0, streamErr, lastSeq) {
 			return
 		}
 
 		for attempt := range execMaxRetries {
 			backoff := execRetryBaseBackoff << attempt
 			select {
-			case <-r.Context().Done():
+			case <-request.Context().Done():
 				return
 			case <-time.After(backoff):
 			}
@@ -149,7 +149,7 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 			if lastSeq != nil {
 				resumeURL += fmt.Sprintf("&after=%d", *lastSeq)
 			}
-			resumeReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, resumeURL, nil)
+			resumeReq, err := http.NewRequestWithContext(request.Context(), http.MethodGet, resumeURL, nil)
 			if err != nil {
 				slog.Warn("exec proxy: failed to build resume request", "exec_id", execID, "err", err)
 				continue
@@ -167,12 +167,12 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 				continue
 			}
 
-			completed, streamErr = streamNDJSON(resumeResp.Body, w, flush, &lastSeq)
+			completed, streamErr = streamNDJSON(resumeResp.Body, writer, flush, &lastSeq)
 			resumeResp.Body.Close()
 			if completed {
 				return
 			}
-			if !shouldRetryStreamError(r, execID, attempt+1, streamErr, lastSeq) {
+			if !shouldRetryStreamError(request, execID, attempt+1, streamErr, lastSeq) {
 				return
 			}
 		}
@@ -181,27 +181,27 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 	}
 }
 
-func readAndParseRequestBody(w http.ResponseWriter, r *http.Request) (execRequestBody, bool) {
-	rawBody, err := io.ReadAll(http.MaxBytesReader(w, r.Body, execMaxJSONBodyBytes))
+func readAndParseRequestBody(writer http.ResponseWriter, request *http.Request) (execRequestBody, bool) {
+	rawBody, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, execMaxJSONBodyBytes))
 	if err != nil {
 		if maxBytesErr, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			writeError(w, http.StatusBadRequest, "failed to read request body: "+maxBytesErr.Error())
+			writeError(writer, http.StatusBadRequest, "failed to read request body: "+maxBytesErr.Error())
 		} else {
-			writeError(w, http.StatusBadRequest, "failed to read request body")
+			writeError(writer, http.StatusBadRequest, "failed to read request body")
 		}
 		return execRequestBody{}, false
 	}
 
 	var body execRequestBody
 	if err := json.Unmarshal(rawBody, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		writeError(writer, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return execRequestBody{}, false
 	}
 	return body, true
 }
 
-func shouldRetryStreamError(r *http.Request, execID string, attempt int, err error, lastSeq *uint64) bool {
-	if err == nil || r.Context().Err() != nil {
+func shouldRetryStreamError(request *http.Request, execID string, attempt int, err error, lastSeq *uint64) bool {
+	if err == nil || request.Context().Err() != nil {
 		return false
 	}
 	if !errors.Is(err, errExecStreamRead) {

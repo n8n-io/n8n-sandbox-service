@@ -8,7 +8,7 @@ import (
 )
 
 func TestRecoveryMiddlewareRethrowsAbortHandler(t *testing.T) {
-	handler := RecoveryMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RecoveryMiddleware(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		panic(http.ErrAbortHandler)
 	}))
 
@@ -22,7 +22,7 @@ func TestRecoveryMiddlewareRethrowsAbortHandler(t *testing.T) {
 }
 
 func TestRecoveryMiddlewareWritesErrorBeforeResponseStarts(t *testing.T) {
-	handler := RecoveryMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RecoveryMiddleware(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		panic("boom")
 	}))
 
@@ -56,10 +56,10 @@ func TestRecoveryMiddlewareLogsStack(t *testing.T) {
 }
 
 func TestRecoveryMiddlewareAbortsAfterResponseStarts(t *testing.T) {
-	handler := RecoveryMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("{\"type\":\"exit\"}\n"))
+	handler := RecoveryMiddleware(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/x-ndjson")
+		writer.WriteHeader(http.StatusOK)
+		_, _ = writer.Write([]byte("{\"type\":\"exit\"}\n"))
 		panic("boom")
 	}))
 

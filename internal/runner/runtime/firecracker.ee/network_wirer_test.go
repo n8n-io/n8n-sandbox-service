@@ -30,9 +30,9 @@ func (l *scriptLog) matching(substr string) []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var out []string
-	for _, s := range l.scripts {
-		if strings.Contains(s, substr) {
-			out = append(out, s)
+	for _, script := range l.scripts {
+		if strings.Contains(script, substr) {
+			out = append(out, script)
 		}
 	}
 	return out

@@ -18,24 +18,24 @@ import (
 // contexts that later middleware and handlers derive are invisible here. They
 // contribute fields through the *obs.Fields pointer instead.
 func LoggingMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if publicPaths.Public(r) {
-			next.ServeHTTP(w, r)
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if publicPaths.Public(request) {
+			next.ServeHTTP(writer, request)
 			return
 		}
-		traceparent := obs.EnsureTraceparent(r.Header.Get(obs.HeaderTraceparent))
-		ctx, fields := obs.WithFields(obs.WithTraceparent(r.Context(), traceparent))
-		r = r.WithContext(ctx)
+		traceparent := obs.EnsureTraceparent(request.Header.Get(obs.HeaderTraceparent))
+		ctx, fields := obs.WithFields(obs.WithTraceparent(request.Context(), traceparent))
+		request = request.WithContext(ctx)
 
 		start := time.Now()
-		sw := &statusWriter{ResponseWriter: w, status: 200}
-		next.ServeHTTP(sw, r)
+		sw := &statusWriter{ResponseWriter: writer, status: 200}
+		next.ServeHTTP(sw, request)
 
 		attrs := []any{
 			"trace_id", obs.TraceIDOf(traceparent),
-			"method", r.Method,
-			"path", r.URL.Path,
-			"query", redactSignature(r.URL.RawQuery),
+			"method", request.Method,
+			"path", request.URL.Path,
+			"query", redactSignature(request.URL.RawQuery),
 			"status", sw.status,
 			"duration_ms", time.Since(start).Milliseconds(),
 		}
@@ -79,7 +79,7 @@ func (sw *statusWriter) Unwrap() http.ResponseWriter {
 
 // Flush implements http.Flusher by delegating to the wrapped ResponseWriter if it supports flushing.
 func (sw *statusWriter) Flush() {
-	if f, ok := sw.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
+	if flusher, ok := sw.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
 	}
 }

@@ -92,8 +92,8 @@ func (ex *Execution) eventsAfter(after *uint64) [][]byte {
 	}
 	tail := ex.events[start:]
 	result := make([][]byte, len(tail))
-	for i, e := range tail {
-		result[i] = e.data
+	for index, event := range tail {
+		result[index] = event.data
 	}
 	return result
 }

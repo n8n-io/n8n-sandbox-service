@@ -770,10 +770,10 @@ func (r *Runtime) untrackSandbox(state *sandboxState) {
 // reserveSlotLocked marks the first free Firecracker slot as occupied. r.mu
 // must be held by the caller.
 func (r *Runtime) reserveSlotLocked(sandboxID string) int {
-	for i := range r.slots {
-		if !r.slots[i].occupied() {
-			r.slots[i].sandboxID = sandboxID
-			return i
+	for index := range r.slots {
+		if !r.slots[index].occupied() {
+			r.slots[index].sandboxID = sandboxID
+			return index
 		}
 	}
 	return -1
@@ -782,8 +782,8 @@ func (r *Runtime) reserveSlotLocked(sandboxID string) int {
 // occupiedSlotsLocked counts slots reserved by active or deleting sandboxes.
 func (r *Runtime) occupiedSlotsLocked() int {
 	used := 0
-	for i := range r.slots {
-		if r.slots[i].occupied() {
+	for index := range r.slots {
+		if r.slots[index].occupied() {
 			used++
 		}
 	}
@@ -979,11 +979,11 @@ func commandString(name string, args []string) string {
 	return strings.TrimSpace(name + " " + strings.Join(args, " "))
 }
 
-func maxInt32(n int32, min int) int {
-	if n < int32(min) {
+func maxInt32(value int32, min int) int {
+	if value < int32(min) { //nolint:gosec // The only caller passes min 0.
 		return min
 	}
-	return int(n)
+	return int(value)
 }
 
 func shortID(id string) string {

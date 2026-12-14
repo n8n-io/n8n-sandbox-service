@@ -8,11 +8,11 @@ import (
 
 func write(t *testing.T, content string) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "f")
-	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+	path := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return path
 }
 
 func TestMemTotal(t *testing.T) {
@@ -31,7 +31,7 @@ func TestMemTotal(t *testing.T) {
 }
 
 func TestVolumeTotal(t *testing.T) {
-	if n, err := VolumeTotal(t.TempDir()); err != nil || n <= 0 {
-		t.Fatalf("got %d, %v", n, err)
+	if volumeBytes, err := VolumeTotal(t.TempDir()); err != nil || volumeBytes <= 0 {
+		t.Fatalf("got %d, %v", volumeBytes, err)
 	}
 }

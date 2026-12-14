@@ -61,14 +61,14 @@ func loadBootParams(path string) (*bootParams, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read golden snapshot boot parameters: %w", err)
 	}
-	var p bootParams
-	if err := json.Unmarshal(raw, &p); err != nil {
+	var params bootParams
+	if err := json.Unmarshal(raw, &params); err != nil {
 		return nil, fmt.Errorf("parse golden snapshot boot parameters %s: %w", path, err)
 	}
-	if err := p.validate(); err != nil {
+	if err := params.validate(); err != nil {
 		return nil, fmt.Errorf("golden snapshot boot parameters %s: %w", path, err)
 	}
-	return &p, nil
+	return &params, nil
 }
 
 func (p *bootParams) validate() error {
@@ -111,8 +111,8 @@ func (p *bootParams) validate() error {
 	return nil
 }
 
-// validateVolumeDrives accepts only what the create script writes, vol<i> at
-// /vol<i>.img in order: the ids end up in Firecracker API paths and the paths
+// validateVolumeDrives accepts only what the create script writes, vol<index> at
+// /vol<index>.img in order: the ids end up in Firecracker API paths and the paths
 // in the jail root.
 func (p *bootParams) validateVolumeDrives() error {
 	if len(p.VolumeDrives) == 0 {
@@ -124,15 +124,15 @@ func (p *bootParams) validateVolumeDrives() error {
 	if len(p.VolumeDrives) > volume.MaxDrives {
 		return fmt.Errorf("volume_drives has %d drives, Firecracker takes at most %d next to the rootfs and the NIC", len(p.VolumeDrives), volume.MaxDrives)
 	}
-	for i, drive := range p.VolumeDrives {
-		if want := fmt.Sprintf("vol%d", i); drive.DriveID != want {
-			return fmt.Errorf("volume_drives[%d] drive_id must be %q, got %q", i, want, drive.DriveID)
+	for index, drive := range p.VolumeDrives {
+		if want := fmt.Sprintf("vol%d", index); drive.DriveID != want {
+			return fmt.Errorf("volume_drives[%d] drive_id must be %q, got %q", index, want, drive.DriveID)
 		}
-		if want := fmt.Sprintf("/vol%d.img", i); drive.Path != want {
-			return fmt.Errorf("volume_drives[%d] path must be %q, got %q", i, want, drive.Path)
+		if want := fmt.Sprintf("/vol%d.img", index); drive.Path != want {
+			return fmt.Errorf("volume_drives[%d] path must be %q, got %q", index, want, drive.Path)
 		}
 		if drive.Path == p.RootfsDrivePath || drive.Path == p.KernelImagePath {
-			return fmt.Errorf("volume_drives[%d] path %q is also the rootfs or kernel path", i, drive.Path)
+			return fmt.Errorf("volume_drives[%d] path %q is also the rootfs or kernel path", index, drive.Path)
 		}
 	}
 	return nil

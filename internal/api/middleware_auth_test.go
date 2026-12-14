@@ -28,10 +28,10 @@ func TestVolumePublisherMayCall(t *testing.T) {
 
 func TestVolumePublisherKeyOnlyReachesSharedVolumes(t *testing.T) {
 	var reached []authRole
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		identity, _ := authFromContext(r.Context())
+	next := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		identity, _ := authFromContext(request.Context())
 		reached = append(reached, identity.Role)
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	})
 	handler := AuthMiddleware(
 		map[string]struct{}{"admin-key": {}}, nil, nil,

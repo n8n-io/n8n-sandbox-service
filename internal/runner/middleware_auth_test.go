@@ -17,8 +17,8 @@ func withPeerCert(req *http.Request) *http.Request {
 }
 
 func TestAuthMiddlewareAllowsHealthEndpointsWithoutAPIKey(t *testing.T) {
-	handler := AuthMiddleware(map[string]struct{}{"secret": {}})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
+	handler := AuthMiddleware(map[string]struct{}{"secret": {}})(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 
 	for _, path := range []string{"/healthz", "/livez", "/readyz"} {
@@ -36,8 +36,8 @@ func TestAuthMiddlewareAllowsHealthEndpointsWithoutAPIKey(t *testing.T) {
 }
 
 func TestAuthMiddlewareRequiresAPIKeyForOtherPaths(t *testing.T) {
-	handler := AuthMiddleware(map[string]struct{}{"secret": {}})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
+	handler := AuthMiddleware(map[string]struct{}{"secret": {}})(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 
 	// Carries a client certificate, so the API key is the only thing left to fail on.
@@ -52,8 +52,8 @@ func TestAuthMiddlewareRequiresAPIKeyForOtherPaths(t *testing.T) {
 }
 
 func TestAuthMiddlewareRequiresClientCertificate(t *testing.T) {
-	handler := AuthMiddleware(map[string]struct{}{"secret": {}})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
+	handler := AuthMiddleware(map[string]struct{}{"secret": {}})(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 
 	// A valid API key is not enough on its own: that is the whole point of
@@ -70,8 +70,8 @@ func TestAuthMiddlewareRequiresClientCertificate(t *testing.T) {
 }
 
 func TestAuthMiddlewareAcceptsCertificateAndAPIKey(t *testing.T) {
-	handler := AuthMiddleware(map[string]struct{}{"secret": {}})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
+	handler := AuthMiddleware(map[string]struct{}{"secret": {}})(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 
 	req := withPeerCert(httptest.NewRequest(http.MethodGet, "/sandboxes/test", nil))

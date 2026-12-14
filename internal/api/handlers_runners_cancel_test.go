@@ -31,15 +31,15 @@ func (reg cancelOnRelease) ReleaseCordon(id, owner string, takeOver bool) (bool,
 // A scaler key's DELETE that an admin takeover raced is undone by cordoning the runner
 // again. That has to happen even when the client has given up on the DELETE.
 func TestSetRunnerCordonScalerUncordonCanceledAfterAnAdminTakeover(t *testing.T) {
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() { _ = sqlite.Close() })
 	reg := registry.New(45 * time.Second)
 	requestCtx, cancelRequest := context.WithCancel(context.Background())
 	t.Cleanup(cancelRequest)
-	router, err := NewGatewayRouter(s, withRunnerTLS(&config.APIConfig{
+	router, err := NewGatewayRouter(sqlite, withRunnerTLS(&config.APIConfig{
 		APIKeys:             map[string]struct{}{provAdminKey: {}},
 		ProvisionerKeys:     map[string]struct{}{provKey: {}},
 		ScalerKeys:          map[string]struct{}{scalerKey: {}},
@@ -48,7 +48,7 @@ func TestSetRunnerCordonScalerUncordonCanceledAfterAnAdminTakeover(t *testing.T)
 		MaxFileBytes:        1024,
 		DefaultMaxSandboxes: provMaxDflt,
 		HeartbeatGrace:      45 * time.Second,
-	}), cancelOnRelease{reg, cancelRequest}, metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	}), cancelOnRelease{reg, cancelRequest}, metrics.NewAPIRecorder(false), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}

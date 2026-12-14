@@ -7,10 +7,10 @@ import (
 
 func TestRuntimeLogWriterSamplesMaxWrites(t *testing.T) {
 	queue := make(chan runtimeLogLine, 10)
-	w := &runtimeLogWriter{stream: "stdout", queue: queue, maxWrites: 2}
+	logWriter := &runtimeLogWriter{stream: "stdout", queue: queue, maxWrites: 2}
 	for range 5 {
-		if n, err := w.Write([]byte("line")); n != 4 || err != nil {
-			t.Fatalf("Write = %d, %v", n, err)
+		if written, err := logWriter.Write([]byte("line")); written != 4 || err != nil {
+			t.Fatalf("Write = %d, %v", written, err)
 		}
 	}
 	if len(queue) != 2 {
@@ -20,12 +20,12 @@ func TestRuntimeLogWriterSamplesMaxWrites(t *testing.T) {
 
 func TestRuntimeLogWriterCutsLongWrites(t *testing.T) {
 	queue := make(chan runtimeLogLine, 1)
-	w := &runtimeLogWriter{stream: "stderr", queue: queue, maxWrites: 1}
-	p := []byte(strings.Repeat("a", 1024) + strings.Repeat("b", 1024))
-	if n, err := w.Write(p); n != len(p) || err != nil {
-		t.Fatalf("Write = %d, %v", n, err)
+	logWriter := &runtimeLogWriter{stream: "stderr", queue: queue, maxWrites: 1}
+	payload := []byte(strings.Repeat("a", 1024) + strings.Repeat("b", 1024))
+	if written, err := logWriter.Write(payload); written != len(payload) || err != nil {
+		t.Fatalf("Write = %d, %v", written, err)
 	}
-	if line := <-queue; line.text != string(p[:1024]) {
+	if line := <-queue; line.text != string(payload[:1024]) {
 		t.Fatalf("queued %d bytes, want the first 1024", len(line.text))
 	}
 }

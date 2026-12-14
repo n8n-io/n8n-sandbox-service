@@ -20,22 +20,22 @@ import (
 )
 
 func TestSandboxProxyReapsStoreOnRunnerSandboxGone(t *testing.T) {
-	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sandboxproxy.MarkSandboxGone(w.Header())
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(`{"error":"` + runnerruntime.ErrSandboxNotFound.Error() + `"}`))
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		sandboxproxy.MarkSandboxGone(writer.Header())
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusNotFound)
+		_, _ = writer.Write([]byte(`{"error":"` + runnerruntime.ErrSandboxNotFound.Error() + `"}`))
 	}))
 	defer runner.Close()
 
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	sandboxID := "11111111-1111-4111-8111-111111111111"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sqlite.Create(&store.SandboxRecord{
 		ID:             sandboxID,
 		Status:         "stopped",
 		CreatedAt:      time.Now().Unix(),
@@ -46,11 +46,11 @@ func TestSandboxProxyReapsStoreOnRunnerSandboxGone(t *testing.T) {
 		t.Fatalf("Create() failed: %v", err)
 	}
 
-	router, err := NewGatewayRouter(s, withRunnerTLS(&config.APIConfig{
+	router, err := NewGatewayRouter(sqlite, withRunnerTLS(&config.APIConfig{
 		APIKeys:      map[string]struct{}{"public-key": {}},
 		RunnerAPIKey: "runner-key",
 		MaxFileBytes: 1024,
-	}), registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	}), registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestSandboxProxyReapsStoreOnRunnerSandboxGone(t *testing.T) {
 		t.Fatalf("exec status = %d, want 404", rr.Code)
 	}
 
-	rec, err := s.GetAnyKind(sandboxID)
+	rec, err := sqlite.GetAnyKind(sandboxID)
 	if err != nil {
 		t.Fatalf("Get() failed: %v", err)
 	}
@@ -93,23 +93,23 @@ func (deleteFailingStore) Delete(string) error {
 }
 
 func TestSandboxProxyDoesNotMarkActiveWhenReapDeleteFails(t *testing.T) {
-	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sandboxproxy.MarkSandboxGone(w.Header())
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(`{"error":"` + runnerruntime.ErrSandboxNotFound.Error() + `"}`))
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		sandboxproxy.MarkSandboxGone(writer.Header())
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusNotFound)
+		_, _ = writer.Write([]byte(`{"error":"` + runnerruntime.ErrSandboxNotFound.Error() + `"}`))
 	}))
 	defer runner.Close()
 
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	sandboxID := "44444444-4444-4444-8444-444444444444"
 	lastActive := time.Now().Unix() - 3600
-	if err := s.Create(&store.SandboxRecord{
+	if err := sqlite.Create(&store.SandboxRecord{
 		ID:             sandboxID,
 		Status:         "stopped",
 		CreatedAt:      lastActive,
@@ -120,8 +120,8 @@ func TestSandboxProxyDoesNotMarkActiveWhenReapDeleteFails(t *testing.T) {
 		t.Fatalf("Create() failed: %v", err)
 	}
 
-	activity := NewActivityRecorder(s, nil)
-	router, err := NewGatewayRouter(deleteFailingStore{s}, withRunnerTLS(&config.APIConfig{
+	activity := NewActivityRecorder(sqlite, nil)
+	router, err := NewGatewayRouter(deleteFailingStore{sqlite}, withRunnerTLS(&config.APIConfig{
 		APIKeys:      map[string]struct{}{"public-key": {}},
 		RunnerAPIKey: "runner-key",
 		MaxFileBytes: 1024,
@@ -141,7 +141,7 @@ func TestSandboxProxyDoesNotMarkActiveWhenReapDeleteFails(t *testing.T) {
 	}
 	activity.write()
 
-	rec, err := s.GetAnyKind(sandboxID)
+	rec, err := sqlite.GetAnyKind(sandboxID)
 	if err != nil {
 		t.Fatalf("Get() failed: %v", err)
 	}
@@ -157,21 +157,21 @@ func TestSandboxProxyDoesNotMarkActiveWhenReapDeleteFails(t *testing.T) {
 }
 
 func TestSandboxProxyKeepsStoreOnRunnerExecutionNotFound(t *testing.T) {
-	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(`{"error":"execution not found"}`))
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusNotFound)
+		_, _ = writer.Write([]byte(`{"error":"execution not found"}`))
 	}))
 	defer runner.Close()
 
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	sandboxID := "22222222-2222-4222-8222-222222222222"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sqlite.Create(&store.SandboxRecord{
 		ID:             sandboxID,
 		Status:         "running",
 		CreatedAt:      time.Now().Unix(),
@@ -182,11 +182,11 @@ func TestSandboxProxyKeepsStoreOnRunnerExecutionNotFound(t *testing.T) {
 		t.Fatalf("Create() failed: %v", err)
 	}
 
-	router, err := NewGatewayRouter(s, withRunnerTLS(&config.APIConfig{
+	router, err := NewGatewayRouter(sqlite, withRunnerTLS(&config.APIConfig{
 		APIKeys:      map[string]struct{}{"public-key": {}},
 		RunnerAPIKey: "runner-key",
 		MaxFileBytes: 1024,
-	}), registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	}), registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestSandboxProxyKeepsStoreOnRunnerExecutionNotFound(t *testing.T) {
 		t.Fatalf("exec status = %d, want 404", rr.Code)
 	}
 
-	rec, err := s.GetAnyKind(sandboxID)
+	rec, err := sqlite.GetAnyKind(sandboxID)
 	if err != nil {
 		t.Fatalf("Get() failed: %v", err)
 	}
@@ -227,11 +227,11 @@ func (d daemonAt) DaemonURL(context.Context, string) (string, error) {
 // outside its tenant's quota. The real runner handlers sit in between, since
 // stripping the header is theirs to do and ignoring the body is the API's.
 func TestSandboxProxyKeepsStoreOnDaemonForgedSandboxGone(t *testing.T) {
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		sandboxproxy.MarkSandboxGone(w.Header())
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(`{"error":"` + runnerruntime.ErrSandboxNotFound.Error() + `"}`))
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		sandboxproxy.MarkSandboxGone(writer.Header())
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusNotFound)
+		_, _ = writer.Write([]byte(`{"error":"` + runnerruntime.ErrSandboxNotFound.Error() + `"}`))
 	}))
 	defer daemon.Close()
 
@@ -242,9 +242,9 @@ func TestSandboxProxyKeepsStoreOnDaemonForgedSandboxGone(t *testing.T) {
 	mux.HandleFunc("GET /sandboxes/{id}/files", runnerhttp.ProxyHandler(rt, runnerCfg, nil))
 	runner := newTestRunnerServer(t, mux)
 
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	sandboxID := "55555555-5555-4555-8555-555555555555"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sandboxID, Status: "running", CreatedAt: 1, LastActiveAt: 1, RunnerHTTPBase: runner.URL,
 		Kind: store.KindGeneral,
 	}); err != nil {
@@ -263,7 +263,7 @@ func TestSandboxProxyKeepsStoreOnDaemonForgedSandboxGone(t *testing.T) {
 		if rr.Code != http.StatusNotFound {
 			t.Fatalf("%s %s: status = %d, want the daemon's 404: %s", route.method, route.path, rr.Code, rr.Body.String())
 		}
-		rec, err := s.GetAnyKind(sandboxID)
+		rec, err := sandboxStore.GetAnyKind(sandboxID)
 		if err != nil {
 			t.Fatalf("Get() failed: %v", err)
 		}

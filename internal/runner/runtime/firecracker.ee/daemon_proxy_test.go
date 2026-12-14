@@ -21,7 +21,7 @@ func TestDaemonProxyLogsSandboxIDWhenGuestDialFails(t *testing.T) {
 		t.Fatalf("listen: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &tcpDaemonProxy{
+	proxy := &tcpDaemonProxy{
 		sandboxID: "sandbox-id-123456",
 		listener:  listener,
 		done:      make(chan struct{}),
@@ -31,7 +31,7 @@ func TestDaemonProxyLogsSandboxIDWhenGuestDialFails(t *testing.T) {
 			return nil, errors.New("open /run/netns/fc-sb-2: no such file or directory")
 		},
 	}
-	go p.serve("fc-sb-2", "172.16.0.10:8081")
+	go proxy.serve("fc-sb-2", "172.16.0.10:8081")
 
 	conn, err := net.Dial("tcp", listener.Addr().String())
 	if err != nil {
@@ -46,7 +46,7 @@ func TestDaemonProxyLogsSandboxIDWhenGuestDialFails(t *testing.T) {
 	}
 	// Stop waits for the handler goroutine, which is what makes its log write
 	// visible here without a race.
-	if err := p.Stop(); err != nil {
+	if err := proxy.Stop(); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
 

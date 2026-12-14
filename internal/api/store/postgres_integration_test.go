@@ -25,12 +25,12 @@ func testPostgresConfig(t *testing.T) config.PostgresConfig {
 		t.Skip("SANDBOX_TEST_POSTGRES_HOST not set")
 	}
 	port := 5432
-	if v := os.Getenv("SANDBOX_TEST_POSTGRES_PORT"); v != "" {
-		n, err := strconv.Atoi(v)
+	if portText := os.Getenv("SANDBOX_TEST_POSTGRES_PORT"); portText != "" {
+		parsedPort, err := strconv.Atoi(portText)
 		if err != nil {
 			t.Fatalf("SANDBOX_TEST_POSTGRES_PORT: %v", err)
 		}
-		port = n
+		port = parsedPort
 	}
 	user := os.Getenv("SANDBOX_TEST_POSTGRES_USER")
 	if user == "" {
@@ -57,12 +57,12 @@ func testPostgresConfig(t *testing.T) config.PostgresConfig {
 
 func openTestPostgresStore(t *testing.T) *PostgresStore {
 	t.Helper()
-	s, err := NewPostgres(testPostgresConfig(t))
+	postgres, err := NewPostgres(testPostgresConfig(t))
 	if err != nil {
 		t.Fatalf("NewPostgres: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
+	t.Cleanup(func() { _ = postgres.Close() })
+	return postgres
 }
 
 // Rows from before the code sandbox columns existed read back as general-kind
@@ -81,30 +81,30 @@ func TestPostgresCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = admin.Exec(`DROP DATABASE IF EXISTS ` + cfg.Database + ` WITH (FORCE)`) })
 
-	s, err := NewPostgres(cfg)
+	postgres, err := NewPostgres(cfg)
 	if err != nil {
 		t.Fatalf("NewPostgres: %v", err)
 	}
 	// Roll the schema back to before the columns and plant a row there.
-	if _, err := s.db.Exec(`DROP INDEX ` + codeNameIndex + `;
+	if _, err := postgres.db.Exec(`DROP INDEX ` + codeNameIndex + `;
 		ALTER TABLE sandboxes DROP COLUMN kind, DROP COLUMN name, DROP COLUMN options_hash,
 			DROP COLUMN idle_timeout_ms, DROP COLUMN max_age_ms, DROP COLUMN draining_since`); err != nil {
 		t.Fatalf("roll back schema: %v", err)
 	}
-	if _, err := s.db.Exec(`INSERT INTO sandboxes (id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip)
+	if _, err := postgres.db.Exec(`INSERT INTO sandboxes (id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip)
 		VALUES ('legacy', 'running', 1, 2, '', '', '')`); err != nil {
 		t.Fatalf("insert legacy row: %v", err)
 	}
-	if err := s.Close(); err != nil {
+	if err := postgres.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
 
-	s, err = NewPostgres(cfg)
+	postgres, err = NewPostgres(cfg)
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
-	got, err := s.GetAnyKind("legacy")
+	t.Cleanup(func() { _ = postgres.Close() })
+	got, err := postgres.GetAnyKind("legacy")
 	if err != nil || got == nil {
 		t.Fatalf("get legacy row: got=%v err=%v", got, err)
 	}
@@ -113,11 +113,11 @@ func TestPostgresCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 		t.Fatalf("legacy row: %+v, want general kind and zero code sandbox fields", got)
 	}
 	// The migration also brings back the name index and the kind check.
-	testCodeSandboxNames(t, s, uuid.New().String(), uuid.New().String())
+	testCodeSandboxNames(t, postgres, uuid.New().String(), uuid.New().String())
 }
 
 func TestPostgresStoreCRUD(t *testing.T) {
-	s := openTestPostgresStore(t)
+	postgres := openTestPostgresStore(t)
 
 	rec := &SandboxRecord{
 		ID:                    "pg-sandbox-1",
@@ -131,12 +131,12 @@ func TestPostgresStoreCRUD(t *testing.T) {
 		RunnerControlGRPCAddr: "runner:9091",
 		Kind:                  KindGeneral,
 	}
-	if err := s.Create(rec); err != nil {
+	if err := postgres.Create(rec); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Delete(rec.ID) })
+	t.Cleanup(func() { _ = postgres.Delete(rec.ID) })
 
-	got, err := s.GetAnyKind(rec.ID)
+	got, err := postgres.GetAnyKind(rec.ID)
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestPostgresStoreCRUD(t *testing.T) {
 
 	// Running and idle: a stop candidate. Other tests share the database, so
 	// look for this row rather than counting.
-	rows, err := s.ListForIdleReapStop(9999999999, false)
+	rows, err := postgres.ListForIdleReapStop(9999999999, false)
 	if err != nil {
 		t.Fatalf("list stop: %v", err)
 	}
@@ -154,23 +154,23 @@ func TestPostgresStoreCRUD(t *testing.T) {
 		t.Fatalf("stop candidates %v, want %s", sandboxIDs(rows), rec.ID)
 	}
 
-	if err := s.UpdateStatus(rec.ID, "stopped"); err != nil {
+	if err := postgres.UpdateStatus(rec.ID, "stopped"); err != nil {
 		t.Fatalf("update status: %v", err)
 	}
-	got, err = s.GetAnyKind(rec.ID)
+	got, err = postgres.GetAnyKind(rec.ID)
 	if err != nil || got == nil || got.Status != "stopped" {
 		t.Fatalf("after stop: %+v err=%v, want stopped", got, err)
 	}
 
 	// Stopped: no longer a stop candidate, now a delete candidate.
-	rows, err = s.ListForIdleReapStop(9999999999, false)
+	rows, err = postgres.ListForIdleReapStop(9999999999, false)
 	if err != nil {
 		t.Fatalf("list stop: %v", err)
 	}
 	if containsSandbox(rows, rec.ID) {
 		t.Fatalf("stopped sandbox %s is still a stop candidate", rec.ID)
 	}
-	rows, err = s.ListForIdleReapDelete(9999999999)
+	rows, err = postgres.ListForIdleReapDelete(9999999999)
 	if err != nil {
 		t.Fatalf("list delete: %v", err)
 	}
@@ -181,8 +181,8 @@ func TestPostgresStoreCRUD(t *testing.T) {
 
 func sandboxIDs(rows []*SandboxRecord) []string {
 	ids := make([]string, len(rows))
-	for i, r := range rows {
-		ids[i] = r.ID
+	for index, record := range rows {
+		ids[index] = record.ID
 	}
 	return ids
 }
@@ -198,15 +198,15 @@ func TestPostgresRecordActivity(t *testing.T) {
 // Every API pod writes its own batch, so batches that share sandboxes run at
 // the same time and must neither deadlock nor move a row back.
 func TestPostgresRecordActivityConcurrentBatches(t *testing.T) {
-	s := openTestPostgresStore(t)
+	postgres := openTestPostgresStore(t)
 	prefix := "pg-batch-" + uuid.New().String()
 	ids := make([]string, 50)
-	for i := range ids {
-		ids[i] = prefix + "-" + strconv.Itoa(i)
-		if err := s.Create(&SandboxRecord{Kind: KindGeneral, ID: ids[i], Status: "running", CreatedAt: 1, LastActiveAt: 1}); err != nil {
+	for index := range ids {
+		ids[index] = prefix + "-" + strconv.Itoa(index)
+		if err := postgres.Create(&SandboxRecord{Kind: KindGeneral, ID: ids[index], Status: "running", CreatedAt: 1, LastActiveAt: 1}); err != nil {
 			t.Fatalf("create: %v", err)
 		}
-		t.Cleanup(func() { _ = s.Delete(ids[i]) })
+		t.Cleanup(func() { _ = postgres.Delete(ids[index]) })
 	}
 
 	const pods, rounds = 4, 25
@@ -219,7 +219,7 @@ func TestPostgresRecordActivityConcurrentBatches(t *testing.T) {
 				for _, id := range ids {
 					batch[id] = int64(1000 + round*pods + pod)
 				}
-				if err := s.RecordActivity(context.Background(), batch); err != nil {
+				if err := postgres.RecordActivity(context.Background(), batch); err != nil {
 					errs <- err
 					return
 				}
@@ -233,7 +233,7 @@ func TestPostgresRecordActivityConcurrentBatches(t *testing.T) {
 	}
 	const newest = 1000 + (rounds-1)*pods + pods - 1
 	for _, id := range ids {
-		if got, err := s.GetAnyKind(id); err != nil || got == nil || got.LastActiveAt != newest {
+		if got, err := postgres.GetAnyKind(id); err != nil || got == nil || got.LastActiveAt != newest {
 			t.Fatalf("%s: %+v err=%v, want last_active_at %d", id, got, err, newest)
 		}
 	}
@@ -262,10 +262,10 @@ func TestPostgresConcurrentCreatesStopAtTenantQuota(t *testing.T) {
 }
 
 func TestPostgresSandboxLockKeepsStoreUsableAndReleasesAfterCancellation(t *testing.T) {
-	s := openTestPostgresStore(t)
-	s.db.SetMaxOpenConns(1)
+	postgres := openTestPostgresStore(t)
+	postgres.db.SetMaxOpenConns(1)
 
-	unlock, err := s.LockSandbox(context.Background(), "shared-sandbox")
+	unlock, err := postgres.LockSandbox(context.Background(), "shared-sandbox")
 	if err != nil {
 		t.Fatalf("lock sandbox: %v", err)
 	}
@@ -275,7 +275,7 @@ func TestPostgresSandboxLockKeepsStoreUsableAndReleasesAfterCancellation(t *test
 
 	countDone := make(chan error, 1)
 	go func() {
-		_, err := s.Count(KindFilter(AllKinds()...))
+		_, err := postgres.Count(KindFilter(AllKinds()...))
 		countDone <- err
 	}()
 	select {
@@ -289,7 +289,7 @@ func TestPostgresSandboxLockKeepsStoreUsableAndReleasesAfterCancellation(t *test
 
 	waitCtx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	waitUnlock, err := s.LockSandbox(waitCtx, "shared-sandbox")
+	waitUnlock, err := postgres.LockSandbox(waitCtx, "shared-sandbox")
 	if waitUnlock != nil {
 		waitUnlock()
 	}
@@ -298,7 +298,7 @@ func TestPostgresSandboxLockKeepsStoreUsableAndReleasesAfterCancellation(t *test
 	}
 
 	release()
-	unlock, err = s.LockSandbox(context.Background(), "shared-sandbox")
+	unlock, err = postgres.LockSandbox(context.Background(), "shared-sandbox")
 	if err != nil {
 		t.Fatalf("reacquire sandbox lock: %v", err)
 	}
@@ -306,14 +306,14 @@ func TestPostgresSandboxLockKeepsStoreUsableAndReleasesAfterCancellation(t *test
 }
 
 func TestTryRunExcludesConcurrentHolder(t *testing.T) {
-	s := openTestPostgresStore(t)
+	postgres := openTestPostgresStore(t)
 	ctx := context.Background()
 
 	hold := make(chan struct{})
 	release := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		ran, err := TryRun(ctx, s.DB(), func() error {
+		ran, err := TryRun(ctx, postgres.DB(), func() error {
 			close(hold)
 			<-release
 			return nil
@@ -327,7 +327,7 @@ func TestTryRunExcludesConcurrentHolder(t *testing.T) {
 	})
 
 	<-hold
-	ran, err := TryRun(ctx, s.DB(), func() error { return nil })
+	ran, err := TryRun(ctx, postgres.DB(), func() error { return nil })
 	if err != nil {
 		t.Fatalf("second TryRun: %v", err)
 	}
@@ -339,17 +339,17 @@ func TestTryRunExcludesConcurrentHolder(t *testing.T) {
 }
 
 func TestTryRunReleasesAfterFnReturns(t *testing.T) {
-	s := openTestPostgresStore(t)
+	postgres := openTestPostgresStore(t)
 	ctx := context.Background()
 
-	ran, err := TryRun(ctx, s.DB(), func() error { return nil })
+	ran, err := TryRun(ctx, postgres.DB(), func() error { return nil })
 	if err != nil || !ran {
 		t.Fatalf("first TryRun = ran %v err %v", ran, err)
 	}
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		ran, err = TryRun(ctx, s.DB(), func() error { return nil })
+		ran, err = TryRun(ctx, postgres.DB(), func() error { return nil })
 		if err != nil {
 			t.Fatalf("retry TryRun: %v", err)
 		}

@@ -41,8 +41,8 @@ func (k *KeyedLimiter) Release(key string) {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if n := k.counts[key]; n > 1 {
-		k.counts[key] = n - 1
+	if holderCount := k.counts[key]; holderCount > 1 {
+		k.counts[key] = holderCount - 1
 	} else {
 		delete(k.counts, key)
 	}

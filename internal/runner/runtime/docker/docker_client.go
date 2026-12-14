@@ -94,8 +94,8 @@ type networkInspect struct {
 // container on neither runner network.
 func sandboxAttachment(inspect *containerInspect) (network, ip string) {
 	for _, name := range []string{runnerBridgeNetwork, runnerNoEgressNetwork} {
-		if n, ok := inspect.NetworkSettings.Networks[name]; ok {
-			return name, n.IPAddress
+		if attachment, ok := inspect.NetworkSettings.Networks[name]; ok {
+			return name, attachment.IPAddress
 		}
 	}
 	return "", ""
@@ -136,8 +136,8 @@ const hostIPv6DisablePath = "/sys/module/ipv6/parameters/disable"
 // including a missing file (IPv6 built as a module that is not loaded), counts
 // as IPv6 present, so the container keeps IPv6 disabled.
 func hostOnlyIPv4(path string) bool {
-	b, err := os.ReadFile(path)
-	return err == nil && strings.TrimSpace(string(b)) == "1"
+	contents, err := os.ReadFile(path) //nolint:gosec // Production passes hostIPv6DisablePath; only tests pass another path.
+	return err == nil && strings.TrimSpace(string(contents)) == "1"
 }
 
 // explainIPv6SysctlError adds the cause to a container start that failed

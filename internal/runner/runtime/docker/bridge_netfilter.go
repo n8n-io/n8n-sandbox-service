@@ -32,27 +32,27 @@ var defaultBridgeNetfilterPaths = bridgeNetfilterPaths{
 // the host network namespace, so it cannot be read from here. There the check
 // passes, with unverified set, only when the operator acknowledged that the
 // host has br_netfilter loaded with the sysctl at 1.
-func checkBridgeNetfilter(p bridgeNetfilterPaths, ackLoaded bool) (unverified bool, err error) {
-	b, err := os.ReadFile(p.callIPTables)
+func checkBridgeNetfilter(paths bridgeNetfilterPaths, ackLoaded bool) (unverified bool, err error) {
+	contents, err := os.ReadFile(paths.callIPTables)
 	if errors.Is(err, fs.ErrNotExist) {
-		return checkHostWideBridgeNetfilter(p, ackLoaded)
+		return checkHostWideBridgeNetfilter(paths, ackLoaded)
 	}
 	if err != nil {
-		return false, fmt.Errorf("read %s: %w", p.callIPTables, err)
+		return false, fmt.Errorf("read %s: %w", paths.callIPTables, err)
 	}
-	if v := strings.TrimSpace(string(b)); v != "1" {
-		return false, fmt.Errorf("%s is %q, want \"1\": bridged sandbox traffic would bypass the network rules", p.callIPTables, v)
+	if value := strings.TrimSpace(string(contents)); value != "1" {
+		return false, fmt.Errorf("%s is %q, want \"1\": bridged sandbox traffic would bypass the network rules", paths.callIPTables, value)
 	}
 	return false, nil
 }
 
-func checkHostWideBridgeNetfilter(p bridgeNetfilterPaths, ackLoaded bool) (bool, error) {
-	missing := fmt.Errorf("%s does not exist: load the br_netfilter kernel module on the host", p.callIPTables)
-	b, err := os.ReadFile(p.osRelease)
+func checkHostWideBridgeNetfilter(paths bridgeNetfilterPaths, ackLoaded bool) (bool, error) {
+	missing := fmt.Errorf("%s does not exist: load the br_netfilter kernel module on the host", paths.callIPTables)
+	contents, err := os.ReadFile(paths.osRelease)
 	if err != nil {
 		return false, fmt.Errorf("%w (read kernel release: %v)", missing, err) //nolint:errorlint // Only missing classifies the error.
 	}
-	release := strings.TrimSpace(string(b))
+	release := strings.TrimSpace(string(contents))
 	sysctlVisibleInRunner, ok := kernelAtLeast(release, 5, 3)
 	if !ok {
 		return false, fmt.Errorf("%w (unrecognised kernel release %q)", missing, release)
@@ -63,7 +63,7 @@ func checkHostWideBridgeNetfilter(p bridgeNetfilterPaths, ackLoaded bool) (bool,
 		return false, missing
 	}
 	if !ackLoaded {
-		return false, fmt.Errorf("kernel %s is older than 5.3, so %s is only visible on the host and cannot be checked: once br_netfilter is loaded on the host and the sysctl is 1, set %s=true", release, p.callIPTables, envAckBridgeNetfilter)
+		return false, fmt.Errorf("kernel %s is older than 5.3, so %s is only visible on the host and cannot be checked: once br_netfilter is loaded on the host and the sysctl is 1, set %s=true", release, paths.callIPTables, envAckBridgeNetfilter)
 	}
 	return true, nil
 }
@@ -81,8 +81,8 @@ func kernelAtLeast(release string, major, minor int) (atLeast, ok bool) {
 		return false, false
 	}
 	minorDigits := parts[1]
-	if i := strings.IndexFunc(minorDigits, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
-		minorDigits = minorDigits[:i]
+	if index := strings.IndexFunc(minorDigits, func(character rune) bool { return character < '0' || character > '9' }); index >= 0 {
+		minorDigits = minorDigits[:index]
 	}
 	gotMinor, err := strconv.Atoi(minorDigits)
 	if err != nil {

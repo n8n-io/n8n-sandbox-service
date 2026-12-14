@@ -112,8 +112,8 @@ func NewSQLite(dbPath string, useWal bool) (*SQLiteStore, error) {
 
 	slog.Debug("store: opened sqlite database", "path", dbPath)
 	store := &SQLiteStore{db: db}
-	for i := range store.sandboxLocks {
-		store.sandboxLocks[i] = make(chan struct{}, 1)
+	for index := range store.sandboxLocks {
+		store.sandboxLocks[index] = make(chan struct{}, 1)
 	}
 	return store, nil
 }

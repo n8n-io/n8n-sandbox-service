@@ -12,10 +12,10 @@ import (
 )
 
 func TestHungTaskTimesOut(t *testing.T) {
-	d := testDaemon(t, Config{})
-	w := httptest.NewRecorder()
-	d.Handler().ServeHTTP(w, taskRequest(t, `{"taskId":"hang","timeoutMs":50}`, nil))
-	dec := json.NewDecoder(w.Body)
+	daemon := testDaemon(t, Config{})
+	recorder := httptest.NewRecorder()
+	daemon.Handler().ServeHTTP(recorder, taskRequest(t, `{"taskId":"hang","timeoutMs":50}`, nil))
+	dec := json.NewDecoder(recorder.Body)
 	var accepted, terminal decodedEvent
 	if err := dec.Decode(&accepted); err != nil || accepted.Type != "accepted" {
 		t.Fatalf("accepted = %+v, %v", accepted, err)
@@ -44,8 +44,8 @@ func TestRuntimeExitKillsChildHoldingControlSocket(t *testing.T) {
 
 func testRuntimeGroupCleanup(t *testing.T, killLeader bool) {
 	t.Helper()
-	d := testDaemon(t, Config{})
-	worker, err := d.supervisor.getWorker(t.Context())
+	daemon := testDaemon(t, Config{})
+	worker, err := daemon.supervisor.getWorker(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,13 +61,13 @@ func testRuntimeGroupCleanup(t *testing.T, killLeader bool) {
 	if killLeader {
 		spec = `{"taskId":"hang-with-child","timeoutMs":60000}`
 	}
-	r := taskRequest(t, spec, map[string]string{"bin/0": listener.Addr().String()})
-	w := httptest.NewRecorder()
+	request := taskRequest(t, spec, map[string]string{"bin/0": listener.Addr().String()})
+	recorder := httptest.NewRecorder()
 	resume := make(chan struct{})
 	handled := make(chan struct{})
 	go func() {
 		defer close(handled)
-		d.Handler().ServeHTTP(blockedFlush{w, resume}, r)
+		daemon.Handler().ServeHTTP(blockedFlush{recorder, resume}, request)
 	}()
 	defer func() {
 		close(resume)
@@ -100,48 +100,48 @@ func testRuntimeGroupCleanup(t *testing.T, killLeader bool) {
 // The cancel arrives after the runtime reported the result, but before the
 // watcher has read it.
 func TestCancelAfterTaskFinishedKeepsRuntime(t *testing.T) {
-	d := testDaemon(t, Config{})
-	x, err := d.supervisor.dispatch(t.Context(), "no-outputs", d.cfg.WorkDir, time.Minute, d.markDispatched)
+	daemon := testDaemon(t, Config{})
+	taskExecution, err := daemon.supervisor.dispatch(t.Context(), "no-outputs", daemon.cfg.WorkDir, time.Minute, daemon.markDispatched)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for start := time.Now(); !isFinished(x); time.Sleep(time.Millisecond) {
+	for start := time.Now(); !isFinished(taskExecution); time.Sleep(time.Millisecond) {
 		if time.Since(start) > 5*time.Second {
 			t.Fatal("the runtime did not report the result")
 		}
 	}
-	if d.supervisor.requestCancel("no-outputs") {
+	if daemon.supervisor.requestCancel("no-outputs") {
 		t.Fatal("cancel of a finished task was accepted")
 	}
-	if outcome := x.watch(t.Context()); outcome.code != "" {
+	if outcome := taskExecution.watch(t.Context()); outcome.code != "" {
 		t.Fatalf("outcome = %+v", outcome)
 	}
-	x.close()
-	if !d.supervisor.isHealthy() || x.worker.isStopped() {
+	taskExecution.close()
+	if !daemon.supervisor.isHealthy() || taskExecution.worker.isStopped() {
 		t.Fatal("late cancel stopped the runtime")
 	}
 }
 
-func isFinished(x *execution) bool {
-	x.worker.mu.Lock()
-	defer x.worker.mu.Unlock()
-	return x.finished
+func isFinished(taskExecution *execution) bool {
+	taskExecution.worker.mu.Lock()
+	defer taskExecution.worker.mu.Unlock()
+	return taskExecution.finished
 }
 
 func TestTaskThatFinishesDuringCancelReportsResult(t *testing.T) {
-	d := testDaemon(t, Config{})
-	x, err := d.supervisor.dispatch(t.Context(), "finish-on-cancel", d.cfg.WorkDir, time.Minute, d.markDispatched)
+	daemon := testDaemon(t, Config{})
+	taskExecution, err := daemon.supervisor.dispatch(t.Context(), "finish-on-cancel", daemon.cfg.WorkDir, time.Minute, daemon.markDispatched)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !d.supervisor.requestCancel("finish-on-cancel") {
+	if !daemon.supervisor.requestCancel("finish-on-cancel") {
 		t.Fatal("cancel was not accepted")
 	}
-	outcome := x.watch(t.Context())
+	outcome := taskExecution.watch(t.Context())
 	if outcome.code != "" || outcome.result.Type != "done" {
 		t.Fatalf("outcome = %+v, want the task's result", outcome)
 	}
-	x.close()
+	taskExecution.close()
 }
 
 // The runtime sent the task's result and then the cancel reply. Both are
@@ -150,12 +150,12 @@ func TestSendCancelPrefersResultOverCancelReply(t *testing.T) {
 	conn, runtimeEnd := net.Pipe()
 	t.Cleanup(func() { _ = conn.Close(); _ = runtimeEnd.Close() })
 	go func() { _, _ = io.Copy(io.Discard, runtimeEnd) }()
-	w := newWorker(nil, conn)
+	runtimeWorker := newWorker(nil, conn)
 	for range 20 {
-		x := newExecution(w, "task", time.Now())
-		x.result <- workerMessage{Type: messageTypeDone, TaskID: "task"}
-		x.cancelAck <- struct{}{}
-		if msg, ok := x.sendCancel(); !ok || msg.Type != messageTypeDone {
+		taskExecution := newExecution(runtimeWorker, "task", time.Now())
+		taskExecution.result <- workerMessage{Type: messageTypeDone, TaskID: "task"}
+		taskExecution.cancelAck <- struct{}{}
+		if msg, ok := taskExecution.sendCancel(); !ok || msg.Type != messageTypeDone {
 			t.Fatalf("sendCancel = %+v, %v; want the task's result", msg, ok)
 		}
 	}
@@ -167,27 +167,27 @@ func TestSendCancelKeepsResultAfterRuntimeExit(t *testing.T) {
 	conn, runtimeEnd := net.Pipe()
 	t.Cleanup(func() { _ = conn.Close(); _ = runtimeEnd.Close() })
 	go func() { _, _ = io.Copy(io.Discard, runtimeEnd) }()
-	w := newWorker(nil, conn)
-	w.stopOnce.Do(func() {}) // the runtime already exited, so kill has nothing to do
-	close(w.done)
+	runtimeWorker := newWorker(nil, conn)
+	runtimeWorker.stopOnce.Do(func() {}) // the runtime already exited, so kill has nothing to do
+	close(runtimeWorker.done)
 	for range 20 {
-		x := newExecution(w, "task", time.Now())
-		x.result <- workerMessage{Type: messageTypeDone, TaskID: "task"}
-		if msg, ok := x.sendCancel(); !ok || msg.Type != messageTypeDone {
+		taskExecution := newExecution(runtimeWorker, "task", time.Now())
+		taskExecution.result <- workerMessage{Type: messageTypeDone, TaskID: "task"}
+		if msg, ok := taskExecution.sendCancel(); !ok || msg.Type != messageTypeDone {
 			t.Fatalf("sendCancel = %+v, %v; want the task's result", msg, ok)
 		}
 	}
 }
 
 func TestUnsolicitedCancelReplyIsIgnored(t *testing.T) {
-	x := newExecution(nil, "task", time.Now())
-	x.acknowledgeCancel()
-	if len(x.cancelAck) != 0 {
+	taskExecution := newExecution(nil, "task", time.Now())
+	taskExecution.acknowledgeCancel()
+	if len(taskExecution.cancelAck) != 0 {
 		t.Fatal("kept a cancel reply before the cancel was sent")
 	}
-	x.cancelSent = true
-	x.acknowledgeCancel()
-	if len(x.cancelAck) != 1 {
+	taskExecution.cancelSent = true
+	taskExecution.acknowledgeCancel()
+	if len(taskExecution.cancelAck) != 1 {
 		t.Fatal("dropped the reply to a sent cancel")
 	}
 }

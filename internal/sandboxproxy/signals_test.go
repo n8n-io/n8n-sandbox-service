@@ -33,15 +33,15 @@ func TestRunnerReportsSandboxGoneIgnoresBodyWithoutHeader(t *testing.T) {
 }
 
 func TestStripSignals(t *testing.T) {
-	h := http.Header{"Content-Type": []string{"application/json"}}
-	MarkSandboxGone(h)
-	MarkSandboxRestarted(h)
-	h.Add("x-sandbox-gone", "1")
+	header := http.Header{"Content-Type": []string{"application/json"}}
+	MarkSandboxGone(header)
+	MarkSandboxRestarted(header)
+	header.Add("x-sandbox-gone", "1")
 
-	StripSignals(h)
+	StripSignals(header)
 
-	if len(h) != 1 || h.Get("Content-Type") != "application/json" {
-		t.Fatalf("header = %v, want only Content-Type left", h)
+	if len(header) != 1 || header.Get("Content-Type") != "application/json" {
+		t.Fatalf("header = %v, want only Content-Type left", header)
 	}
 }
 

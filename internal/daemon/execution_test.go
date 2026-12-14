@@ -20,8 +20,8 @@ func newTestExecution(events ...storedEvent) *Execution {
 		ex.minSeq = events[0].seq
 		ex.nextSeq = events[len(events)-1].seq + 1
 	}
-	for _, e := range events {
-		ex.size += int64(len(e.data))
+	for _, event := range events {
+		ex.size += int64(len(event.data))
 	}
 	return ex
 }
@@ -29,13 +29,13 @@ func newTestExecution(events ...storedEvent) *Execution {
 func seqs(results [][]byte, ex *Execution) []uint64 {
 	_ = ex // kept for API symmetry; data is self-contained
 	out := make([]uint64, len(results))
-	for i, e := range results {
+	for index, data := range results {
 		// storedEvent.data is the JSON-marshaled Response which contains "seq".
 		// For these tests we only care about the byte identity, so find the
 		// matching event by data pointer.
 		for _, ev := range ex.events {
-			if &ev.data[0] == &e[0] {
-				out[i] = ev.seq
+			if &ev.data[0] == &data[0] {
+				out[index] = ev.seq
 				break
 			}
 		}
@@ -133,9 +133,9 @@ func TestEventsAfter(t *testing.T) {
 			if len(gotSeqs) != len(tt.wantSeqs) {
 				t.Fatalf("expected %d events, got %d", len(tt.wantSeqs), len(gotSeqs))
 			}
-			for i := range gotSeqs {
-				if gotSeqs[i] != tt.wantSeqs[i] {
-					t.Fatalf("event[%d]: expected seq %d, got %d", i, tt.wantSeqs[i], gotSeqs[i])
+			for index := range gotSeqs {
+				if gotSeqs[index] != tt.wantSeqs[index] {
+					t.Fatalf("event[%d]: expected seq %d, got %d", index, tt.wantSeqs[index], gotSeqs[index])
 				}
 			}
 		})

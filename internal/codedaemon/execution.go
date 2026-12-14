@@ -24,9 +24,9 @@ type execution struct {
 	cancelSent      bool               // set before the cancel command is sent; protected by worker.mu
 }
 
-func newExecution(w *worker, id string, deadline time.Time) *execution {
+func newExecution(runtimeWorker *worker, id string, deadline time.Time) *execution {
 	return &execution{
-		worker:          w,
+		worker:          runtimeWorker,
 		id:              id,
 		result:          make(chan workerMessage, 1),
 		deadline:        deadline,
@@ -83,10 +83,10 @@ func resultOutcome(msg workerMessage, ok bool) executionOutcome {
 // worker. It returns the task's terminal message when the task finished during
 // the grace period.
 func (x *execution) sendCancel() (workerMessage, bool) {
-	w := x.worker
-	w.markCancelSent(x)
+	runtimeWorker := x.worker
+	runtimeWorker.markCancelSent(x)
 	deadline := time.Now().Add(cancelGrace)
-	if w.send(workerMessage{Type: messageTypeCancel, TaskID: x.id}, deadline) == nil {
+	if runtimeWorker.send(workerMessage{Type: messageTypeCancel, TaskID: x.id}, deadline) == nil {
 		timer := time.NewTimer(time.Until(deadline))
 		defer timer.Stop()
 		select {
@@ -96,13 +96,13 @@ func (x *execution) sendCancel() (workerMessage, bool) {
 			return x.bufferedResult()
 		case msg, ok := <-x.result:
 			return msg, ok
-		case <-w.done:
+		case <-runtimeWorker.done:
 			return x.bufferedResult()
 		case <-timer.C:
 		}
 	}
-	w.kill()
-	<-w.done
+	runtimeWorker.kill()
+	<-runtimeWorker.done
 	return x.bufferedResult()
 }
 

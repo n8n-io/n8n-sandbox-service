@@ -159,10 +159,10 @@ func (f *fakeSys) MakeMountPoint(path string) error { return f.record("mkdir " +
 func (f *fakeSys) Mount(device, path string) error  { return f.record("mount " + device + " " + path) }
 
 func testMounter(sys Sys) *Mounter {
-	m := NewMounter(sys)
-	m.sizeTimeout = 50 * time.Millisecond
-	m.pollInterval = time.Millisecond
-	return m
+	mounter := NewMounter(sys)
+	mounter.sizeTimeout = 50 * time.Millisecond
+	mounter.pollInterval = time.Millisecond
+	return mounter
 }
 
 func requireCalls(t *testing.T, sys *fakeSys, want ...string) {

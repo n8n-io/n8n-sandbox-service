@@ -19,13 +19,13 @@ import (
 
 // tenantStore is the store of the tenant admin routes.
 type tenantStore interface {
-	CreateTenant(t *store.Tenant) error
-	CreateTenantWithAPIKey(t *store.Tenant, k *store.APIKey) error
+	CreateTenant(tenant *store.Tenant) error
+	CreateTenantWithAPIKey(tenant *store.Tenant, apiKey *store.APIKey) error
 	GetTenant(id string) (*store.Tenant, error)
 	ListTenants() ([]*store.Tenant, error)
 	UpdateTenantLimits(id string, maxSandboxes int) error
 	DeleteTenant(id string) error
-	CreateAPIKey(k *store.APIKey) error
+	CreateAPIKey(apiKey *store.APIKey) error
 	GetAPIKey(id string) (*store.APIKey, error)
 	ListAPIKeysByTenant(tenantID string) ([]*store.APIKey, error)
 	RevokeAPIKey(id string) error
@@ -66,23 +66,23 @@ type createTenantResponse struct {
 	Key    *apiKeyResponse `json:"key,omitempty"`
 }
 
-func tenantToResponse(t *store.Tenant) tenantResponse {
+func tenantToResponse(tenant *store.Tenant) tenantResponse {
 	return tenantResponse{
-		ID:           t.ID,
-		Name:         t.Name,
-		ExternalRef:  t.ExternalRef,
-		MaxSandboxes: t.MaxSandboxes,
-		CreatedAt:    t.CreatedAt,
+		ID:           tenant.ID,
+		Name:         tenant.Name,
+		ExternalRef:  tenant.ExternalRef,
+		MaxSandboxes: tenant.MaxSandboxes,
+		CreatedAt:    tenant.CreatedAt,
 	}
 }
 
-func apiKeyToResponse(k *store.APIKey, plaintext string) apiKeyResponse {
+func apiKeyToResponse(apiKey *store.APIKey, plaintext string) apiKeyResponse {
 	resp := apiKeyResponse{
-		ID:        k.ID,
-		TenantID:  k.TenantID,
-		Prefix:    k.Prefix,
-		CreatedAt: k.CreatedAt,
-		RevokedAt: k.RevokedAt,
+		ID:        apiKey.ID,
+		TenantID:  apiKey.TenantID,
+		Prefix:    apiKey.Prefix,
+		CreatedAt: apiKey.CreatedAt,
+		RevokedAt: apiKey.RevokedAt,
 	}
 	if plaintext != "" {
 		resp.APIKey = plaintext
@@ -90,59 +90,59 @@ func apiKeyToResponse(k *store.APIKey, plaintext string) apiKeyResponse {
 	return resp
 }
 
-// maxSandboxesError returns why the caller may not set n, or "" when it may.
+// maxSandboxesError returns why the caller may not set maxSandboxes, or "" when it may.
 // Only admin keys may set unlimited (0) or more than the default.
-func maxSandboxesError(role authRole, n int, cfg *config.APIConfig) string {
-	if n < 0 || n > math.MaxInt32 {
+func maxSandboxesError(role authRole, maxSandboxes int, cfg *config.APIConfig) string {
+	if maxSandboxes < 0 || maxSandboxes > math.MaxInt32 {
 		return "max_sandboxes must be between 0 and 2147483647"
 	}
-	if role != roleAdmin && (n < 1 || n > cfg.DefaultMaxSandboxes) {
+	if role != roleAdmin && (maxSandboxes < 1 || maxSandboxes > cfg.DefaultMaxSandboxes) {
 		return "max_sandboxes must be between 1 and " + strconv.Itoa(cfg.DefaultMaxSandboxes) + " for a provisioner key"
 	}
 	return ""
 }
 
-func handleListTenants(s tenantStore) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !requireAdmin(w, r) {
+func handleListTenants(tenantRecords tenantStore) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		if !requireAdmin(writer, request) {
 			return
 		}
-		tenants, err := s.ListTenants()
+		tenants, err := tenantRecords.ListTenants()
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
 		resp := make([]tenantResponse, 0, len(tenants))
-		for _, t := range tenants {
-			resp = append(resp, tenantToResponse(t))
+		for _, tenant := range tenants {
+			resp = append(resp, tenantToResponse(tenant))
 		}
-		writeJSON(w, http.StatusOK, resp)
+		writeJSON(writer, http.StatusOK, resp)
 	}
 }
 
-func handleCreateTenant(s tenantStore, cfg *config.APIConfig) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		role, ok := requireAdminOrProvisioner(w, r)
+func handleCreateTenant(tenantRecords tenantStore, cfg *config.APIConfig) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		role, ok := requireAdminOrProvisioner(writer, request)
 		if !ok {
 			return
 		}
 		var req createTenantRequest
-		if r.Body != nil && r.ContentLength != 0 {
-			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		if request.Body != nil && request.ContentLength != 0 {
+			dec := json.NewDecoder(http.MaxBytesReader(writer, request.Body, 4096))
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&req); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				writeError(writer, http.StatusBadRequest, "invalid JSON body")
 				return
 			}
 			if _, err := dec.Token(); err != io.EOF {
-				writeError(w, http.StatusBadRequest, "invalid JSON body")
+				writeError(writer, http.StatusBadRequest, "invalid JSON body")
 				return
 			}
 		}
 		maxSandboxes := cfg.DefaultMaxSandboxes
 		if req.MaxSandboxes != nil {
 			if msg := maxSandboxesError(role, *req.MaxSandboxes, cfg); msg != "" {
-				writeError(w, http.StatusBadRequest, msg)
+				writeError(writer, http.StatusBadRequest, msg)
 				return
 			}
 			maxSandboxes = *req.MaxSandboxes
@@ -153,7 +153,7 @@ func handleCreateTenant(s tenantStore, cfg *config.APIConfig) http.HandlerFunc {
 		}
 
 		now := time.Now().Unix()
-		t := &store.Tenant{
+		tenant := &store.Tenant{
 			ID:           uuid.New().String(),
 			Name:         req.Name,
 			ExternalRef:  req.ExternalRef,
@@ -161,237 +161,237 @@ func handleCreateTenant(s tenantStore, cfg *config.APIConfig) http.HandlerFunc {
 			CreatedAt:    now,
 		}
 
-		resp := createTenantResponse{Tenant: tenantToResponse(t)}
+		resp := createTenantResponse{Tenant: tenantToResponse(tenant)}
 		if createKey {
-			k, plaintext, err := newAPIKey(t.ID)
+			apiKey, plaintext, err := newAPIKey(tenant.ID)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to create api key: "+err.Error())
+				writeError(writer, http.StatusInternalServerError, "failed to create api key: "+err.Error())
 				return
 			}
-			if err := s.CreateTenantWithAPIKey(t, k); err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to create tenant: "+err.Error())
+			if err := tenantRecords.CreateTenantWithAPIKey(tenant, apiKey); err != nil {
+				writeError(writer, http.StatusInternalServerError, "failed to create tenant: "+err.Error())
 				return
 			}
-			keyResp := apiKeyToResponse(k, plaintext)
+			keyResp := apiKeyToResponse(apiKey, plaintext)
 			resp.Key = &keyResp
-		} else if err := s.CreateTenant(t); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create tenant: "+err.Error())
+		} else if err := tenantRecords.CreateTenant(tenant); err != nil {
+			writeError(writer, http.StatusInternalServerError, "failed to create tenant: "+err.Error())
 			return
 		}
-		writeJSON(w, http.StatusCreated, resp)
+		writeJSON(writer, http.StatusCreated, resp)
 	}
 }
 
-func handleGetTenant(s tenantStore) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !requireAdmin(w, r) {
+func handleGetTenant(tenantRecords tenantStore) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		if !requireAdmin(writer, request) {
 			return
 		}
-		id := r.PathValue("id")
+		id := request.PathValue("id")
 		if !isValidUUID(id) {
-			writeError(w, http.StatusBadRequest, "invalid tenant id")
+			writeError(writer, http.StatusBadRequest, "invalid tenant id")
 			return
 		}
-		t, err := s.GetTenant(id)
+		tenant, err := tenantRecords.GetTenant(id)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if t == nil {
-			writeError(w, http.StatusNotFound, "tenant not found")
+		if tenant == nil {
+			writeError(writer, http.StatusNotFound, "tenant not found")
 			return
 		}
-		writeJSON(w, http.StatusOK, tenantToResponse(t))
+		writeJSON(writer, http.StatusOK, tenantToResponse(tenant))
 	}
 }
 
 // handleUpdateTenant changes a tenant's limits and never touches its sandboxes:
 // a tenant above a lowered max_sandboxes keeps them and cannot create more until
 // it is below the limit again. Provisioner keys get the same bounds as on create.
-func handleUpdateTenant(s tenantStore, cfg *config.APIConfig) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		role, ok := requireAdminOrProvisioner(w, r)
+func handleUpdateTenant(tenantRecords tenantStore, cfg *config.APIConfig) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		role, ok := requireAdminOrProvisioner(writer, request)
 		if !ok {
 			return
 		}
-		id := r.PathValue("id")
+		id := request.PathValue("id")
 		if !isValidUUID(id) {
-			writeError(w, http.StatusBadRequest, "invalid tenant id")
+			writeError(writer, http.StatusBadRequest, "invalid tenant id")
 			return
 		}
 		var req updateTenantRequest
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		dec := json.NewDecoder(http.MaxBytesReader(writer, request.Body, 4096))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeError(writer, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
 		if _, err := dec.Token(); err != io.EOF {
-			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			writeError(writer, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
 		if req.MaxSandboxes == nil {
-			writeError(w, http.StatusBadRequest, "max_sandboxes is required")
+			writeError(writer, http.StatusBadRequest, "max_sandboxes is required")
 			return
 		}
 		if msg := maxSandboxesError(role, *req.MaxSandboxes, cfg); msg != "" {
-			writeError(w, http.StatusBadRequest, msg)
+			writeError(writer, http.StatusBadRequest, msg)
 			return
 		}
 
-		t, err := s.GetTenant(id)
+		tenant, err := tenantRecords.GetTenant(id)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if t == nil {
-			writeError(w, http.StatusNotFound, "tenant not found")
+		if tenant == nil {
+			writeError(writer, http.StatusNotFound, "tenant not found")
 			return
 		}
-		if err := s.UpdateTenantLimits(id, *req.MaxSandboxes); err != nil {
+		if err := tenantRecords.UpdateTenantLimits(id, *req.MaxSandboxes); err != nil {
 			if errors.Is(err, store.ErrTenantNotFound) {
-				writeError(w, http.StatusNotFound, "tenant not found")
+				writeError(writer, http.StatusNotFound, "tenant not found")
 				return
 			}
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
-		slog.InfoContext(r.Context(), "tenant limits updated",
+		slog.InfoContext(request.Context(), "tenant limits updated",
 			"tenant_id", id,
 			"role", string(role),
-			"old_max_sandboxes", t.MaxSandboxes,
+			"old_max_sandboxes", tenant.MaxSandboxes,
 			"max_sandboxes", *req.MaxSandboxes,
 		)
-		t.MaxSandboxes = *req.MaxSandboxes
-		writeJSON(w, http.StatusOK, tenantToResponse(t))
+		tenant.MaxSandboxes = *req.MaxSandboxes
+		writeJSON(writer, http.StatusOK, tenantToResponse(tenant))
 	}
 }
 
 // handleDeleteTenant is safe for provisioners because of the 409 below.
-func handleDeleteTenant(s tenantStore, keyCache *apiKeyCache) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := requireAdminOrProvisioner(w, r); !ok {
+func handleDeleteTenant(tenantRecords tenantStore, keyCache *apiKeyCache) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		if _, ok := requireAdminOrProvisioner(writer, request); !ok {
 			return
 		}
-		id := r.PathValue("id")
+		id := request.PathValue("id")
 		if !isValidUUID(id) {
-			writeError(w, http.StatusBadRequest, "invalid tenant id")
+			writeError(writer, http.StatusBadRequest, "invalid tenant id")
 			return
 		}
-		t, err := s.GetTenant(id)
+		tenant, err := tenantRecords.GetTenant(id)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if t == nil {
+		if tenant == nil {
 			// Deleted on another replica, maybe: this one may still remember its keys.
 			keyCache.invalidateTenant(id)
-			w.WriteHeader(http.StatusNoContent)
+			writer.WriteHeader(http.StatusNoContent)
 			return
 		}
-		err = s.DeleteTenant(id)
+		err = tenantRecords.DeleteTenant(id)
 		// Even on an error: the delete may have committed anyway.
 		keyCache.invalidateTenant(id)
 		if err != nil {
 			if errors.Is(err, store.ErrTenantHasSandboxes) {
-				writeError(w, http.StatusConflict, "tenant has sandboxes; delete them first")
+				writeError(writer, http.StatusConflict, "tenant has sandboxes; delete them first")
 				return
 			}
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	}
 }
 
-func handleListTenantKeys(s tenantStore) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !requireAdmin(w, r) {
+func handleListTenantKeys(tenantRecords tenantStore) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		if !requireAdmin(writer, request) {
 			return
 		}
-		tenantID := r.PathValue("id")
+		tenantID := request.PathValue("id")
 		if !isValidUUID(tenantID) {
-			writeError(w, http.StatusBadRequest, "invalid tenant id")
+			writeError(writer, http.StatusBadRequest, "invalid tenant id")
 			return
 		}
-		t, err := s.GetTenant(tenantID)
+		tenant, err := tenantRecords.GetTenant(tenantID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if t == nil {
-			writeError(w, http.StatusNotFound, "tenant not found")
+		if tenant == nil {
+			writeError(writer, http.StatusNotFound, "tenant not found")
 			return
 		}
-		keys, err := s.ListAPIKeysByTenant(tenantID)
+		keys, err := tenantRecords.ListAPIKeysByTenant(tenantID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
 		resp := make([]apiKeyResponse, 0, len(keys))
-		for _, k := range keys {
-			resp = append(resp, apiKeyToResponse(k, ""))
+		for _, apiKey := range keys {
+			resp = append(resp, apiKeyToResponse(apiKey, ""))
 		}
-		writeJSON(w, http.StatusOK, resp)
+		writeJSON(writer, http.StatusOK, resp)
 	}
 }
 
-func handleCreateTenantKey(s tenantStore) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !requireAdmin(w, r) {
+func handleCreateTenantKey(tenantRecords tenantStore) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		if !requireAdmin(writer, request) {
 			return
 		}
-		tenantID := r.PathValue("id")
+		tenantID := request.PathValue("id")
 		if !isValidUUID(tenantID) {
-			writeError(w, http.StatusBadRequest, "invalid tenant id")
+			writeError(writer, http.StatusBadRequest, "invalid tenant id")
 			return
 		}
-		t, err := s.GetTenant(tenantID)
+		tenant, err := tenantRecords.GetTenant(tenantID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if t == nil {
-			writeError(w, http.StatusNotFound, "tenant not found")
+		if tenant == nil {
+			writeError(writer, http.StatusNotFound, "tenant not found")
 			return
 		}
-		keyResp, err := mintAPIKey(s, tenantID)
+		keyResp, err := mintAPIKey(tenantRecords, tenantID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create api key: "+err.Error())
+			writeError(writer, http.StatusInternalServerError, "failed to create api key: "+err.Error())
 			return
 		}
-		writeJSON(w, http.StatusCreated, keyResp)
+		writeJSON(writer, http.StatusCreated, keyResp)
 	}
 }
 
-func handleRevokeTenantKey(s tenantStore, keyCache *apiKeyCache) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !requireAdmin(w, r) {
+func handleRevokeTenantKey(tenantRecords tenantStore, keyCache *apiKeyCache) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		if !requireAdmin(writer, request) {
 			return
 		}
-		tenantID := r.PathValue("id")
-		keyID := r.PathValue("keyId")
+		tenantID := request.PathValue("id")
+		keyID := request.PathValue("keyId")
 		if !isValidUUID(tenantID) || !isValidUUID(keyID) {
-			writeError(w, http.StatusBadRequest, "invalid id")
+			writeError(writer, http.StatusBadRequest, "invalid id")
 			return
 		}
-		k, err := s.GetAPIKey(keyID)
+		apiKey, err := tenantRecords.GetAPIKey(keyID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if k == nil || k.TenantID != tenantID {
-			writeError(w, http.StatusNotFound, "api key not found")
+		if apiKey == nil || apiKey.TenantID != tenantID {
+			writeError(writer, http.StatusNotFound, "api key not found")
 			return
 		}
-		err = s.RevokeAPIKey(keyID)
+		err = tenantRecords.RevokeAPIKey(keyID)
 		// Even on an error: the revoke may have committed anyway.
-		keyCache.invalidate(k.KeyHash)
+		keyCache.invalidate(apiKey.KeyHash)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	}
 }
 
@@ -406,24 +406,24 @@ func newAPIKey(tenantID string) (*store.APIKey, string, error) {
 	}
 	prefix := hex.EncodeToString(prefixBytes)
 	plaintext := "sbk_" + prefix + "_" + hex.EncodeToString(secretBytes)
-	k := &store.APIKey{
+	apiKey := &store.APIKey{
 		ID:        uuid.New().String(),
 		TenantID:  tenantID,
 		KeyHash:   hashAPIKey(plaintext),
 		Prefix:    prefix,
 		CreatedAt: time.Now().Unix(),
 	}
-	return k, plaintext, nil
+	return apiKey, plaintext, nil
 }
 
-func mintAPIKey(s tenantStore, tenantID string) (*apiKeyResponse, error) {
-	k, plaintext, err := newAPIKey(tenantID)
+func mintAPIKey(tenantRecords tenantStore, tenantID string) (*apiKeyResponse, error) {
+	apiKey, plaintext, err := newAPIKey(tenantID)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.CreateAPIKey(k); err != nil {
+	if err := tenantRecords.CreateAPIKey(apiKey); err != nil {
 		return nil, err
 	}
-	resp := apiKeyToResponse(k, plaintext)
+	resp := apiKeyToResponse(apiKey, plaintext)
 	return &resp, nil
 }

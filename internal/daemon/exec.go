@@ -183,11 +183,11 @@ func HandleExec(ctx context.Context, command string, env []string, workdir strin
 	return nil
 }
 
-// streamLines sends each line from r to emit, with a trailing newline. A line
+// streamLines sends each line from source to emit, with a trailing newline. A line
 // longer than streamChunkBytes goes out in several chunks, so no output is
 // dropped and memory stays bounded.
-func streamLines(r io.Reader, emit func(string)) error {
-	reader := bufio.NewReaderSize(r, streamChunkBytes)
+func streamLines(source io.Reader, emit func(string)) error {
+	reader := bufio.NewReaderSize(source, streamChunkBytes)
 	var carry []byte
 	// midLine is true once part of the current line has been emitted.
 	midLine := false
@@ -224,18 +224,18 @@ func streamLines(r io.Reader, emit func(string)) error {
 }
 
 // incompleteRuneStart returns the index where an incomplete UTF-8 character at
-// the end of b starts, or len(b) if b ends with a complete character.
-func incompleteRuneStart(b []byte) int {
-	for i := len(b) - 1; i >= 0 && i >= len(b)-utf8.UTFMax; i-- {
-		if !utf8.RuneStart(b[i]) {
+// the end of buffer starts, or len(buffer) if buffer ends with a complete character.
+func incompleteRuneStart(buffer []byte) int {
+	for index := len(buffer) - 1; index >= 0 && index >= len(buffer)-utf8.UTFMax; index-- {
+		if !utf8.RuneStart(buffer[index]) {
 			continue
 		}
-		if utf8.FullRune(b[i:]) {
-			return len(b)
+		if utf8.FullRune(buffer[index:]) {
+			return len(buffer)
 		}
-		return i
+		return index
 	}
-	return len(b)
+	return len(buffer)
 }
 
 func finalizeCmdWait(cmd *exec.Cmd) error {

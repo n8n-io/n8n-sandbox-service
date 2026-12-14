@@ -93,12 +93,12 @@ func main() {
 	mrec := metrics.NewAPIRecorder(cfg.MetricsEnabled)
 	if mrec.Enabled() {
 		mrec.SetActiveSandboxes(func() float64 {
-			n, err := sandboxStore.Count(store.KindFilter(store.AllKinds()...))
+			sandboxCount, err := sandboxStore.Count(store.KindFilter(store.AllKinds()...))
 			if err != nil {
 				slog.Warn("metrics: count sandboxes", "error", err)
 				return 0
 			}
-			return float64(n)
+			return float64(sandboxCount)
 		})
 		mrec.SetRunnersRegistered(func() float64 { return float64(runnerReg.Len()) })
 		mrec.SetTLSCertificateExpiry(grpctls.CertificateExpiryByCertPath)

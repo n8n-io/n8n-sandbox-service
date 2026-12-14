@@ -58,11 +58,11 @@ const t0 = int64(1_000_000)
 
 func newTestActivityRecorder(t *testing.T, cfg *config.APIConfig) (*ActivityRecorder, *fakeActivityStore, func(int64)) {
 	t.Helper()
-	s := &fakeActivityStore{}
-	a := NewActivityRecorder(s, cfg)
+	fakeStore := &fakeActivityStore{}
+	activity := NewActivityRecorder(fakeStore, cfg)
 	var mu sync.Mutex
 	clock := t0
-	a.now = func() time.Time {
+	activity.now = func() time.Time {
 		mu.Lock()
 		defer mu.Unlock()
 		return time.Unix(clock, 0)
@@ -72,17 +72,17 @@ func newTestActivityRecorder(t *testing.T, cfg *config.APIConfig) (*ActivityReco
 		defer mu.Unlock()
 		clock = sec
 	}
-	return a, s, setClock
+	return activity, fakeStore, setClock
 }
 
-func wantBatches(t *testing.T, s *fakeActivityStore, want ...map[string]int64) {
+func wantBatches(t *testing.T, fakeStore *fakeActivityStore, want ...map[string]int64) {
 	t.Helper()
-	got := s.drain()
+	got := fakeStore.drain()
 	if len(got) != len(want) {
 		t.Fatalf("batches = %v, want %v", got, want)
 	}
-	for i := range want {
-		if !maps.Equal(got[i], want[i]) {
+	for index := range want {
+		if !maps.Equal(got[index], want[index]) {
 			t.Fatalf("batches = %v, want %v", got, want)
 		}
 	}
@@ -101,55 +101,55 @@ func (a *ActivityRecorder) tracked(id string) bool {
 
 // A burst of requests costs one row in one statement, with the latest request.
 func TestActivityRecorderWritesEachSandboxOnceWithItsLatestRequest(t *testing.T) {
-	a, s, setClock := newTestActivityRecorder(t, nil)
-	a.write()
-	wantBatches(t, s) // nothing to write, no statement
+	activity, fakeStore, setClock := newTestActivityRecorder(t, nil)
+	activity.write()
+	wantBatches(t, fakeStore) // nothing to write, no statement
 
 	for range 100 {
-		a.trackResponse(row("a", "running", t0))()
+		activity.trackResponse(row("a", "running", t0))()
 	}
 	setClock(t0 + 2)
-	a.trackResponse(row("a", "running", t0))()
-	a.trackResponse(row("b", "running", t0))()
-	a.write()
-	wantBatches(t, s, map[string]int64{"a": t0 + 2, "b": t0 + 2})
+	activity.trackResponse(row("a", "running", t0))()
+	activity.trackResponse(row("b", "running", t0))()
+	activity.write()
+	wantBatches(t, fakeStore, map[string]int64{"a": t0 + 2, "b": t0 + 2})
 
 	// A second already written is not written again.
-	a.trackResponse(row("a", "running", t0))()
-	a.write()
-	wantBatches(t, s)
-	if a.tracked("a") || a.tracked("b") {
+	activity.trackResponse(row("a", "running", t0))()
+	activity.write()
+	wantBatches(t, fakeStore)
+	if activity.tracked("a") || activity.tracked("b") {
 		t.Fatal("sandboxes still tracked after a write with nothing new")
 	}
 }
 
 // Sandboxes of every kind are written in the same batch.
 func TestActivityRecorderWritesEveryKind(t *testing.T) {
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 	recs := []*store.SandboxRecord{
 		{ID: "d", Kind: store.KindGeneral, Status: "running", LastActiveAt: t0},
 		{ID: "c", Kind: store.KindCode, Name: "n", Status: "running", LastActiveAt: t0},
 	}
 	for _, rec := range recs {
 		rec.TenantID = store.AdminTenantID
-		if err := s.Create(rec); err != nil {
+		if err := sqlite.Create(rec); err != nil {
 			t.Fatalf("create %s: %v", rec.ID, err)
 		}
 	}
-	a := NewActivityRecorder(s, nil)
-	a.now = func() time.Time { return time.Unix(t0+5, 0) }
+	activity := NewActivityRecorder(sqlite, nil)
+	activity.now = func() time.Time { return time.Unix(t0+5, 0) }
 	for _, rec := range recs {
-		a.trackResponse(rec)()
+		activity.trackResponse(rec)()
 	}
-	if !a.write() {
+	if !activity.write() {
 		t.Fatal("write failed")
 	}
 	for _, rec := range recs {
-		got, err := s.GetAnyKind(rec.ID)
+		got, err := sqlite.GetAnyKind(rec.ID)
 		if err != nil || got == nil || got.LastActiveAt != t0+5 {
 			t.Fatalf("%s sandbox after write: %+v err=%v, want last_active_at %d", rec.Kind, got, err, t0+5)
 		}
@@ -157,42 +157,42 @@ func TestActivityRecorderWritesEveryKind(t *testing.T) {
 }
 
 func TestActivityRecorderRetriesAFailedWriteWithTheLatestRequest(t *testing.T) {
-	a, s, setClock := newTestActivityRecorder(t, nil)
-	s.setFail(errors.New("database unavailable"))
-	a.trackResponse(row("a", "running", t0))()
-	a.trackResponse(row("b", "running", t0))()
-	a.write()
-	wantBatches(t, s, map[string]int64{"a": t0, "b": t0})
+	activity, fakeStore, setClock := newTestActivityRecorder(t, nil)
+	fakeStore.setFail(errors.New("database unavailable"))
+	activity.trackResponse(row("a", "running", t0))()
+	activity.trackResponse(row("b", "running", t0))()
+	activity.write()
+	wantBatches(t, fakeStore, map[string]int64{"a": t0, "b": t0})
 
-	s.setFail(nil)
+	fakeStore.setFail(nil)
 	setClock(t0 + 3)
-	a.trackResponse(row("a", "running", t0))()
-	a.write()
-	wantBatches(t, s, map[string]int64{"a": t0 + 3, "b": t0})
-	a.write()
-	wantBatches(t, s)
+	activity.trackResponse(row("a", "running", t0))()
+	activity.write()
+	wantBatches(t, fakeStore, map[string]int64{"a": t0 + 3, "b": t0})
+	activity.write()
+	wantBatches(t, fakeStore)
 }
 
 // A response still streaming is written at every write, so a long command
 // keeps its sandbox from going idle. When it ends, the end is written once.
 func TestActivityRecorderWritesOpenResponsesUntilTheyEnd(t *testing.T) {
-	a, s, setClock := newTestActivityRecorder(t, nil)
-	end := a.trackResponse(row("sb", "running", t0))
+	activity, fakeStore, setClock := newTestActivityRecorder(t, nil)
+	end := activity.trackResponse(row("sb", "running", t0))
 	for _, at := range []int64{t0, t0 + 5, t0 + 10} {
 		setClock(at)
-		a.write()
-		wantBatches(t, s, map[string]int64{"sb": at})
+		activity.write()
+		wantBatches(t, fakeStore, map[string]int64{"sb": at})
 	}
 
 	setClock(t0 + 12)
 	end()
 	end() // the proxy may close a body twice
 	setClock(t0 + 15)
-	a.write()
-	wantBatches(t, s, map[string]int64{"sb": t0 + 12})
-	a.write()
-	wantBatches(t, s)
-	if a.tracked("sb") {
+	activity.write()
+	wantBatches(t, fakeStore, map[string]int64{"sb": t0 + 12})
+	activity.write()
+	wantBatches(t, fakeStore)
+	if activity.tracked("sb") {
 		t.Fatal("sandbox still tracked after its response ended and was written")
 	}
 }
@@ -200,26 +200,26 @@ func TestActivityRecorderWritesOpenResponsesUntilTheyEnd(t *testing.T) {
 // Past MaxResponseActivity a response stops counting, so a client that stops
 // reading cannot keep its sandbox from idling. Its end then counts for nothing.
 func TestActivityRecorderStopsCountingAResponseAfterMaxResponseActivity(t *testing.T) {
-	a, s, setClock := newTestActivityRecorder(t, &config.APIConfig{MaxResponseActivity: 20 * time.Millisecond})
-	end := a.trackResponse(row("sb", "running", t0))
-	a.write()
-	wantBatches(t, s, map[string]int64{"sb": t0})
-	waitFor(t, "the response to stop counting", func() bool { return a.numActiveRequests("sb") == 0 })
+	activity, fakeStore, setClock := newTestActivityRecorder(t, &config.APIConfig{MaxResponseActivity: 20 * time.Millisecond})
+	end := activity.trackResponse(row("sb", "running", t0))
+	activity.write()
+	wantBatches(t, fakeStore, map[string]int64{"sb": t0})
+	waitFor(t, "the response to stop counting", func() bool { return activity.numActiveRequests("sb") == 0 })
 
 	setClock(t0 + 5)
-	a.write()
-	wantBatches(t, s)
+	activity.write()
+	wantBatches(t, fakeStore)
 	end()
-	a.write()
-	wantBatches(t, s)
+	activity.write()
+	wantBatches(t, fakeStore)
 }
 
 // A wake, or a request after a quiet spell, asks Run to write at once.
 func TestActivityRecorderAsksForAWriteOnWakeAndAfterQuiet(t *testing.T) {
-	a, _, _ := newTestActivityRecorder(t, nil) // 5s interval: a 10s lag
+	activity, _, _ := newTestActivityRecorder(t, nil) // 5s interval: a 10s lag
 	asked := func() bool {
 		select {
-		case <-a.writeNow:
+		case <-activity.writeNow:
 			return true
 		default:
 			return false
@@ -234,7 +234,7 @@ func TestActivityRecorderAsksForAWriteOnWakeAndAfterQuiet(t *testing.T) {
 		{"running, written before the lag", row("quiet", "running", t0-11), true},
 		{"stopped", row("woken", "stopped", t0), true},
 	} {
-		a.trackResponse(tc.rec)()
+		activity.trackResponse(tc.rec)()
 		if got := asked(); got != tc.want {
 			t.Fatalf("%s: asked for a write = %v, want %v", tc.name, got, tc.want)
 		}
@@ -246,11 +246,11 @@ func TestActivityRecorderAsksForAWriteOnWakeAndAfterQuiet(t *testing.T) {
 func TestActivityRecorderRunWritesOnTickOnRequestAndOnStop(t *testing.T) {
 	run := func(t *testing.T, interval time.Duration) (*ActivityRecorder, *fakeActivityStore, func()) {
 		t.Helper()
-		a, s, _ := newTestActivityRecorder(t, &config.APIConfig{ActivityWriteInterval: interval})
+		activity, fakeStore, _ := newTestActivityRecorder(t, &config.APIConfig{ActivityWriteInterval: interval})
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() {
-			a.Run(ctx)
+			activity.Run(ctx)
 			close(done)
 		}()
 		stop := func() {
@@ -258,25 +258,25 @@ func TestActivityRecorderRunWritesOnTickOnRequestAndOnStop(t *testing.T) {
 			<-done
 		}
 		t.Cleanup(stop)
-		return a, s, stop
+		return activity, fakeStore, stop
 	}
 
 	t.Run("tick", func(t *testing.T) {
-		a, s, _ := run(t, 10*time.Millisecond)
-		a.trackResponse(row("sb", "running", t0))()
-		waitFor(t, "a tick to write", func() bool { return s.count() == 1 })
-		wantBatches(t, s, map[string]int64{"sb": t0})
+		activity, fakeStore, _ := run(t, 10*time.Millisecond)
+		activity.trackResponse(row("sb", "running", t0))()
+		waitFor(t, "a tick to write", func() bool { return fakeStore.count() == 1 })
+		wantBatches(t, fakeStore, map[string]int64{"sb": t0})
 	})
 
 	t.Run("asked and stop", func(t *testing.T) {
-		a, s, stop := run(t, time.Hour)
-		a.trackResponse(row("woken", "stopped", t0))()
-		waitFor(t, "the wake to be written", func() bool { return s.count() == 1 })
-		a.trackResponse(row("later", "running", t0))()
+		activity, fakeStore, stop := run(t, time.Hour)
+		activity.trackResponse(row("woken", "stopped", t0))()
+		waitFor(t, "the wake to be written", func() bool { return fakeStore.count() == 1 })
+		activity.trackResponse(row("later", "running", t0))()
 		stop()
-		wantBatches(t, s, map[string]int64{"woken": t0}, map[string]int64{"later": t0})
-		if s.timeout <= 59*time.Minute || s.timeout > time.Hour {
-			t.Fatalf("write timeout = %s, want one interval (1h)", s.timeout)
+		wantBatches(t, fakeStore, map[string]int64{"woken": t0}, map[string]int64{"later": t0})
+		if fakeStore.timeout <= 59*time.Minute || fakeStore.timeout > time.Hour {
+			t.Fatalf("write timeout = %s, want one interval (1h)", fakeStore.timeout)
 		}
 	})
 }
@@ -286,12 +286,12 @@ func TestActivityRecorderRunWritesOnTickOnRequestAndOnStop(t *testing.T) {
 // request. Once a write succeeds, wakes write at once again.
 func TestActivityRecorderRunRetriesAFailedWriteAtTheNextTickOnly(t *testing.T) {
 	const interval = time.Second
-	a, s, _ := newTestActivityRecorder(t, &config.APIConfig{ActivityWriteInterval: interval})
-	s.setFail(errors.New("database is read-only"))
+	activity, fakeStore, _ := newTestActivityRecorder(t, &config.APIConfig{ActivityWriteInterval: interval})
+	fakeStore.setFail(errors.New("database is read-only"))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		a.Run(ctx)
+		activity.Run(ctx)
 		close(done)
 	}()
 	defer func() {
@@ -299,25 +299,25 @@ func TestActivityRecorderRunRetriesAFailedWriteAtTheNextTickOnly(t *testing.T) {
 		<-done
 	}()
 
-	a.trackResponse(row("first", "stopped", t0))()
-	waitFor(t, "the failed write", func() bool { return s.count() == 1 })
-	for i := range 20 {
-		a.trackResponse(row(fmt.Sprintf("woken-%d", i), "stopped", t0))()
+	activity.trackResponse(row("first", "stopped", t0))()
+	waitFor(t, "the failed write", func() bool { return fakeStore.count() == 1 })
+	for index := range 20 {
+		activity.trackResponse(row(fmt.Sprintf("woken-%d", index), "stopped", t0))()
 	}
 	time.Sleep(50 * time.Millisecond)
-	if n := s.count(); n != 1 {
-		t.Fatalf("writes after a failed one = %d, want 1 until the next tick", n)
+	if writeCount := fakeStore.count(); writeCount != 1 {
+		t.Fatalf("writes after a failed one = %d, want 1 until the next tick", writeCount)
 	}
 
-	s.setFail(nil)
-	waitFor(t, "the tick to retry", func() bool { return s.count() == 2 })
-	if retry := s.drain()[1]; len(retry) != 21 {
+	fakeStore.setFail(nil)
+	waitFor(t, "the tick to retry", func() bool { return fakeStore.count() == 2 })
+	if retry := fakeStore.drain()[1]; len(retry) != 21 {
 		t.Fatalf("retry wrote %d sandboxes, want all 21", len(retry))
 	}
 
-	a.trackResponse(row("after", "stopped", t0))()
+	activity.trackResponse(row("after", "stopped", t0))()
 	deadline := time.Now().Add(interval / 2)
-	for s.count() == 0 {
+	for fakeStore.count() == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("a wake after a successful write waited for the tick")
 		}
@@ -327,7 +327,7 @@ func TestActivityRecorderRunRetriesAFailedWriteAtTheNextTickOnly(t *testing.T) {
 
 // Requests may arrive while a write runs; none of them is lost.
 func TestActivityRecorderKeepsRequestsThatArriveDuringWrites(t *testing.T) {
-	a, s, _ := newTestActivityRecorder(t, nil)
+	activity, fakeStore, _ := newTestActivityRecorder(t, nil)
 	stop := make(chan struct{})
 	writerDone := make(chan struct{})
 	go func() {
@@ -337,26 +337,26 @@ func TestActivityRecorderKeepsRequestsThatArriveDuringWrites(t *testing.T) {
 			case <-stop:
 				return
 			default:
-				a.write()
+				activity.write()
 			}
 		}
 	}()
 	var requests sync.WaitGroup
-	for i := range 8 {
+	for index := range 8 {
 		requests.Go(func() {
 			for range 200 {
-				a.trackResponse(row(fmt.Sprintf("sb-%d", i%3), "running", t0))()
+				activity.trackResponse(row(fmt.Sprintf("sb-%d", index%3), "running", t0))()
 			}
 		})
 	}
 	requests.Wait()
 	close(stop)
 	<-writerDone
-	a.write()
+	activity.write()
 
 	written := make(map[string]int64)
-	for _, b := range s.drain() {
-		maps.Copy(written, b)
+	for _, batch := range fakeStore.drain() {
+		maps.Copy(written, batch)
 	}
 	if want := map[string]int64{"sb-0": t0, "sb-1": t0, "sb-2": t0}; !maps.Equal(written, want) {
 		t.Fatalf("written = %v, want %v", written, want)

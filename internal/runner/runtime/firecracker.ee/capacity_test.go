@@ -44,9 +44,9 @@ func writeTestSnapshot(t *testing.T, dir string, memMiB int) {
 			t.Fatal(err)
 		}
 	}
-	p := testBootParams(defaultConfig())
-	p.MemSizeMiB = memMiB
-	writeBootParams(t, filepath.Join(dir, bootParamsFileName), p)
+	params := testBootParams(defaultConfig())
+	params.MemSizeMiB = memMiB
+	writeBootParams(t, filepath.Join(dir, bootParamsFileName), params)
 }
 
 // withCreateScript turns on snapshot builds. The tests stub the build, so the
@@ -121,9 +121,9 @@ func TestResolveCapacityNamesBadInputs(t *testing.T) {
 			}
 			meminfo := setupCapacityHost(t, tt.memory, memMiB)
 			if tt.memMiB < 0 {
-				p := testBootParams(defaultConfig())
-				p.MemSizeMiB = 0
-				writeBootParams(t, filepath.Join(filepath.Dir(os.Getenv("SANDBOX_RUNNER_FIRECRACKER_SNAPSHOT_MEM_PATH")), bootParamsFileName), p)
+				params := testBootParams(defaultConfig())
+				params.MemSizeMiB = 0
+				writeBootParams(t, filepath.Join(filepath.Dir(os.Getenv("SANDBOX_RUNNER_FIRECRACKER_SNAPSHOT_MEM_PATH")), bootParamsFileName), params)
 			}
 			if tt.ratio != "" {
 				t.Setenv(memoryRatioEnv, tt.ratio)
@@ -297,9 +297,9 @@ func TestResolveConfigReapsInterruptedSnapshotBeforeBuild(t *testing.T) {
 func TestResolveCapacityRejectsGuestRAMThatOverflows(t *testing.T) {
 	meminfo := setupCapacityHost(t, 64*gib, 512)
 	dir := filepath.Dir(os.Getenv("SANDBOX_RUNNER_FIRECRACKER_SNAPSHOT_MEM_PATH"))
-	p := testBootParams(defaultConfig())
-	p.MemSizeMiB = int((math.MaxInt64-perVMOverhead)>>20) + 1
-	writeBootParams(t, filepath.Join(dir, bootParamsFileName), p)
+	params := testBootParams(defaultConfig())
+	params.MemSizeMiB = int((math.MaxInt64-perVMOverhead)>>20) + 1
+	writeBootParams(t, filepath.Join(dir, bootParamsFileName), params)
 	if _, err := resolve(meminfo, false, 0); err == nil || !strings.Contains(err.Error(), "mem_size_mib") {
 		t.Fatalf("want an error naming mem_size_mib, got %v", err)
 	}

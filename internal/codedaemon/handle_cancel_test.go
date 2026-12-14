@@ -74,10 +74,10 @@ func runTask(t *testing.T, client *http.Client, url, id string) decodedEvent {
 	return event
 }
 
-func currentWorker(d *Daemon) *worker {
-	d.supervisor.workerMu.Lock()
-	defer d.supervisor.workerMu.Unlock()
-	return d.supervisor.worker
+func currentWorker(daemon *Daemon) *worker {
+	daemon.supervisor.workerMu.Lock()
+	defer daemon.supervisor.workerMu.Unlock()
+	return daemon.supervisor.worker
 }
 
 func expectStreamEnd(t *testing.T, dec *json.Decoder, code string) {
@@ -92,8 +92,8 @@ func expectStreamEnd(t *testing.T, dec *json.Decoder, code string) {
 }
 
 func TestCancelConfirmedKeepsRuntime(t *testing.T) {
-	d := testDaemon(t, Config{MaxConcurrency: 3})
-	srv := httptest.NewServer(d.Handler())
+	daemon := testDaemon(t, Config{MaxConcurrency: 3})
+	srv := httptest.NewServer(daemon.Handler())
 	t.Cleanup(srv.Close)
 	client := &http.Client{Timeout: cancelGrace + 5*time.Second}
 	sibling := beginTask(t, client, srv.URL, "pending")
@@ -109,14 +109,14 @@ func TestCancelConfirmedKeepsRuntime(t *testing.T) {
 	}
 	cancelTask(t, client, srv.URL, "pending")
 	expectStreamEnd(t, sibling, "cancelled")
-	if currentWorker(d).isStopped() {
+	if currentWorker(daemon).isStopped() {
 		t.Fatal("the runtime stopped after a confirmed cancel")
 	}
 }
 
 func TestCancelWithoutReplyKillsRuntime(t *testing.T) {
-	d := testDaemon(t, Config{MaxConcurrency: 3})
-	srv := httptest.NewServer(d.Handler())
+	daemon := testDaemon(t, Config{MaxConcurrency: 3})
+	srv := httptest.NewServer(daemon.Handler())
 	t.Cleanup(srv.Close)
 	client := &http.Client{Timeout: cancelGrace + 5*time.Second}
 	sibling := beginTask(t, client, srv.URL, "pending")
@@ -126,7 +126,7 @@ func TestCancelWithoutReplyKillsRuntime(t *testing.T) {
 	expectStreamEnd(t, sibling, "crashed")
 
 	select {
-	case <-currentWorker(d).done:
+	case <-currentWorker(daemon).done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the runtime did not exit")
 	}
@@ -139,60 +139,60 @@ func TestCancelWithoutReplyKillsRuntime(t *testing.T) {
 }
 
 func TestCancelUnknownTask(t *testing.T) {
-	d := testDaemon(t, Config{})
-	w := httptest.NewRecorder()
-	d.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/tasks/unknown", nil))
+	daemon := testDaemon(t, Config{})
+	recorder := httptest.NewRecorder()
+	daemon.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodDelete, "/tasks/unknown", nil))
 	var body taskRejection
-	if err := json.NewDecoder(w.Body).Decode(&body); err != nil || w.Code != http.StatusNotFound || body.Code != "not_found" {
-		t.Fatalf("status = %d, body = %+v, %v", w.Code, body, err)
+	if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil || recorder.Code != http.StatusNotFound || body.Code != "not_found" {
+		t.Fatalf("status = %d, body = %+v, %v", recorder.Code, body, err)
 	}
 }
 
 func TestCancelFinishedTaskRemovesOutputsAfterPublication(t *testing.T) {
-	d := testDaemon(t, Config{})
-	h := d.Handler()
+	daemon := testDaemon(t, Config{})
+	handler := daemon.Handler()
 	deleteStatus := func(id string) int {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/tasks/"+id, nil))
-		return w.Code
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodDelete, "/tasks/"+id, nil))
+		return recorder.Code
 	}
 	if code := deleteStatus("unknown"); code != http.StatusNotFound {
 		t.Fatalf("unknown task status = %d", code)
 	}
-	if err := d.reserveTask("publishing"); err != nil {
+	if err := daemon.reserveTask("publishing"); err != nil {
 		t.Fatal(err)
 	}
 	if code := deleteStatus("publishing"); code != http.StatusNotFound {
 		t.Fatalf("undispatched task status = %d", code)
 	}
-	d.markDispatched("publishing")
+	daemon.markDispatched("publishing")
 	// The handler has not published the outputs yet, so it must remove them.
 	if code := deleteStatus("publishing"); code != http.StatusAccepted {
 		t.Fatalf("publishing task status = %d", code)
 	}
-	if !d.beginPublication("publishing") {
+	if !daemon.beginPublication("publishing") {
 		t.Fatal("the handler was not told to remove the outputs")
 	}
-	d.releaseTask("publishing")
+	daemon.releaseTask("publishing")
 	if code := deleteStatus("publishing"); code != http.StatusNoContent {
 		t.Fatalf("finished task status = %d", code)
 	}
 }
 
 func TestCancelDuringPublicationWaitsForTerminalEvent(t *testing.T) {
-	d := testDaemon(t, Config{})
-	h := d.Handler()
-	if err := d.reserveTask("publishing"); err != nil {
+	daemon := testDaemon(t, Config{})
+	handler := daemon.Handler()
+	if err := daemon.reserveTask("publishing"); err != nil {
 		t.Fatal(err)
 	}
-	d.markDispatched("publishing")
-	if d.beginPublication("publishing") {
+	daemon.markDispatched("publishing")
+	if daemon.beginPublication("publishing") {
 		t.Fatal("deletion reported although no DELETE was sent")
 	}
 	deleteStatus := func(ctx context.Context) int {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodDelete, "/tasks/publishing", nil))
-		return w.Code
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequestWithContext(ctx, http.MethodDelete, "/tasks/publishing", nil))
+		return recorder.Code
 	}
 	// A DELETE that waits for the terminal event ends with its context, for
 	// example at daemon shutdown. A DELETE that does not wait answers 204.
@@ -201,7 +201,7 @@ func TestCancelDuringPublicationWaitsForTerminalEvent(t *testing.T) {
 	if code := deleteStatus(ended); code != http.StatusServiceUnavailable {
 		t.Fatalf("status before the terminal event = %d, want 503", code)
 	}
-	d.releaseTask("publishing") // The handler has sent the terminal event.
+	daemon.releaseTask("publishing") // The handler has sent the terminal event.
 	if code := deleteStatus(t.Context()); code != http.StatusNoContent {
 		t.Fatalf("status after the terminal event = %d, want 204", code)
 	}
@@ -209,12 +209,12 @@ func TestCancelDuringPublicationWaitsForTerminalEvent(t *testing.T) {
 
 func TestCancelBeforePublicationSkipsRetention(t *testing.T) {
 	// The outputs do not fit, so retaining them would fail with output_limit.
-	d := testDaemon(t, Config{RetainedBytes: 1})
-	if err := d.reserveTask("cancelled"); err != nil {
+	daemon := testDaemon(t, Config{RetainedBytes: 1})
+	if err := daemon.reserveTask("cancelled"); err != nil {
 		t.Fatal(err)
 	}
-	d.markDispatched("cancelled")
-	if _, ok := d.requestOutputDeletion("cancelled"); !ok {
+	daemon.markDispatched("cancelled")
+	if _, ok := daemon.requestOutputDeletion("cancelled"); !ok {
 		t.Fatal("deletion not recorded")
 	}
 	dir := t.TempDir()
@@ -235,7 +235,7 @@ func TestCancelBeforePublicationSkipsRetention(t *testing.T) {
 	defer root.Close()
 
 	done := newDoneEvent("cancelled", json.RawMessage(`null`), []outputEntry{{Path: "a", Size: 10}})
-	event, retained := d.publishOutcome("cancelled", dir, taskRoot, root, done)
+	event, retained := daemon.publishOutcome("cancelled", dir, taskRoot, root, done)
 	got, isDone := event.(doneEvent)
 	if retained || !isDone || len(got.Outputs) != 0 || got.OutputExpiresAt != nil {
 		t.Fatalf("event = %+v, retained = %v; want done without outputs", event, retained)

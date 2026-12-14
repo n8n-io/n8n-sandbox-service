@@ -28,7 +28,7 @@ func (r *PostgresRegistry) Upsert(id, httpBaseURL, controlGRPCAddr string, healt
 	}
 	httpBaseURL = strings.TrimRight(httpBaseURL, "/")
 	controlGRPCAddr = strings.TrimSpace(controlGRPCAddr)
-	const q = `
+	const query = `
 		INSERT INTO runners
 			(id, http_base_url, control_grpc_addr, healthy, cordoned, capacity_total, capacity_used, capacity_stopped, last_seen)
 		VALUES
@@ -46,17 +46,17 @@ func (r *PostgresRegistry) Upsert(id, httpBaseURL, controlGRPCAddr string, healt
 			capacity_used = EXCLUDED.capacity_used,
 			capacity_stopped = EXCLUDED.capacity_stopped,
 			last_seen = now()`
-	_, _ = r.db.Exec(q, id, httpBaseURL, controlGRPCAddr, healthy, cordoned, capTotal, capUsed, capStopped, int64(cordonOwnerSettle.Seconds()))
+	_, _ = r.db.Exec(query, id, httpBaseURL, controlGRPCAddr, healthy, cordoned, capTotal, capUsed, capStopped, int64(cordonOwnerSettle.Seconds()))
 }
 
 func (r *PostgresRegistry) ClaimCordon(id, owner string, takeOver bool) (bool, error) {
-	const q = `
+	const query = `
 		UPDATE runners SET
 			cordoned_by = $2,
 			cordoned_at = CASE WHEN cordoned_by = $2 AND cordoned_at IS NOT NULL THEN cordoned_at ELSE now() END
 		WHERE id = $1
 		  AND ($3 OR cordoned_by = $2 OR (cordoned_by = '' AND NOT cordoned))`
-	res, err := r.db.Exec(q, id, owner, takeOver)
+	res, err := r.db.Exec(query, id, owner, takeOver)
 	if err != nil {
 		return false, fmt.Errorf("registry: claim cordon of %s: %w", id, err)
 	}
@@ -68,14 +68,14 @@ func (r *PostgresRegistry) ClaimCordon(id, owner string, takeOver bool) (bool, e
 }
 
 func (r *PostgresRegistry) ReleaseCordon(id, owner string, takeOver bool) (bool, error) {
-	const q = `
+	const query = `
 		UPDATE runners SET
 			cordoned_by = CASE WHEN $3 OR cordoned_by IN ('', $2) THEN '' ELSE cordoned_by END,
 			cordoned_at = CASE WHEN $3 OR cordoned_by IN ('', $2) THEN NULL ELSE cordoned_at END
 		WHERE id = $1
 		RETURNING cordoned_by = ''`
 	var released bool
-	err := r.db.QueryRow(q, id, owner, takeOver).Scan(&released)
+	err := r.db.QueryRow(query, id, owner, takeOver).Scan(&released)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil
 	}
@@ -89,11 +89,11 @@ func (r *PostgresRegistry) ReleaseCordon(id, owner string, takeOver bool) (bool,
 func (r *PostgresRegistry) Remove(id string) {}
 
 func (r *PostgresRegistry) Get(id string) (*Runner, bool) {
-	const q = `
+	const query = `
 		SELECT id, http_base_url, control_grpc_addr, healthy, cordoned, cordoned_by, cordoned_at, capacity_total, capacity_used, capacity_stopped, last_seen
 		FROM runners
 		WHERE id = $1`
-	row := r.db.QueryRow(q, id)
+	row := r.db.QueryRow(query, id)
 	run, err := scanRunner(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -108,9 +108,9 @@ func (r *PostgresRegistry) GoneLongEnough(runnerID string, buffer time.Duration,
 	if runnerID == "" || buffer <= 0 {
 		return false
 	}
-	const q = `SELECT last_seen FROM runners WHERE id = $1`
+	const query = `SELECT last_seen FROM runners WHERE id = $1`
 	var lastSeen time.Time
-	err := r.db.QueryRow(q, runnerID).Scan(&lastSeen)
+	err := r.db.QueryRow(query, runnerID).Scan(&lastSeen)
 	if err != nil {
 		return errors.Is(err, sql.ErrNoRows)
 	}
@@ -119,23 +119,23 @@ func (r *PostgresRegistry) GoneLongEnough(runnerID string, buffer time.Duration,
 
 func (r *PostgresRegistry) Len() int {
 	graceSec := int64(r.heartbeatGrace.Seconds())
-	const q = `
+	const query = `
 		SELECT COUNT(*)
 		FROM runners
 		WHERE last_seen >= now() - ($1 * interval '1 second')`
-	var n int
-	if err := r.db.QueryRow(q, graceSec).Scan(&n); err != nil {
+	var count int
+	if err := r.db.QueryRow(query, graceSec).Scan(&count); err != nil {
 		return 0
 	}
-	return n
+	return count
 }
 
 func (r *PostgresRegistry) List() ([]Runner, error) {
-	const q = `
+	const query = `
 		SELECT id, http_base_url, control_grpc_addr, healthy, cordoned, cordoned_by, cordoned_at, capacity_total, capacity_used, capacity_stopped, last_seen
 		FROM runners
 		ORDER BY id COLLATE "C"`
-	rows, err := r.db.Query(q)
+	rows, err := r.db.Query(query)
 	if err != nil {
 		return nil, fmt.Errorf("registry: list runners: %w", err)
 	}
@@ -167,7 +167,7 @@ func (r *PostgresRegistry) PickLowestUsed(exclude ...string) (*Runner, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	const q = `
+	const query = `
 		SELECT id, http_base_url, control_grpc_addr, healthy, cordoned, cordoned_by, cordoned_at, capacity_total, capacity_used, capacity_stopped, last_seen
 		FROM runners
 		WHERE healthy = true
@@ -179,7 +179,7 @@ func (r *PostgresRegistry) PickLowestUsed(exclude ...string) (*Runner, error) {
 		FOR UPDATE SKIP LOCKED
 		LIMIT 1`
 
-	row := tx.QueryRow(q, graceSec, excluded)
+	row := tx.QueryRow(query, graceSec, excluded)
 	run, err := scanRunner(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

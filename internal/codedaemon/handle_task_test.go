@@ -15,8 +15,8 @@ import (
 )
 
 func TestStreamFlushesThroughTerminal(t *testing.T) {
-	d := testDaemon(t, Config{})
-	srv := httptest.NewServer(d.Handler())
+	daemon := testDaemon(t, Config{})
+	srv := httptest.NewServer(daemon.Handler())
 	defer srv.Close()
 	client := &http.Client{Timeout: 2 * heartbeatInterval}
 	req := taskRequest(t, `{"taskId":"quiet","timeoutMs":60000}`, nil)
@@ -41,16 +41,16 @@ func TestStreamFlushesThroughTerminal(t *testing.T) {
 	if err := dec.Decode(new(decodedEvent)); !errors.Is(err, io.EOF) {
 		t.Fatalf("expected exactly one terminal event, got %v", err)
 	}
-	w := httptest.NewRecorder()
-	d.Handler().ServeHTTP(w, taskRequest(t, `{"taskId":"quiet","timeoutMs":60000}`, nil))
-	if w.Code != http.StatusConflict {
-		t.Fatalf("duplicate status = %d", w.Code)
+	recorder := httptest.NewRecorder()
+	daemon.Handler().ServeHTTP(recorder, taskRequest(t, `{"taskId":"quiet","timeoutMs":60000}`, nil))
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("duplicate status = %d", recorder.Code)
 	}
 }
 
 func TestRejectedUploadReleasesLaneAndID(t *testing.T) {
-	d := testDaemon(t, Config{Limits: Limits{InputBytes: 10}})
-	h := d.Handler()
+	daemon := testDaemon(t, Config{Limits: Limits{InputBytes: 10}})
+	handler := daemon.Handler()
 	for _, tc := range []struct {
 		files  map[string]string
 		status int
@@ -58,10 +58,10 @@ func TestRejectedUploadReleasesLaneAndID(t *testing.T) {
 		{map[string]string{"bin/0": "01234567890"}, http.StatusRequestEntityTooLarge},
 		{nil, http.StatusOK},
 	} {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, taskRequest(t, `{"taskId":"retry","timeoutMs":60000}`, tc.files))
-		if w.Code != tc.status {
-			t.Fatalf("status = %d, want %d: %s", w.Code, tc.status, w.Body.String())
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, taskRequest(t, `{"taskId":"retry","timeoutMs":60000}`, tc.files))
+		if recorder.Code != tc.status {
+			t.Fatalf("status = %d, want %d: %s", recorder.Code, tc.status, recorder.Body.String())
 		}
 	}
 }
@@ -77,23 +77,23 @@ func (w *readDeadlineRecorder) SetReadDeadline(deadline time.Time) error {
 }
 
 func TestRejectedUploadKeepsReadDeadline(t *testing.T) {
-	d := testDaemon(t, Config{})
-	if err := d.reserveTask("duplicate"); err != nil {
+	daemon := testDaemon(t, Config{})
+	if err := daemon.reserveTask("duplicate"); err != nil {
 		t.Fatal(err)
 	}
-	w := &readDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
-	d.Handler().ServeHTTP(w, taskRequest(t, `{"taskId":"duplicate","timeoutMs":60000}`, nil))
-	if w.Code != http.StatusConflict || w.deadline.IsZero() {
-		t.Fatalf("status = %d, read deadline = %v", w.Code, w.deadline)
+	recorder := &readDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	daemon.Handler().ServeHTTP(recorder, taskRequest(t, `{"taskId":"duplicate","timeoutMs":60000}`, nil))
+	if recorder.Code != http.StatusConflict || recorder.deadline.IsZero() {
+		t.Fatalf("status = %d, read deadline = %v", recorder.Code, recorder.deadline)
 	}
 }
 
 func TestCooperativeDisconnectDoesNotCancelSibling(t *testing.T) {
-	d := testDaemon(t, Config{MaxConcurrency: 2})
-	srv := httptest.NewServer(d.Handler())
+	daemon := testDaemon(t, Config{MaxConcurrency: 2})
+	srv := httptest.NewServer(daemon.Handler())
 	// On a test failure, unblock any detached handler before closing the server.
 	defer srv.Close()
-	defer d.Close()
+	defer daemon.Close()
 	client := &http.Client{Timeout: 2 * heartbeatInterval}
 	start := func(ctx context.Context, id string) *json.Decoder {
 		t.Helper()
@@ -137,14 +137,14 @@ func TestCooperativeDisconnectDoesNotCancelSibling(t *testing.T) {
 }
 
 func TestShutdownEndsOpenStreamWithTerminalEvent(t *testing.T) {
-	d := testDaemon(t, Config{})
+	daemon := testDaemon(t, Config{})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	srv := httptest.NewUnstartedServer(d.Handler())
+	srv := httptest.NewUnstartedServer(daemon.Handler())
 	srv.Config.BaseContext = func(net.Listener) context.Context { return ctx }
 	srv.Start()
 	defer srv.Close()
-	defer d.Close()
+	defer daemon.Close()
 	req := taskRequest(t, `{"taskId":"quiet","timeoutMs":60000}`, nil)
 	req.RequestURI = ""
 	req.URL, _ = url.Parse(srv.URL + "/tasks")
@@ -160,7 +160,7 @@ func TestShutdownEndsOpenStreamWithTerminalEvent(t *testing.T) {
 	}
 	// Shut down like serve: cancel the requests, then stop the runtime.
 	cancel()
-	d.Close()
+	daemon.Close()
 	for event.Type == "accepted" || event.Type == "heartbeat" {
 		event = decodedEvent{}
 		if err := dec.Decode(&event); err != nil {

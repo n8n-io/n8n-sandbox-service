@@ -33,11 +33,11 @@ func validateBearer(md metadata.MD, token string) bool {
 	if token == "" {
 		return false
 	}
-	for _, v := range md.Get("authorization") {
-		v = strings.TrimSpace(v)
+	for _, authorization := range md.Get("authorization") {
+		authorization = strings.TrimSpace(authorization)
 		const prefix = "Bearer "
-		if strings.HasPrefix(strings.ToLower(v), strings.ToLower(prefix)) {
-			got := strings.TrimSpace(v[len(prefix):])
+		if strings.HasPrefix(strings.ToLower(authorization), strings.ToLower(prefix)) {
+			got := strings.TrimSpace(authorization[len(prefix):])
 			return subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
 		}
 	}

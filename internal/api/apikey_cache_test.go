@@ -16,29 +16,29 @@ import (
 
 func newTestAPIKeyCache(t *testing.T, ttl time.Duration) (*apiKeyCache, func(time.Duration)) {
 	t.Helper()
-	c := newAPIKeyCache(ttl)
+	keyCache := newAPIKeyCache(ttl)
 	now := time.Unix(1_000_000, 0)
-	c.now = func() time.Time { return now }
-	return c, func(d time.Duration) { now = now.Add(d) }
+	keyCache.now = func() time.Time { return now }
+	return keyCache, func(duration time.Duration) { now = now.Add(duration) }
 }
 
 // countingLoad returns a load function answering tenantID and the number of
 // times it ran.
 func countingLoad(tenantID string, err error) (func() (string, error), *int) {
-	n := 0
+	loadCount := 0
 	return func() (string, error) {
-		n++
+		loadCount++
 		return tenantID, err
-	}, &n
+	}, &loadCount
 }
 
 func TestAPIKeyCacheRemembersKnownAndUnknownKeysUntilTheyExpire(t *testing.T) {
-	c, advance := newTestAPIKeyCache(t, 15*time.Second)
+	keyCache, advance := newTestAPIKeyCache(t, 15*time.Second)
 	for _, tenantID := range []string{"tenant-a", ""} {
 		load, loads := countingLoad(tenantID, nil)
 		hash := "hash-" + tenantID
 		for range 3 {
-			got, err := c.lookup(hash, load)
+			got, err := keyCache.lookup(hash, load)
 			if err != nil || got != tenantID {
 				t.Fatalf("lookup(%q) = %q, %v, want %q", hash, got, err, tenantID)
 			}
@@ -50,7 +50,7 @@ func TestAPIKeyCacheRemembersKnownAndUnknownKeysUntilTheyExpire(t *testing.T) {
 
 	advance(15 * time.Second)
 	load, loads := countingLoad("tenant-a", nil)
-	if _, err := c.lookup("hash-tenant-a", load); err != nil || *loads != 1 {
+	if _, err := keyCache.lookup("hash-tenant-a", load); err != nil || *loads != 1 {
 		t.Fatalf("after expiry: loads = %d err=%v, want a fresh load", *loads, err)
 	}
 }
@@ -58,8 +58,8 @@ func TestAPIKeyCacheRemembersKnownAndUnknownKeysUntilTheyExpire(t *testing.T) {
 // A slow read must not keep a key that another replica revoked meanwhile for
 // longer than the TTL.
 func TestAPIKeyCacheExpiryCountsFromBeforeTheRead(t *testing.T) {
-	c, advance := newTestAPIKeyCache(t, time.Minute)
-	if _, err := c.lookup("hash", func() (string, error) {
+	keyCache, advance := newTestAPIKeyCache(t, time.Minute)
+	if _, err := keyCache.lookup("hash", func() (string, error) {
 		advance(30 * time.Second)
 		return "tenant-a", nil
 	}); err != nil {
@@ -67,62 +67,62 @@ func TestAPIKeyCacheExpiryCountsFromBeforeTheRead(t *testing.T) {
 	}
 	advance(30 * time.Second)
 	load, loads := countingLoad("", nil)
-	if got, _ := c.lookup("hash", load); got != "" || *loads != 1 {
+	if got, _ := keyCache.lookup("hash", load); got != "" || *loads != 1 {
 		t.Fatalf("one TTL after the read started: %q loads=%d, want a fresh load", got, *loads)
 	}
 }
 
 func TestAPIKeyCacheDoesNotCacheErrors(t *testing.T) {
-	c, _ := newTestAPIKeyCache(t, time.Minute)
+	keyCache, _ := newTestAPIKeyCache(t, time.Minute)
 	failing, _ := countingLoad("", errors.New("database unavailable"))
-	if _, err := c.lookup("hash", failing); err == nil {
+	if _, err := keyCache.lookup("hash", failing); err == nil {
 		t.Fatal("lookup returned no error from a failing load")
 	}
 	load, loads := countingLoad("tenant-a", nil)
-	if got, err := c.lookup("hash", load); err != nil || got != "tenant-a" || *loads != 1 {
+	if got, err := keyCache.lookup("hash", load); err != nil || got != "tenant-a" || *loads != 1 {
 		t.Fatalf("after a failed load: %q err=%v loads=%d, want tenant-a from a fresh load", got, err, *loads)
 	}
 }
 
 func TestAPIKeyCacheOffLoadsEveryTime(t *testing.T) {
-	c := newAPIKeyCache(0)
+	keyCache := newAPIKeyCache(0)
 	load, loads := countingLoad("tenant-a", nil)
 	for range 3 {
-		if _, err := c.lookup("hash", load); err != nil {
+		if _, err := keyCache.lookup("hash", load); err != nil {
 			t.Fatalf("lookup: %v", err)
 		}
 	}
 	if *loads != 3 {
 		t.Fatalf("loads = %d, want 3 with the cache off", *loads)
 	}
-	c.invalidate("hash")
-	c.invalidateTenant("tenant-a")
+	keyCache.invalidate("hash")
+	keyCache.invalidateTenant("tenant-a")
 }
 
 func TestAPIKeyCacheInvalidation(t *testing.T) {
-	c, _ := newTestAPIKeyCache(t, time.Minute)
-	for _, k := range []struct{ hash, tenantID string }{
+	keyCache, _ := newTestAPIKeyCache(t, time.Minute)
+	for _, key := range []struct{ hash, tenantID string }{
 		{"a1", "tenant-a"}, {"a2", "tenant-a"}, {"b1", "tenant-b"},
 	} {
-		load, _ := countingLoad(k.tenantID, nil)
-		if _, err := c.lookup(k.hash, load); err != nil {
+		load, _ := countingLoad(key.tenantID, nil)
+		if _, err := keyCache.lookup(key.hash, load); err != nil {
 			t.Fatalf("lookup: %v", err)
 		}
 	}
 	cached := func(hash string) bool {
 		load, loads := countingLoad("reloaded", nil)
-		_, _ = c.lookup(hash, load)
+		_, _ = keyCache.lookup(hash, load)
 		return *loads == 0
 	}
 
-	c.invalidateTenant("tenant-a")
+	keyCache.invalidateTenant("tenant-a")
 	if cached("a1") || cached("a2") {
 		t.Fatal("tenant-a's keys survived invalidateTenant")
 	}
 	if !cached("b1") {
 		t.Fatal("tenant-b's key was dropped by tenant-a's invalidation")
 	}
-	c.invalidate("b1")
+	keyCache.invalidate("b1")
 	if cached("b1") {
 		t.Fatal("b1 survived invalidate")
 	}
@@ -132,19 +132,19 @@ func TestAPIKeyCacheInvalidation(t *testing.T) {
 // what it read, even when nothing was cached for the key or tenant yet.
 func TestAPIKeyCacheIgnoresLoadsOverlappingAnInvalidation(t *testing.T) {
 	for name, invalidate := range map[string]func(*apiKeyCache){
-		"revoke":        func(c *apiKeyCache) { c.invalidate("hash") },
-		"tenant delete": func(c *apiKeyCache) { c.invalidateTenant("tenant-a") },
+		"revoke":        func(keyCache *apiKeyCache) { keyCache.invalidate("hash") },
+		"tenant delete": func(keyCache *apiKeyCache) { keyCache.invalidateTenant("tenant-a") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			c, _ := newTestAPIKeyCache(t, time.Minute)
-			if _, err := c.lookup("hash", func() (string, error) {
-				invalidate(c)
+			keyCache, _ := newTestAPIKeyCache(t, time.Minute)
+			if _, err := keyCache.lookup("hash", func() (string, error) {
+				invalidate(keyCache)
 				return "tenant-a", nil
 			}); err != nil {
 				t.Fatalf("lookup: %v", err)
 			}
 			load, loads := countingLoad("", nil)
-			if got, _ := c.lookup("hash", load); got != "" || *loads != 1 {
+			if got, _ := keyCache.lookup("hash", load); got != "" || *loads != 1 {
 				t.Fatalf("after an overlapping %s: %q loads=%d, want a fresh load", name, got, *loads)
 			}
 		})
@@ -166,12 +166,12 @@ func TestAPIKeyCacheMakesRoomWhenFull(t *testing.T) {
 		{"starts over when nothing has expired", 0, false, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, advance := newTestAPIKeyCache(t, time.Minute)
+			keyCache, advance := newTestAPIKeyCache(t, time.Minute)
 			unknown, _ := countingLoad("", nil)
-			fill := func(prefix string, n int) {
+			fill := func(prefix string, count int) {
 				t.Helper()
-				for i := range n {
-					if _, err := c.lookup(fmt.Sprintf("%s-%d", prefix, i), unknown); err != nil {
+				for index := range count {
+					if _, err := keyCache.lookup(fmt.Sprintf("%s-%d", prefix, index), unknown); err != nil {
 						t.Fatalf("lookup: %v", err)
 					}
 				}
@@ -179,20 +179,20 @@ func TestAPIKeyCacheMakesRoomWhenFull(t *testing.T) {
 			fill("expired", tc.expired)
 			advance(time.Minute)
 			known, _ := countingLoad("tenant-a", nil)
-			if _, err := c.lookup("known", known); err != nil {
+			if _, err := keyCache.lookup("known", known); err != nil {
 				t.Fatalf("lookup: %v", err)
 			}
 			fill("live", maxAPIKeyCacheEntries-tc.expired-1)
-			if n := len(c.byKeyHash); n != maxAPIKeyCacheEntries {
-				t.Fatalf("entries = %d, want %d", n, maxAPIKeyCacheEntries)
+			if entryCount := len(keyCache.byKeyHash); entryCount != maxAPIKeyCacheEntries {
+				t.Fatalf("entries = %d, want %d", entryCount, maxAPIKeyCacheEntries)
 			}
 
-			_, _ = c.lookup("one-more", unknown)
-			if n := len(c.byKeyHash); n != tc.wantEntries {
-				t.Fatalf("entries after one more = %d, want %d", n, tc.wantEntries)
+			_, _ = keyCache.lookup("one-more", unknown)
+			if entryCount := len(keyCache.byKeyHash); entryCount != tc.wantEntries {
+				t.Fatalf("entries after one more = %d, want %d", entryCount, tc.wantEntries)
 			}
 			again, loads := countingLoad("tenant-a", nil)
-			if got, _ := c.lookup("known", again); got != "tenant-a" || (*loads == 0) != tc.wantKnown {
+			if got, _ := keyCache.lookup("known", again); got != "tenant-a" || (*loads == 0) != tc.wantKnown {
 				t.Fatalf("known key after making room: %q loads=%d, want it kept: %v", got, *loads, tc.wantKnown)
 			}
 		})
@@ -202,28 +202,28 @@ func TestAPIKeyCacheMakesRoomWhenFull(t *testing.T) {
 // Reloading an expired key in a full cache replaces its entry and drops no
 // other one.
 func TestAPIKeyCacheRefreshInAFullCacheKeepsTheOthers(t *testing.T) {
-	c, advance := newTestAPIKeyCache(t, time.Minute)
+	keyCache, advance := newTestAPIKeyCache(t, time.Minute)
 	known, _ := countingLoad("tenant-a", nil)
-	if _, err := c.lookup("known", known); err != nil {
+	if _, err := keyCache.lookup("known", known); err != nil {
 		t.Fatalf("lookup: %v", err)
 	}
 	advance(time.Minute)
 	unknown, _ := countingLoad("", nil)
-	for i := range maxAPIKeyCacheEntries - 1 {
-		if _, err := c.lookup(fmt.Sprintf("live-%d", i), unknown); err != nil {
+	for index := range maxAPIKeyCacheEntries - 1 {
+		if _, err := keyCache.lookup(fmt.Sprintf("live-%d", index), unknown); err != nil {
 			t.Fatalf("lookup: %v", err)
 		}
 	}
 
 	again, loads := countingLoad("tenant-a", nil)
-	if got, _ := c.lookup("known", again); got != "tenant-a" || *loads != 1 {
+	if got, _ := keyCache.lookup("known", again); got != "tenant-a" || *loads != 1 {
 		t.Fatalf("expired key: %q loads=%d, want tenant-a from a fresh load", got, *loads)
 	}
-	if n := len(c.byKeyHash); n != maxAPIKeyCacheEntries {
-		t.Fatalf("entries after the refresh = %d, want %d", n, maxAPIKeyCacheEntries)
+	if entryCount := len(keyCache.byKeyHash); entryCount != maxAPIKeyCacheEntries {
+		t.Fatalf("entries after the refresh = %d, want %d", entryCount, maxAPIKeyCacheEntries)
 	}
 	live, liveLoads := countingLoad("", nil)
-	_, _ = c.lookup("live-0", live)
+	_, _ = keyCache.lookup("live-0", live)
 	if *liveLoads != 0 {
 		t.Fatal("a live entry was dropped by the refresh")
 	}
@@ -232,11 +232,11 @@ func TestAPIKeyCacheRefreshInAFullCacheKeepsTheOthers(t *testing.T) {
 // A lookup that starts after a revoke must not wait for, and share the answer
 // of, one that started before it.
 func TestAPIKeyCacheLookupAfterInvalidationDoesNotJoinAnEarlierOne(t *testing.T) {
-	c, _ := newTestAPIKeyCache(t, time.Minute)
+	keyCache, _ := newTestAPIKeyCache(t, time.Minute)
 	entered, release := make(chan struct{}), make(chan struct{})
 	earlier := make(chan string, 1)
 	go func() {
-		tenantID, _ := c.lookup("hash", func() (string, error) {
+		tenantID, _ := keyCache.lookup("hash", func() (string, error) {
 			close(entered)
 			<-release
 			return "tenant-a", nil
@@ -245,9 +245,9 @@ func TestAPIKeyCacheLookupAfterInvalidationDoesNotJoinAnEarlierOne(t *testing.T)
 	}()
 	<-entered
 
-	c.invalidate("hash")
+	keyCache.invalidate("hash")
 	revoked, loads := countingLoad("", nil)
-	if got, err := c.lookup("hash", revoked); err != nil || got != "" || *loads != 1 {
+	if got, err := keyCache.lookup("hash", revoked); err != nil || got != "" || *loads != 1 {
 		t.Fatalf("lookup after the revoke = %q err=%v loads=%d, want its own load answering unknown", got, err, *loads)
 	}
 
@@ -256,7 +256,7 @@ func TestAPIKeyCacheLookupAfterInvalidationDoesNotJoinAnEarlierOne(t *testing.T)
 		t.Fatalf("earlier lookup = %q, want tenant-a", got)
 	}
 	again, againLoads := countingLoad("", nil)
-	if got, _ := c.lookup("hash", again); got != "" || *againLoads != 0 {
+	if got, _ := keyCache.lookup("hash", again); got != "" || *againLoads != 0 {
 		t.Fatalf("after both: %q loads=%d, want the cached unknown answer", got, *againLoads)
 	}
 }
@@ -276,12 +276,12 @@ func (s *keyLookupCountingStore) ListActiveAPIKeysByPrefix(prefix string) ([]*st
 // with its own key cache.
 func newCachingTestGateways(t *testing.T, pods int) ([]http.Handler, *keyLookupCountingStore) {
 	t.Helper()
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
-	cs := &keyLookupCountingStore{SandboxStore: s}
+	t.Cleanup(func() { _ = sqlite.Close() })
+	cs := &keyLookupCountingStore{SandboxStore: sqlite}
 
 	cfg := withRunnerTLS(&config.APIConfig{
 		APIKeys:             map[string]struct{}{"admin-key": {}},
@@ -291,8 +291,8 @@ func newCachingTestGateways(t *testing.T, pods int) ([]http.Handler, *keyLookupC
 		APIKeyCacheTTL:      time.Minute,
 	})
 	routers := make([]http.Handler, pods)
-	for i := range routers {
-		routers[i], err = NewGatewayRouter(cs, cfg, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(cs, nil))
+	for index := range routers {
+		routers[index], err = NewGatewayRouter(cs, cfg, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(cs, nil))
 		if err != nil {
 			t.Fatalf("create gateway router: %v", err)
 		}
@@ -301,7 +301,7 @@ func newCachingTestGateways(t *testing.T, pods int) ([]http.Handler, *keyLookupC
 }
 
 func TestTenantKeyLookupsAreCached(t *testing.T) {
-	routers, s := newCachingTestGateways(t, 1)
+	routers, countingStore := newCachingTestGateways(t, 1)
 	router := routers[0]
 	created := mintTenantKey(t, router, `{"name":"acme"}`)
 
@@ -310,8 +310,8 @@ func TestTenantKeyLookupsAreCached(t *testing.T) {
 			t.Fatalf("tenant list: %d %s", rr.Code, rr.Body.String())
 		}
 	}
-	if n := s.lookups.Load(); n != 1 {
-		t.Fatalf("store lookups for one key = %d, want 1", n)
+	if lookupCount := countingStore.lookups.Load(); lookupCount != 1 {
+		t.Fatalf("store lookups for one key = %d, want 1", lookupCount)
 	}
 
 	const wrong = "sbk_00000000_000000000000000000000000000000000000000000000000"
@@ -320,8 +320,8 @@ func TestTenantKeyLookupsAreCached(t *testing.T) {
 			t.Fatalf("wrong key: %d, want 401", rr.Code)
 		}
 	}
-	if n := s.lookups.Load(); n != 2 {
-		t.Fatalf("store lookups after a repeated wrong key = %d, want 2", n)
+	if lookupCount := countingStore.lookups.Load(); lookupCount != 2 {
+		t.Fatalf("store lookups after a repeated wrong key = %d, want 2", lookupCount)
 	}
 }
 
@@ -404,13 +404,13 @@ func (s revokeErrStore) RevokeAPIKey(id string) error {
 func TestRevokeClearsTheCacheEvenWhenTheStoreReportsAnError(t *testing.T) {
 	routers, cs := newCachingTestGateways(t, 1)
 	created := mintTenantKey(t, routers[0], `{"name":"acme"}`)
-	s := revokeErrStore{cs}
-	router, err := NewGatewayRouter(s, withRunnerTLS(&config.APIConfig{
+	erroringStore := revokeErrStore{cs}
+	router, err := NewGatewayRouter(erroringStore, withRunnerTLS(&config.APIConfig{
 		APIKeys:        map[string]struct{}{"admin-key": {}},
 		RunnerAPIKey:   "runner-key",
 		MaxFileBytes:   1024,
 		APIKeyCacheTTL: time.Minute,
-	}), registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	}), registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(erroringStore, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}

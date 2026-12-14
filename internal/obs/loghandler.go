@@ -5,7 +5,7 @@ import (
 	"log/slog"
 )
 
-// TraceHandler wraps h so that every record logged with a context carrying a
+// TraceHandler wraps handler so that every record logged with a context carrying a
 // traceparent gets a trace_id attribute.
 //
 // It is what makes the diagnostics a request emits along the way joinable with
@@ -13,8 +13,8 @@ import (
 // functions (InfoContext, ErrorContext, ...) and the join key comes for free.
 // Records logged without a context, and those from background work that has no
 // trace, are passed through untouched rather than tagged with an empty id.
-func TraceHandler(h slog.Handler) slog.Handler {
-	return traceHandler{Handler: h}
+func TraceHandler(handler slog.Handler) slog.Handler {
+	return traceHandler{Handler: handler}
 }
 
 type traceHandler struct {

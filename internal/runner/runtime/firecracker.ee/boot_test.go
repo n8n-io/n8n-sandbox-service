@@ -47,15 +47,15 @@ func TestColdBootSendsTheGoldenBuildsBootRequests(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var got []request
-	socket := listenUnixHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, err := io.ReadAll(r.Body)
+	socket := listenUnixHTTP(t, http.HandlerFunc(func(writer http.ResponseWriter, httpRequest *http.Request) {
+		raw, err := io.ReadAll(httpRequest.Body)
 		if err != nil {
-			t.Errorf("read %s body: %v", r.URL.Path, err)
+			t.Errorf("read %s body: %v", httpRequest.URL.Path, err)
 		}
 		mu.Lock()
-		got = append(got, request{method: r.Method, path: r.URL.Path, body: string(raw)})
+		got = append(got, request{method: httpRequest.Method, path: httpRequest.URL.Path, body: string(raw)})
 		mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 
 	params := testBootParams(testConfig())
@@ -72,9 +72,9 @@ func TestColdBootSendsTheGoldenBuildsBootRequests(t *testing.T) {
 		{http.MethodPut, "/boot-source", `{"kernel_image_path":"/vmlinux","boot_args":"` + params.BootArgs + `"}`},
 		{http.MethodPut, "/drives/rootfs", `{"drive_id":"rootfs","path_on_host":"/rootfs.ext4","is_root_device":true,"is_read_only":false}`},
 	}
-	for i := range params.VolumeDrives {
-		want = append(want, request{http.MethodPut, fmt.Sprintf("/drives/vol%d", i),
-			fmt.Sprintf(`{"drive_id":"vol%d","path_on_host":"/vol%d.img","is_root_device":false,"is_read_only":true}`, i, i)})
+	for index := range params.VolumeDrives {
+		want = append(want, request{http.MethodPut, fmt.Sprintf("/drives/vol%d", index),
+			fmt.Sprintf(`{"drive_id":"vol%d","path_on_host":"/vol%d.img","is_root_device":false,"is_read_only":true}`, index, index)})
 	}
 	want = append(want,
 		request{http.MethodPut, "/network-interfaces/eth0", `{"iface_id":"eth0","guest_mac":"AA:FC:00:00:00:01","host_dev_name":"fc-tap-0"}`},
@@ -86,9 +86,9 @@ func TestColdBootSendsTheGoldenBuildsBootRequests(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("coldBoot() sent %d requests, want %d: %+v", len(got), len(want), got)
 	}
-	for i, w := range want {
-		if got[i] != w {
-			t.Errorf("request %d = %+v, want %+v", i, got[i], w)
+	for index, wantRequest := range want {
+		if got[index] != wantRequest {
+			t.Errorf("request %d = %+v, want %+v", index, got[index], wantRequest)
 		}
 	}
 }
@@ -96,11 +96,11 @@ func TestColdBootSendsTheGoldenBuildsBootRequests(t *testing.T) {
 func TestColdBootOfASnapshotWithoutVolumeDrivesAttachesNone(t *testing.T) {
 	var mu sync.Mutex
 	var paths []string
-	socket := listenUnixHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	socket := listenUnixHTTP(t, http.HandlerFunc(func(writer http.ResponseWriter, httpRequest *http.Request) {
 		mu.Lock()
-		paths = append(paths, r.URL.Path)
+		paths = append(paths, httpRequest.URL.Path)
 		mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 
 	params := testBootParams(testConfig())
@@ -112,9 +112,9 @@ func TestColdBootOfASnapshotWithoutVolumeDrivesAttachesNone(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	for _, p := range paths {
-		if p != "/drives/rootfs" && strings.HasPrefix(p, "/drives/") {
-			t.Errorf("coldBoot() attached %s for a snapshot without volume drives", p)
+	for _, path := range paths {
+		if path != "/drives/rootfs" && strings.HasPrefix(path, "/drives/") {
+			t.Errorf("coldBoot() attached %s for a snapshot without volume drives", path)
 		}
 	}
 }

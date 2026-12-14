@@ -76,7 +76,7 @@ iptables -C FORWARD -i fc-veth+ -j ACCEPT 2>/dev/null \
 // contended /run/xtables.lock fails the script outright. The wait is bounded so
 // a lock held by something stuck fails the build rather than stalling it.
 func SetupScript(slot int, tapDevice, tapCIDR string) string {
-	q := shellquote.Quote
+	quote := shellquote.Quote
 	if tapDevice == "" {
 		tapDevice = defaultTapIface
 	}
@@ -84,40 +84,40 @@ func SetupScript(slot int, tapDevice, tapCIDR string) string {
 	hostVeth := HostVethName(slot)
 	hostIP, netnsIP, prefix := uplinkSubnet(slot)
 
-	var b strings.Builder
-	b.WriteString("set -eu\n")
-	fmt.Fprintf(&b, "ip link delete %s 2>/dev/null || true\n", q(hostVeth))
-	fmt.Fprintf(&b, "ip netns delete %s 2>/dev/null || true\n", q(netnsName))
-	fmt.Fprintf(&b, "ip netns add %s\n", q(netnsName))
-	fmt.Fprintf(&b, "ip link add %s type veth peer name %s netns %s\n",
-		q(hostVeth), q(uplinkIfaceName), q(netnsName))
-	fmt.Fprintf(&b, "ip addr add %s/%s dev %s\n", q(hostIP), prefix, q(hostVeth))
-	fmt.Fprintf(&b, "ip link set %s up\n", q(hostVeth))
-	fmt.Fprintf(&b, "ip netns exec %s ip addr add %s/%s dev %s\n",
-		q(netnsName), q(netnsIP), prefix, q(uplinkIfaceName))
-	fmt.Fprintf(&b, "ip netns exec %s ip link set %s up\n", q(netnsName), q(uplinkIfaceName))
-	fmt.Fprintf(&b, "ip netns exec %s ip link set lo up\n", q(netnsName))
-	fmt.Fprintf(&b, "ip netns exec %s ip tuntap add name %s mode tap\n", q(netnsName), q(tapDevice))
-	fmt.Fprintf(&b, "ip netns exec %s ip addr add %s dev %s\n", q(netnsName), q(tapCIDR), q(tapDevice))
-	fmt.Fprintf(&b, "ip netns exec %s ip link set %s up\n", q(netnsName), q(tapDevice))
-	fmt.Fprintf(&b, "ip netns exec %s ip route add default via %s dev %s\n",
-		q(netnsName), q(hostIP), q(uplinkIfaceName))
-	fmt.Fprintf(&b, "ip netns exec %s sysctl -w net.ipv4.ip_forward=1\n", q(netnsName))
-	fmt.Fprintf(&b, "ip netns exec %s iptables -w 5 -t nat -A POSTROUTING -s %s -o %s -j MASQUERADE\n",
-		q(netnsName), guestSubnetCIDR, q(uplinkIfaceName))
+	var script strings.Builder
+	script.WriteString("set -eu\n")
+	fmt.Fprintf(&script, "ip link delete %s 2>/dev/null || true\n", quote(hostVeth))
+	fmt.Fprintf(&script, "ip netns delete %s 2>/dev/null || true\n", quote(netnsName))
+	fmt.Fprintf(&script, "ip netns add %s\n", quote(netnsName))
+	fmt.Fprintf(&script, "ip link add %s type veth peer name %s netns %s\n",
+		quote(hostVeth), quote(uplinkIfaceName), quote(netnsName))
+	fmt.Fprintf(&script, "ip addr add %s/%s dev %s\n", quote(hostIP), prefix, quote(hostVeth))
+	fmt.Fprintf(&script, "ip link set %s up\n", quote(hostVeth))
+	fmt.Fprintf(&script, "ip netns exec %s ip addr add %s/%s dev %s\n",
+		quote(netnsName), quote(netnsIP), prefix, quote(uplinkIfaceName))
+	fmt.Fprintf(&script, "ip netns exec %s ip link set %s up\n", quote(netnsName), quote(uplinkIfaceName))
+	fmt.Fprintf(&script, "ip netns exec %s ip link set lo up\n", quote(netnsName))
+	fmt.Fprintf(&script, "ip netns exec %s ip tuntap add name %s mode tap\n", quote(netnsName), quote(tapDevice))
+	fmt.Fprintf(&script, "ip netns exec %s ip addr add %s dev %s\n", quote(netnsName), quote(tapCIDR), quote(tapDevice))
+	fmt.Fprintf(&script, "ip netns exec %s ip link set %s up\n", quote(netnsName), quote(tapDevice))
+	fmt.Fprintf(&script, "ip netns exec %s ip route add default via %s dev %s\n",
+		quote(netnsName), quote(hostIP), quote(uplinkIfaceName))
+	fmt.Fprintf(&script, "ip netns exec %s sysctl -w net.ipv4.ip_forward=1\n", quote(netnsName))
+	fmt.Fprintf(&script, "ip netns exec %s iptables -w 5 -t nat -A POSTROUTING -s %s -o %s -j MASQUERADE\n",
+		quote(netnsName), guestSubnetCIDR, quote(uplinkIfaceName))
 	for _, line := range forwardEgressRules(netnsName, tapDevice) {
-		b.WriteString(line)
-		b.WriteByte('\n')
+		script.WriteString(line)
+		script.WriteByte('\n')
 	}
-	return b.String()
+	return script.String()
 }
 
 // CleanupScript removes the slot's host veth and netns.
 func CleanupScript(slot int) string {
-	q := shellquote.Quote
+	quote := shellquote.Quote
 	return fmt.Sprintf(`
 set -eu
 ip link delete %s 2>/dev/null || true
 ip netns delete %s 2>/dev/null || true
-`, q(HostVethName(slot)), q(NetnsName(slot)))
+`, quote(HostVethName(slot)), quote(NetnsName(slot)))
 }

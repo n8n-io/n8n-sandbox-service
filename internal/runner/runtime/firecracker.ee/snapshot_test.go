@@ -18,15 +18,15 @@ func TestLoadSnapshotAdvancesTheGuestClock(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var got []request
-	socket := listenUnixHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, err := io.ReadAll(r.Body)
+	socket := listenUnixHTTP(t, http.HandlerFunc(func(writer http.ResponseWriter, httpRequest *http.Request) {
+		raw, err := io.ReadAll(httpRequest.Body)
 		if err != nil {
-			t.Errorf("read %s body: %v", r.URL.Path, err)
+			t.Errorf("read %s body: %v", httpRequest.URL.Path, err)
 		}
 		mu.Lock()
-		got = append(got, request{method: r.Method, path: r.URL.Path, body: string(raw)})
+		got = append(got, request{method: httpRequest.Method, path: httpRequest.URL.Path, body: string(raw)})
 		mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 
 	if err := loadSnapshot(context.Background(), socket, testConfig()); err != nil {

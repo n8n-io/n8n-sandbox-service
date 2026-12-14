@@ -12,60 +12,60 @@ import (
 )
 
 func TestDispatchRejectsActiveTaskID(t *testing.T) {
-	d := testDaemon(t, Config{})
-	dir := d.cfg.WorkDir
+	daemon := testDaemon(t, Config{})
+	dir := daemon.cfg.WorkDir
 	if err := os.MkdirAll(filepath.Join(dir, "out"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	x, err := d.supervisor.dispatch(t.Context(), "same", dir, d.cfg.taskTimeout(0), d.markDispatched)
+	taskExecution, err := daemon.supervisor.dispatch(t.Context(), "same", dir, daemon.cfg.taskTimeout(0), daemon.markDispatched)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer x.close()
-	if _, err := d.supervisor.dispatch(t.Context(), "same", dir, d.cfg.taskTimeout(0), d.markDispatched); !errors.Is(err, errDuplicateTask) {
+	defer taskExecution.close()
+	if _, err := daemon.supervisor.dispatch(t.Context(), "same", dir, daemon.cfg.taskTimeout(0), daemon.markDispatched); !errors.Is(err, errDuplicateTask) {
 		t.Fatalf("duplicate dispatch: %v", err)
 	}
-	x.worker.mu.Lock()
-	registered := x.worker.executionsByTaskID["same"]
-	x.worker.mu.Unlock()
-	if registered != x {
+	taskExecution.worker.mu.Lock()
+	registered := taskExecution.worker.executionsByTaskID["same"]
+	taskExecution.worker.mu.Unlock()
+	if registered != taskExecution {
 		t.Fatal("duplicate dispatch replaced the active receiver")
 	}
 }
 
 func TestFailedWorkerStartIsUnhealthyAndNotRetried(t *testing.T) {
-	d := testDaemon(t, Config{RuntimeCommand: []string{filepath.Join(t.TempDir(), "missing")}})
-	if _, err := d.supervisor.dispatch(t.Context(), "first", d.cfg.WorkDir, d.cfg.taskTimeout(0), d.markDispatched); err == nil || errors.Is(err, errWorkerUnavailable) {
+	daemon := testDaemon(t, Config{RuntimeCommand: []string{filepath.Join(t.TempDir(), "missing")}})
+	if _, err := daemon.supervisor.dispatch(t.Context(), "first", daemon.cfg.WorkDir, daemon.cfg.taskTimeout(0), daemon.markDispatched); err == nil || errors.Is(err, errWorkerUnavailable) {
 		t.Fatalf("want the start error, got %v", err)
 	}
 	probe := httptest.NewRecorder()
-	d.Handler().ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	daemon.Handler().ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if probe.Code != http.StatusServiceUnavailable {
 		t.Fatalf("worker failed to start but health probe returned %d", probe.Code)
 	}
-	if _, err := d.supervisor.dispatch(t.Context(), "second", d.cfg.WorkDir, d.cfg.taskTimeout(0), d.markDispatched); !errors.Is(err, errWorkerUnavailable) {
+	if _, err := daemon.supervisor.dispatch(t.Context(), "second", daemon.cfg.WorkDir, daemon.cfg.taskTimeout(0), daemon.markDispatched); !errors.Is(err, errWorkerUnavailable) {
 		t.Fatalf("unexpected dispatch error: %v", err)
 	}
 }
 
 func TestUnreadyWorkerIsStoppedAfterCallerGivesUp(t *testing.T) {
-	d := testDaemon(t, Config{RuntimeCommand: []string{"/bin/sleep", "60"}})
-	d.supervisor.startupTimeout = 200 * time.Millisecond
+	daemon := testDaemon(t, Config{RuntimeCommand: []string{"/bin/sleep", "60"}})
+	daemon.supervisor.startupTimeout = 200 * time.Millisecond
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	if _, err := d.supervisor.dispatch(ctx, "first", d.cfg.WorkDir, d.cfg.taskTimeout(0), d.markDispatched); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := daemon.supervisor.dispatch(ctx, "first", daemon.cfg.WorkDir, daemon.cfg.taskTimeout(0), daemon.markDispatched); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("unexpected dispatch error: %v", err)
 	}
-	d.supervisor.workerMu.Lock()
-	w := d.supervisor.worker
-	d.supervisor.workerMu.Unlock()
+	daemon.supervisor.workerMu.Lock()
+	runtimeWorker := daemon.supervisor.worker
+	daemon.supervisor.workerMu.Unlock()
 	select {
-	case <-w.done:
+	case <-runtimeWorker.done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("unready runtime was not stopped")
 	}
 	probe := httptest.NewRecorder()
-	d.Handler().ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	daemon.Handler().ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if probe.Code != http.StatusServiceUnavailable {
 		t.Fatalf("runtime never became ready but health probe returned %d", probe.Code)
 	}

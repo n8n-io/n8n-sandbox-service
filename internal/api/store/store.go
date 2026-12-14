@@ -29,7 +29,7 @@ var ErrTenantNotFound = errors.New("tenant not found")
 var ErrTenantQuotaExceeded = errors.New("tenant sandbox quota exceeded")
 
 // ErrAPIKeyTenantMismatch is returned when CreateTenantWithAPIKey is called with
-// k.TenantID != t.ID.
+// apiKey.TenantID != tenant.ID.
 var ErrAPIKeyTenantMismatch = errors.New("api key tenant_id does not match tenant")
 
 // ErrSandboxNameTaken is returned when creating a code sandbox whose name
@@ -71,7 +71,7 @@ func KindFilter(kinds ...Kind) SandboxFilter { return SandboxFilter{Kinds: kinds
 // of the nth argument. Kinds that include every kind add no condition, and
 // without any condition it returns "": callers then leave out WHERE, so
 // SQLite keeps its fast COUNT(*) path.
-func (f SandboxFilter) where(conds []string, args []any, placeholder func(n int) string) (string, []any, error) {
+func (f SandboxFilter) where(conds []string, args []any, placeholder func(position int) string) (string, []any, error) {
 	if len(f.Kinds) == 0 {
 		return "", nil, errNoKinds
 	}
@@ -84,9 +84,9 @@ func (f SandboxFilter) where(conds []string, args []any, placeholder func(n int)
 	args = slices.Clip(args)
 	if !includesAllKinds(f.Kinds) {
 		marks := make([]string, len(f.Kinds))
-		for i, kind := range f.Kinds {
+		for index, kind := range f.Kinds {
 			args = append(args, string(kind))
-			marks[i] = placeholder(len(args))
+			marks[index] = placeholder(len(args))
 		}
 		conds = append(conds, "kind IN ("+strings.Join(marks, ", ")+")")
 	}
@@ -206,9 +206,9 @@ type SandboxStore interface {
 	// ListCodeSandboxesByName returns all code sandboxes of the tenant that
 	// have the name, draining or not, oldest first.
 	ListCodeSandboxesByName(tenantID, name string) ([]*SandboxRecord, error)
-	// List returns the sandboxes f selects, newest first.
-	List(f SandboxFilter) ([]*SandboxRecord, error)
-	Count(f SandboxFilter) (int64, error)
+	// List returns the sandboxes filter selects, newest first.
+	List(filter SandboxFilter) ([]*SandboxRecord, error)
+	Count(filter SandboxFilter) (int64, error)
 	UpdateStatus(id, status string) error
 	Delete(id string) error
 	// RecordActivity sets each sandbox in lastActiveAt (id to unix seconds),
@@ -225,10 +225,10 @@ type SandboxStore interface {
 	// stop candidates, ephemeral rows delete candidates.
 	ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*SandboxRecord, error)
 
-	CreateTenant(t *Tenant) error
+	CreateTenant(tenant *Tenant) error
 	// CreateTenantWithAPIKey inserts the tenant and its first API key in one transaction.
-	// k.TenantID must equal t.ID.
-	CreateTenantWithAPIKey(t *Tenant, k *APIKey) error
+	// apiKey.TenantID must equal tenant.ID.
+	CreateTenantWithAPIKey(tenant *Tenant, apiKey *APIKey) error
 	GetTenant(id string) (*Tenant, error)
 	ListTenants() ([]*Tenant, error)
 	// UpdateTenantLimits sets the tenant's limits and leaves its sandboxes
@@ -238,7 +238,7 @@ type SandboxStore interface {
 	// sandboxes of any kind.
 	DeleteTenant(id string) error
 
-	CreateAPIKey(k *APIKey) error
+	CreateAPIKey(apiKey *APIKey) error
 	GetAPIKey(id string) (*APIKey, error)
 	ListAPIKeysByTenant(tenantID string) ([]*APIKey, error)
 	ListActiveAPIKeysByPrefix(prefix string) ([]*APIKey, error)
@@ -257,57 +257,57 @@ type scanner interface {
 
 // scanRecord reads a single sandbox row from a scanner into a SandboxRecord.
 func scanRecord(row scanner) (*SandboxRecord, error) {
-	var r SandboxRecord
+	var record SandboxRecord
 	err := row.Scan(
-		&r.ID,
-		&r.Status,
-		&r.CreatedAt,
-		&r.LastActiveAt,
-		&r.RootfsPath,
-		&r.SocketPath,
-		&r.ContainerIP,
-		&r.DaemonPort,
-		&r.RunnerID,
-		&r.RunnerHTTPBase,
-		&r.RunnerControlGRPCAddr,
-		&r.TenantID,
-		&r.Ephemeral,
-		&r.Egress,
-		&r.Kind,
-		&r.Name,
-		&r.OptionsHash,
-		&r.IdleTimeoutMs,
-		&r.MaxAgeMs,
-		&r.DrainingSince,
-		&r.Volumes,
+		&record.ID,
+		&record.Status,
+		&record.CreatedAt,
+		&record.LastActiveAt,
+		&record.RootfsPath,
+		&record.SocketPath,
+		&record.ContainerIP,
+		&record.DaemonPort,
+		&record.RunnerID,
+		&record.RunnerHTTPBase,
+		&record.RunnerControlGRPCAddr,
+		&record.TenantID,
+		&record.Ephemeral,
+		&record.Egress,
+		&record.Kind,
+		&record.Name,
+		&record.OptionsHash,
+		&record.IdleTimeoutMs,
+		&record.MaxAgeMs,
+		&record.DrainingSince,
+		&record.Volumes,
 	)
 	if err != nil {
 		return nil, err
 	}
-	if r.Volumes == "[]" {
-		r.Volumes = ""
+	if record.Volumes == "[]" {
+		record.Volumes = ""
 	}
-	return &r, nil
+	return &record, nil
 }
 
 func scanTenant(row scanner) (*Tenant, error) {
-	var t Tenant
-	err := row.Scan(&t.ID, &t.Name, &t.ExternalRef, &t.MaxSandboxes, &t.CreatedAt)
+	var tenant Tenant
+	err := row.Scan(&tenant.ID, &tenant.Name, &tenant.ExternalRef, &tenant.MaxSandboxes, &tenant.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
-	return &t, nil
+	return &tenant, nil
 }
 
 func scanAPIKey(row scanner) (*APIKey, error) {
-	var k APIKey
+	var apiKey APIKey
 	var revokedAt *int64
-	err := row.Scan(&k.ID, &k.TenantID, &k.KeyHash, &k.Prefix, &k.CreatedAt, &revokedAt)
+	err := row.Scan(&apiKey.ID, &apiKey.TenantID, &apiKey.KeyHash, &apiKey.Prefix, &apiKey.CreatedAt, &revokedAt)
 	if err != nil {
 		return nil, err
 	}
 	if revokedAt != nil {
-		k.RevokedAt = *revokedAt
+		apiKey.RevokedAt = *revokedAt
 	}
-	return &k, nil
+	return &apiKey, nil
 }

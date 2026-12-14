@@ -117,15 +117,15 @@ func New(runnerConfig *config.Config, cfg Config) (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("SANDBOX_RUNNER_DOCKER_HOST: %w", err)
 	}
-	m := newRuntime(runnerConfig, cfg, &dockerClient{host: cfg.Host, dnsServers: cfg.DNSServers, api: api, onlyIPv4: hostOnlyIPv4(hostIPv6DisablePath)})
+	runtime := newRuntime(runnerConfig, cfg, &dockerClient{host: cfg.Host, dnsServers: cfg.DNSServers, api: api, onlyIPv4: hostOnlyIPv4(hostIPv6DisablePath)})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	if err := m.reconcileContainers(ctx); err != nil {
+	if err := runtime.reconcileContainers(ctx); err != nil {
 		return nil, fmt.Errorf("reconcile managed containers: %w", err)
 	}
-	if err := m.removeVolumeContainersLeft(ctx); err != nil {
+	if err := runtime.removeVolumeContainersLeft(ctx); err != nil {
 		return nil, fmt.Errorf("reconcile managed containers: %w", err)
 	}
 
@@ -133,12 +133,12 @@ func New(runnerConfig *config.Config, cfg Config) (*Runtime, error) {
 	// starts by flushing whatever an earlier runner process left in them, which
 	// must happen while the bridges have no container on them. reconcileContainers
 	// above has just removed them all, and none can be created before New returns.
-	for _, n := range []*runnerNetwork{&m.publicNetwork, &m.noEgressNetwork} {
-		if err := m.ensureRunnerNetwork(ctx, n); err != nil {
-			return nil, fmt.Errorf("ensure network %s: %w", n.networkName, err)
+	for _, network := range []*runnerNetwork{&runtime.publicNetwork, &runtime.noEgressNetwork} {
+		if err := runtime.ensureRunnerNetwork(ctx, network); err != nil {
+			return nil, fmt.Errorf("ensure network %s: %w", network.networkName, err)
 		}
-		if err := netrules.EnsureBridgePolicy(n.iface, n.blockEgress); err != nil {
-			return nil, fmt.Errorf("ensure network %s policy: %w", n.networkName, err)
+		if err := netrules.EnsureBridgePolicy(network.iface, network.blockEgress); err != nil {
+			return nil, fmt.Errorf("ensure network %s policy: %w", network.networkName, err)
 		}
 	}
 
@@ -153,7 +153,7 @@ func New(runnerConfig *config.Config, cfg Config) (*Runtime, error) {
 		slog.Warn("kernel before 5.3: bridge netfilter cannot be checked, trusting " + envAckBridgeNetfilter + "; without br_netfilter loaded and bridge-nf-call-iptables=1 on the host, bridged sandbox traffic bypasses the network rules")
 	}
 
-	return m, nil
+	return runtime, nil
 }
 
 // networkFor returns the runner network for an egress mode.
@@ -172,8 +172,8 @@ func (m *Runtime) networkNamed(name string) *runnerNetwork {
 }
 
 // applyNetworkPolicy installs the per-container rules of the network it is on.
-func (m *Runtime) applyNetworkPolicy(n *runnerNetwork, containerID, containerIP string) error {
-	return m.applyPolicy(n.iface, containerID, containerIP, n.gatewayIP, daemonPort, n.blockEgress)
+func (m *Runtime) applyNetworkPolicy(network *runnerNetwork, containerID, containerIP string) error {
+	return m.applyPolicy(network.iface, containerID, containerIP, network.gatewayIP, daemonPort, network.blockEgress)
 }
 
 // newRuntime centralizes Runtime dependency wiring so tests can override Docker,
@@ -308,11 +308,11 @@ func (m *Runtime) ReadyCh() <-chan struct{} {
 // Capacity reports how many managed containers exist on this runner. Stopped
 // containers are counted: on Docker they keep their slot until deleted.
 func (m *Runtime) Capacity(ctx context.Context) (runnerruntime.Capacity, error) {
-	n, err := m.ManagedContainerCount(ctx)
+	containerCount, err := m.ManagedContainerCount(ctx)
 	if err != nil {
 		return runnerruntime.Capacity{Total: m.runnerConfig.CapacityTotal}, err
 	}
-	return runnerruntime.Capacity{Used: int32(n), Total: m.runnerConfig.CapacityTotal}, nil
+	return runnerruntime.Capacity{Used: int32(containerCount), Total: m.runnerConfig.CapacityTotal}, nil //nolint:gosec // A host holds far fewer than 2^31 containers.
 }
 
 // CreateSandbox creates and starts a new sandbox, with the volumes it names.
@@ -413,13 +413,13 @@ func (m *Runtime) createContainer(ctx context.Context, sandboxID string, opts *C
 		limits.MemoryMB = opts.CodeOpts.MemoryMB
 		limits.CPUPercent = m.runnerConfig.CodeCPUPercent
 	}
-	n := m.networkFor(opts.BlockEgress())
+	network := m.networkFor(opts.BlockEgress())
 
 	containerID, err := m.docker.createContainer(ctx, containerSpec{
 		sandboxID:     sandboxID,
 		name:          containerName,
 		image:         image,
-		network:       n.networkName,
+		network:       network.networkName,
 		limits:        limits,
 		enableCgroups: m.config.EnableCgroups,
 		kind:          kind,
@@ -444,7 +444,7 @@ func (m *Runtime) createContainer(ctx context.Context, sandboxID string, opts *C
 		return nil, cleanupOnError(), fmt.Errorf("inspect container ip: %w", err)
 	}
 
-	if err := m.applyNetworkPolicy(n, containerID, containerIP); err != nil {
+	if err := m.applyNetworkPolicy(network, containerID, containerIP); err != nil {
 		return nil, cleanupOnError(), fmt.Errorf("apply network rules: %w", err)
 	}
 
@@ -459,7 +459,7 @@ func (m *Runtime) createContainer(ctx context.Context, sandboxID string, opts *C
 		IP:   containerIP,
 	}
 
-	slog.Info("container created", "sandbox_id", sandboxID, "container_id", containerID, "ip", containerIP, "network", n.networkName)
+	slog.Info("container created", "sandbox_id", sandboxID, "container_id", containerID, "ip", containerIP, "network", network.networkName)
 	return containerInfo, false, nil
 }
 
@@ -893,41 +893,41 @@ func (m *Runtime) reconcileContainers(ctx context.Context) error {
 	return nil
 }
 
-// ensureRunnerNetwork creates n if Docker does not have it and reads back its
+// ensureRunnerNetwork creates network if Docker does not have it and reads back its
 // bridge device and gateway.
-func (m *Runtime) ensureRunnerNetwork(ctx context.Context, n *runnerNetwork) error {
-	inspect, err := m.docker.inspectNetwork(ctx, n.networkName)
+func (m *Runtime) ensureRunnerNetwork(ctx context.Context, network *runnerNetwork) error {
+	inspect, err := m.docker.inspectNetwork(ctx, network.networkName)
 	if isDockerNotFound(err) {
-		inspect, err = m.createRunnerNetwork(ctx, n)
+		inspect, err = m.createRunnerNetwork(ctx, network)
 	}
 	if err != nil {
 		return err
 	}
-	n.gatewayIP = firstGateway(inspect)
-	n.iface = bridgeInterface(inspect)
-	if n.iface == "" {
+	network.gatewayIP = firstGateway(inspect)
+	network.iface = bridgeInterface(inspect)
+	if network.iface == "" {
 		return fmt.Errorf("cannot determine host interface")
 	}
 	return nil
 }
 
-// createRunnerNetwork creates n's Docker network. A no-egress network is a
+// createRunnerNetwork creates network's Docker network. A no-egress network is a
 // Docker internal network: no default route in its containers, no NAT, and an
 // embedded DNS that does not forward upstream. Every runner network disables
 // inter-container communication.
-func (m *Runtime) createRunnerNetwork(ctx context.Context, n *runnerNetwork) (*networkInspect, error) {
+func (m *Runtime) createRunnerNetwork(ctx context.Context, network *runnerNetwork) (*networkInspect, error) {
 	args := []string{"network", "create", "--driver", "bridge"}
-	if n.blockEgress {
+	if network.blockEgress {
 		args = append(args, "--internal")
 	}
 	args = append(args,
 		"--opt", "com.docker.network.bridge.enable_icc=false",
-		"--opt", bridgeNameOption+"="+n.bridgeName,
-		n.networkName)
+		"--opt", bridgeNameOption+"="+network.bridgeName,
+		network.networkName)
 	if _, err := m.docker.run(ctx, args...); err != nil {
 		return nil, err
 	}
-	return m.docker.inspectNetwork(ctx, n.networkName)
+	return m.docker.inspectNetwork(ctx, network.networkName)
 }
 
 // ManagedContainerCount returns how many sandbox containers this runner is managing.

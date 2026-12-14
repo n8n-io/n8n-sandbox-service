@@ -796,9 +796,9 @@ func TestCreateWithDaemonAnswers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(tt.status)
-				_, _ = w.Write([]byte(tt.answer))
+			daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, httpRequest *http.Request) {
+				writer.WriteHeader(tt.status)
+				_, _ = writer.Write([]byte(tt.answer))
 			}))
 			defer daemon.Close()
 			rig := newVolumeRig(t)

@@ -14,9 +14,9 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
-func codeSandboxCount(t *testing.T, s store.SandboxStore) int {
+func codeSandboxCount(t *testing.T, sandboxStore store.SandboxStore) int {
 	t.Helper()
-	stored, err := s.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}})
+	stored, err := sandboxStore.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -25,7 +25,7 @@ func codeSandboxCount(t *testing.T, s store.SandboxStore) int {
 
 func TestCreateCodeSandboxAttachesTheRuntimeVolume(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	const name = "code-runtime-n8n-js-2.42.0-rc.1_build5"
 	digest := publishCodeRuntimeVolume(t, router, "admin-key", name)
 
@@ -44,7 +44,7 @@ func TestCreateCodeSandboxAttachesTheRuntimeVolume(t *testing.T) {
 	}
 
 	var stored []volumes.SandboxVolume
-	if err := json.Unmarshal([]byte(mustGet(t, s, decodeCodeSandbox(t, rr).ID).Volumes), &stored); err != nil {
+	if err := json.Unmarshal([]byte(mustGet(t, sandboxStore, decodeCodeSandbox(t, rr).ID).Volumes), &stored); err != nil {
 		t.Fatalf("stored volumes: %v", err)
 	}
 	want := volumes.SandboxVolume{Name: name, Digest: digest, Scope: volume.SharedScope, MountPath: codetask.RuntimeMountPath, Attached: true}
@@ -55,7 +55,7 @@ func TestCreateCodeSandboxAttachesTheRuntimeVolume(t *testing.T) {
 
 func TestCreateCodeSandboxRefusesAVersionWithoutRuntimeVolume(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	tenant := mintTenantKey(t, router, `{"name":"capped","max_sandboxes":1}`)
 
 	for name, body := range map[string]string{
@@ -67,11 +67,11 @@ func TestCreateCodeSandboxRefusesAVersionWithoutRuntimeVolume(t *testing.T) {
 			t.Errorf("%s: got %d body=%s, want %d runtime_volume_not_found", name, rr.Code, rr.Body.String(), http.StatusUnprocessableEntity)
 		}
 	}
-	if n := fake.creates(); n != 0 {
-		t.Fatalf("runner creates = %d, want 0", n)
+	if createCount := fake.creates(); createCount != 0 {
+		t.Fatalf("runner creates = %d, want 0", createCount)
 	}
-	if n := codeSandboxCount(t, s); n != 0 {
-		t.Fatalf("stored %d sandboxes, want none", n)
+	if sandboxCount := codeSandboxCount(t, sandboxStore); sandboxCount != 0 {
+		t.Fatalf("stored %d sandboxes, want none", sandboxCount)
 	}
 	// A refused create holds no quota slot.
 	if rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody); rr.Code != http.StatusCreated {
@@ -85,10 +85,10 @@ func TestCreateCodeSandboxRefusesAVersionWithoutRuntimeVolume(t *testing.T) {
 }
 
 func TestCreateCodeSandboxWithoutVolumeStore(t *testing.T) {
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg := idleSweepConfig()
 	cfg.APIKeys = map[string]struct{}{"admin-key": {}}
-	router, err := NewGatewayRouter(s, cfg, newRegistryWithRunner(t, &fakeSandboxControl{}), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	router, err := NewGatewayRouter(sandboxStore, cfg, newRegistryWithRunner(t, &fakeSandboxControl{}), metrics.NewAPIRecorder(false), NewActivityRecorder(sandboxStore, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
@@ -107,8 +107,8 @@ func TestCreateCodeSandboxVolumeStoreUnavailable(t *testing.T) {
 	if rr.Code != http.StatusServiceUnavailable || reasonOf(t, rr) != "runtime_volume_store_unavailable" || rr.Header().Get("Retry-After") == "" {
 		t.Fatalf("create: got %d body=%s, want %d runtime_volume_store_unavailable with Retry-After", rr.Code, rr.Body.String(), http.StatusServiceUnavailable)
 	}
-	if n := env.runner.creates(); n != 0 {
-		t.Fatalf("runner creates = %d, want 0", n)
+	if createCount := env.runner.creates(); createCount != 0 {
+		t.Fatalf("runner creates = %d, want 0", createCount)
 	}
 
 	env.objects.fail = false
@@ -130,7 +130,7 @@ func TestCreateCodeSandboxRunnerDidNotAttachTheRuntimeVolume(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			fake := &fakeSandboxControl{applied: applied}
-			router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+			router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 
 			rr := postCreateCodeSandbox(t, router, "admin-key", codeCreateBody)
 			if rr.Code != http.StatusBadGateway || !strings.Contains(rr.Body.String(), "runtime volume") {
@@ -139,8 +139,8 @@ func TestCreateCodeSandboxRunnerDidNotAttachTheRuntimeVolume(t *testing.T) {
 			if _, deleted := fake.calls(); len(deleted) != 1 {
 				t.Fatalf("runner deletes = %v, want the rolled back create", deleted)
 			}
-			if n := codeSandboxCount(t, s); n != 0 {
-				t.Fatalf("stored %d sandboxes, want none", n)
+			if sandboxCount := codeSandboxCount(t, sandboxStore); sandboxCount != 0 {
+				t.Fatalf("stored %d sandboxes, want none", sandboxCount)
 			}
 		})
 	}

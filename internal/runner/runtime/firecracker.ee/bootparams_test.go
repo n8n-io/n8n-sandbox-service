@@ -31,18 +31,18 @@ func testBootParams(cfg Config) bootParams {
 	}
 }
 
-// testVolumeDrives is what create-golden-snapshot.sh records for n drives.
-func testVolumeDrives(n int) []volumeDrive {
-	drives := make([]volumeDrive, n)
-	for i := range drives {
-		drives[i] = volumeDrive{DriveID: fmt.Sprintf("vol%d", i), Path: fmt.Sprintf("/vol%d.img", i)}
+// testVolumeDrives is what create-golden-snapshot.sh records for count drives.
+func testVolumeDrives(count int) []volumeDrive {
+	drives := make([]volumeDrive, count)
+	for index := range drives {
+		drives[index] = volumeDrive{DriveID: fmt.Sprintf("vol%d", index), Path: fmt.Sprintf("/vol%d.img", index)}
 	}
 	return drives
 }
 
-func writeBootParams(t *testing.T, path string, p bootParams) {
+func writeBootParams(t *testing.T, path string, params bootParams) {
 	t.Helper()
-	raw, err := json.Marshal(p)
+	raw, err := json.Marshal(params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,11 +89,11 @@ func TestLoadBootParamsAcceptsAValidSidecar(t *testing.T) {
 
 func TestLoadBootParamsAcceptsASidecarFromBeforeVolumeDrives(t *testing.T) {
 	cfg := testConfig()
-	p := testBootParams(cfg)
-	p.SchemaVersion = bootParamsSchemaNoVolumeDrives
-	p.VolumeDrives = nil
+	params := testBootParams(cfg)
+	params.SchemaVersion = bootParamsSchemaNoVolumeDrives
+	params.VolumeDrives = nil
 	path := filepath.Join(t.TempDir(), bootParamsFileName)
-	writeBootParams(t, path, p)
+	writeBootParams(t, path, params)
 
 	got, err := loadBootParams(path)
 	if err != nil {
@@ -112,43 +112,45 @@ func TestLoadBootParamsRejectsUnusableSidecars(t *testing.T) {
 		mutate  func(*bootParams)
 		wantErr string
 	}{
-		{"future schema", func(p *bootParams) { p.SchemaVersion = bootParamsSchemaVersion + 1 }, "schema_version"},
-		{"no vcpus", func(p *bootParams) { p.VCPUCount = 0 }, "vcpu_count"},
-		{"no memory", func(p *bootParams) { p.MemSizeMiB = 0 }, "mem_size_mib"},
-		{"relative kernel", func(p *bootParams) { p.KernelImagePath = "vmlinux" }, "kernel_image_path"},
-		{"relative rootfs", func(p *bootParams) { p.RootfsDrivePath = "rootfs.ext4" }, "rootfs_drive_path"},
+		{"future schema", func(params *bootParams) { params.SchemaVersion = bootParamsSchemaVersion + 1 }, "schema_version"},
+		{"no vcpus", func(params *bootParams) { params.VCPUCount = 0 }, "vcpu_count"},
+		{"no memory", func(params *bootParams) { params.MemSizeMiB = 0 }, "mem_size_mib"},
+		{"relative kernel", func(params *bootParams) { params.KernelImagePath = "vmlinux" }, "kernel_image_path"},
+		{"relative rootfs", func(params *bootParams) { params.RootfsDrivePath = "rootfs.ext4" }, "rootfs_drive_path"},
 		// Both are bind-mount targets under the jail root, so a path that climbs out
 		// of it mounts a guest asset somewhere on the host instead.
-		{"kernel outside the jail", func(p *bootParams) { p.KernelImagePath = "/../../etc/ssh/sshd_config" }, "kernel_image_path"},
-		{"rootfs outside the jail", func(p *bootParams) { p.RootfsDrivePath = "/srv/../../rootfs.ext4" }, "rootfs_drive_path"},
-		{"empty boot args", func(p *bootParams) { p.BootArgs = "  " }, "boot_args"},
-		{"boot args without guest network", func(p *bootParams) { p.BootArgs = "console=ttyS0 init=/sandbox-daemon" }, "ip="},
-		{"boot args without gateway", func(p *bootParams) { p.BootArgs = "console=ttyS0 ip=172.16.0.10" }, "gateway"},
-		{"bad boot args gateway", func(p *bootParams) { p.BootArgs = "console=ttyS0 ip=172.16.0.10::not-an-ip:255.255.255.0::eth0:off" }, "gateway"},
-		{"bad guest ip", func(p *bootParams) { p.GuestIP = "not-an-ip" }, "guest_ip"},
-		{"bad guest mac", func(p *bootParams) { p.GuestMAC = "zz" }, "guest_mac"},
-		{"no tap device", func(p *bootParams) { p.HostTapDeviceName = "" }, "host_tap_device_name"},
-		{"bad daemon port", func(p *bootParams) { p.DaemonPort = 70000 }, "daemon_port"},
-		{"volume drives in a schema 1 sidecar", func(p *bootParams) { p.SchemaVersion = bootParamsSchemaNoVolumeDrives }, "volume_drives"},
-		{"too many volume drives", func(p *bootParams) { p.VolumeDrives = testVolumeDrives(volume.MaxDrives + 1) }, "volume_drives"},
-		{"volume drive id out of order", func(p *bootParams) { p.VolumeDrives[1].DriveID = "vol7" }, "volume_drives[1] drive_id"},
-		{"volume drive id with a path", func(p *bootParams) { p.VolumeDrives[0].DriveID = "../machine-config" }, "volume_drives[0] drive_id"},
-		{"relative volume drive path", func(p *bootParams) { p.VolumeDrives[0].Path = "vol0.img" }, "volume_drives[0] path"},
-		{"volume drive outside the jail", func(p *bootParams) { p.VolumeDrives[0].Path = "/../../etc/passwd" }, "volume_drives[0] path"},
-		{"volume drive at the jail root", func(p *bootParams) { p.VolumeDrives[0].Path = "/" }, "volume_drives[0] path"},
-		{"volume drive on the rootfs", func(p *bootParams) { p.VolumeDrives[0].Path = "/rootfs.ext4" }, "volume_drives[0] path"},
-		{"volume drive on a file jailer creates", func(p *bootParams) { p.VolumeDrives[0].Path = "/dev/kvm" }, "volume_drives[0] path"},
-		{"two volume drives on one path", func(p *bootParams) { p.VolumeDrives[1].Path = "/vol0.img" }, "volume_drives[1] path"},
-		{"rootfs on a volume drive path", func(p *bootParams) { p.RootfsDrivePath = "/vol0.img" }, "volume_drives[0] path"},
-		{"kernel on a volume drive path", func(p *bootParams) { p.KernelImagePath = "/vol0.img" }, "volume_drives[0] path"},
+		{"kernel outside the jail", func(params *bootParams) { params.KernelImagePath = "/../../etc/ssh/sshd_config" }, "kernel_image_path"},
+		{"rootfs outside the jail", func(params *bootParams) { params.RootfsDrivePath = "/srv/../../rootfs.ext4" }, "rootfs_drive_path"},
+		{"empty boot args", func(params *bootParams) { params.BootArgs = "  " }, "boot_args"},
+		{"boot args without guest network", func(params *bootParams) { params.BootArgs = "console=ttyS0 init=/sandbox-daemon" }, "ip="},
+		{"boot args without gateway", func(params *bootParams) { params.BootArgs = "console=ttyS0 ip=172.16.0.10" }, "gateway"},
+		{"bad boot args gateway", func(params *bootParams) {
+			params.BootArgs = "console=ttyS0 ip=172.16.0.10::not-an-ip:255.255.255.0::eth0:off"
+		}, "gateway"},
+		{"bad guest ip", func(params *bootParams) { params.GuestIP = "not-an-ip" }, "guest_ip"},
+		{"bad guest mac", func(params *bootParams) { params.GuestMAC = "zz" }, "guest_mac"},
+		{"no tap device", func(params *bootParams) { params.HostTapDeviceName = "" }, "host_tap_device_name"},
+		{"bad daemon port", func(params *bootParams) { params.DaemonPort = 70000 }, "daemon_port"},
+		{"volume drives in a schema 1 sidecar", func(params *bootParams) { params.SchemaVersion = bootParamsSchemaNoVolumeDrives }, "volume_drives"},
+		{"too many volume drives", func(params *bootParams) { params.VolumeDrives = testVolumeDrives(volume.MaxDrives + 1) }, "volume_drives"},
+		{"volume drive id out of order", func(params *bootParams) { params.VolumeDrives[1].DriveID = "vol7" }, "volume_drives[1] drive_id"},
+		{"volume drive id with a path", func(params *bootParams) { params.VolumeDrives[0].DriveID = "../machine-config" }, "volume_drives[0] drive_id"},
+		{"relative volume drive path", func(params *bootParams) { params.VolumeDrives[0].Path = "vol0.img" }, "volume_drives[0] path"},
+		{"volume drive outside the jail", func(params *bootParams) { params.VolumeDrives[0].Path = "/../../etc/passwd" }, "volume_drives[0] path"},
+		{"volume drive at the jail root", func(params *bootParams) { params.VolumeDrives[0].Path = "/" }, "volume_drives[0] path"},
+		{"volume drive on the rootfs", func(params *bootParams) { params.VolumeDrives[0].Path = "/rootfs.ext4" }, "volume_drives[0] path"},
+		{"volume drive on a file jailer creates", func(params *bootParams) { params.VolumeDrives[0].Path = "/dev/kvm" }, "volume_drives[0] path"},
+		{"two volume drives on one path", func(params *bootParams) { params.VolumeDrives[1].Path = "/vol0.img" }, "volume_drives[1] path"},
+		{"rootfs on a volume drive path", func(params *bootParams) { params.RootfsDrivePath = "/vol0.img" }, "volume_drives[0] path"},
+		{"kernel on a volume drive path", func(params *bootParams) { params.KernelImagePath = "/vol0.img" }, "volume_drives[0] path"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := testBootParams(cfg)
-			tt.mutate(&p)
+			params := testBootParams(cfg)
+			tt.mutate(&params)
 			path := filepath.Join(t.TempDir(), bootParamsFileName)
-			writeBootParams(t, path, p)
+			writeBootParams(t, path, params)
 
 			_, err := loadBootParams(path)
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
@@ -185,21 +187,21 @@ func TestBootParamsMatchesConfigRejectsContradictions(t *testing.T) {
 		mutate  func(*bootParams)
 		wantErr string
 	}{
-		{"guest ip", func(p *bootParams) { p.GuestIP = "10.0.0.5" }, "guest_ip"},
+		{"guest ip", func(params *bootParams) { params.GuestIP = "10.0.0.5" }, "guest_ip"},
 		// Same subnet as the runner's tap, so the admission canary would still
 		// reach the guest while its egress route pointed at nothing.
-		{"tap gateway", func(p *bootParams) {
-			p.BootArgs = "console=ttyS0 init=/sandbox-daemon ip=172.16.0.10::172.16.0.2:255.255.255.0::eth0:off"
+		{"tap gateway", func(params *bootParams) {
+			params.BootArgs = "console=ttyS0 init=/sandbox-daemon ip=172.16.0.10::172.16.0.2:255.255.255.0::eth0:off"
 		}, "gateway"},
-		{"tap device", func(p *bootParams) { p.HostTapDeviceName = "fc-tap-9" }, "host_tap_device_name"},
-		{"daemon port", func(p *bootParams) { p.DaemonPort = 9999 }, "daemon_port"},
+		{"tap device", func(params *bootParams) { params.HostTapDeviceName = "fc-tap-9" }, "host_tap_device_name"},
+		{"daemon port", func(params *bootParams) { params.DaemonPort = 9999 }, "daemon_port"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := testBootParams(cfg)
-			tt.mutate(&p)
-			err := p.matchesConfig(cfg)
+			params := testBootParams(cfg)
+			tt.mutate(&params)
+			err := params.matchesConfig(cfg)
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("matchesConfig() error = %v, want one mentioning %q", err, tt.wantErr)
 			}
@@ -234,9 +236,9 @@ func TestPinSnapshotAssetsRejectsSnapshotBuiltForAnotherGuestIP(t *testing.T) {
 	rt.deps.pathExists = func(string) bool { return true }
 	useTestGoldenSnapshotDir(t, rt)
 
-	p := testBootParams(rt.config)
-	p.GuestIP = "10.9.9.9"
-	writeBootParams(t, bootParamsPath(rt.config), p)
+	params := testBootParams(rt.config)
+	params.GuestIP = "10.9.9.9"
+	writeBootParams(t, bootParamsPath(rt.config), params)
 
 	err := rt.pinSnapshotAssets()
 	if err == nil || !strings.Contains(err.Error(), "guest_ip") {

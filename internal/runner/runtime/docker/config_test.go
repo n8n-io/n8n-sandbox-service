@@ -61,13 +61,13 @@ func TestLoadConfigParsesDNSServers(t *testing.T) {
 // Queries to a configured server leave from the sandbox, so one in a blocked
 // range would fail for every sandbox; refusing it at startup says why.
 func TestLoadConfigRejectsUnusableDNSServers(t *testing.T) {
-	for _, v := range []string{"10.0.0.10", "8.8.8.8,", "dns.example.com", "2001:4860:4860::8888", "168.63.129.16", "0.0.0.0"} {
-		t.Run(v, func(t *testing.T) {
+	for _, value := range []string{"10.0.0.10", "8.8.8.8,", "dns.example.com", "2001:4860:4860::8888", "168.63.129.16", "0.0.0.0"} {
+		t.Run(value, func(t *testing.T) {
 			t.Setenv("SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE", "test-image")
-			t.Setenv("SANDBOX_RUNNER_DOCKER_DNS_SERVERS", v)
+			t.Setenv("SANDBOX_RUNNER_DOCKER_DNS_SERVERS", value)
 
 			if _, err := LoadConfig(); err == nil {
-				t.Fatalf("expected LoadConfig to reject SANDBOX_RUNNER_DOCKER_DNS_SERVERS=%q", v)
+				t.Fatalf("expected LoadConfig to reject SANDBOX_RUNNER_DOCKER_DNS_SERVERS=%q", value)
 			}
 		})
 	}
