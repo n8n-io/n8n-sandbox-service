@@ -131,12 +131,13 @@ func TestRuntimeFixture(t *testing.T) {
 func TestWorkerExitPreservesResult(t *testing.T) {
 	d := testDaemon(t, Config{})
 	req := taskRequest(t, `{"taskId":"exit-after-result","timeoutMs":60000}`, nil)
-	spec, mr := d.admit(httptest.NewRecorder(), req)
+	task, mr := d.admit(httptest.NewRecorder(), req)
 	if mr == nil {
 		t.Fatal("request was not admitted")
 	}
 	defer d.releaseLane()
-	defer d.releaseTask(spec.TaskID)
+	defer task.end()
+	spec := task.spec
 	dir, err := d.stageInputs(mr)
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +147,7 @@ func TestWorkerExitPreservesResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	x, err := d.supervisor.dispatch(t.Context(), spec.TaskID, dir, d.cfg.taskTimeout(0), d.markDispatched)
+	x, err := d.dispatch(t.Context(), task, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,13 +173,14 @@ func TestStageAndDispatchSharedRuntime(t *testing.T) {
 	d := testDaemon(t, Config{MaxConcurrency: 2})
 	ctx := t.Context()
 	type pending struct {
-		x   *execution
-		dir string
+		task *admittedTask
+		x    *execution
+		dir  string
 	}
 	var tasks []pending
 	for _, id := range []string{"first", "second"} {
 		r := taskRequest(t, `{"taskId":"`+id+`","timeoutMs":60000}`, map[string]string{"bin/0": id})
-		spec, mr := d.admit(httptest.NewRecorder(), r)
+		admitted, mr := d.admit(httptest.NewRecorder(), r)
 		if mr == nil {
 			t.Fatal("request was not admitted")
 		}
@@ -187,12 +189,12 @@ func TestStageAndDispatchSharedRuntime(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		x, err := d.supervisor.dispatch(ctx, spec.TaskID, dir, d.cfg.taskTimeout(0), d.markDispatched)
+		x, err := d.dispatch(ctx, admitted, dir)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer x.close()
-		tasks = append(tasks, pending{x, dir})
+		tasks = append(tasks, pending{admitted, x, dir})
 	}
 	if tasks[0].x.worker != tasks[1].x.worker {
 		t.Fatal("tasks used different workers")
@@ -214,8 +216,8 @@ func TestStageAndDispatchSharedRuntime(t *testing.T) {
 		if err := os.RemoveAll(task.dir); err != nil {
 			t.Fatal(err)
 		}
-		d.releaseTask(task.x.id)
-		if err := d.reserveTask(task.x.id); !errors.Is(err, errDuplicateTask) {
+		task.task.end()
+		if _, err := d.tasks.reserve(task.task.spec); !errors.Is(err, errDuplicateTask) {
 			t.Fatalf("duplicate accepted after cleanup: %v", err)
 		}
 	}
@@ -266,7 +268,7 @@ func TestStoppedWorkerFailsPendingTasksAndCleansUpDescendants(t *testing.T) {
 			d := testDaemon(t, Config{RuntimeCommand: []string{
 				os.Args[0], "-test.run=^TestRuntimeLifecycleFixture$", "--", "lifecycle-fixture", "leader", listener.Addr().String(),
 			}})
-			pending, err := d.supervisor.dispatch(t.Context(), "pending", d.cfg.WorkDir, d.cfg.taskTimeout(0), d.markDispatched)
+			pending, err := dispatchTask(t.Context(), d, "pending", d.cfg.WorkDir, d.cfg.taskTimeout(0))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -281,7 +283,7 @@ func TestStoppedWorkerFailsPendingTasksAndCleansUpDescendants(t *testing.T) {
 			defer descendant.Close()
 
 			if mode == "crash" {
-				crash, err := d.supervisor.dispatch(t.Context(), "crash", d.cfg.WorkDir, d.cfg.taskTimeout(0), d.markDispatched)
+				crash, err := dispatchTask(t.Context(), d, "crash", d.cfg.WorkDir, d.cfg.taskTimeout(0))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -297,7 +299,7 @@ func TestStoppedWorkerFailsPendingTasksAndCleansUpDescendants(t *testing.T) {
 			case <-time.After(timeout):
 				t.Fatal("pending task was not unblocked")
 			}
-			if _, err := d.supervisor.dispatch(t.Context(), "next", d.cfg.WorkDir, d.cfg.taskTimeout(0), d.markDispatched); !errors.Is(err, errWorkerUnavailable) {
+			if _, err := dispatchTask(t.Context(), d, "next", d.cfg.WorkDir, d.cfg.taskTimeout(0)); !errors.Is(err, errWorkerUnavailable) {
 				t.Fatalf("unexpected dispatch error: %v", err)
 			}
 			probe := httptest.NewRecorder()

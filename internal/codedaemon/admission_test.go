@@ -61,8 +61,8 @@ func TestAdmissionRejectsInvalidSpec(t *testing.T) {
 			if _, mr := d.admit(w, taskRequest(t, spec, nil)); mr != nil || w.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want %d", w.Code, http.StatusBadRequest)
 			}
-			if len(d.lanes) != 0 || len(d.taskStateByID) != 0 {
-				t.Fatalf("rejected spec reserved %d lanes and %d task IDs", len(d.lanes), len(d.taskStateByID))
+			if len(d.lanes) != 0 || len(d.tasks.tasksByID) != 0 {
+				t.Fatalf("rejected spec reserved %d lanes and %d task IDs", len(d.lanes), len(d.tasks.tasksByID))
 			}
 		})
 	}
