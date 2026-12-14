@@ -17,11 +17,15 @@ head=${2:-HEAD}
 
 merge_base=$(git merge-base "$base" "$head")
 
-# --no-renames lists both the old and the new path of a move. A failing git
-# diff must stop the script, so it runs outside the loop's input redirect.
-changed_paths=$(git -c core.quotepath=off diff --no-renames --name-only "$merge_base" "$head")
+# --no-renames lists both the old and the new path of a move. -z keeps names
+# with a newline, tab or quote as they are. The paths go through a file, because
+# a command substitution drops NUL bytes and a process substitution hides the
+# exit status of git diff, which must stop the script when it fails.
+changed_paths_file=$(mktemp)
+trap 'rm -f "$changed_paths_file"' EXIT
+git diff -z --no-renames --name-only "$merge_base" "$head" >"$changed_paths_file"
 
-while IFS= read -r changed_path; do
+while IFS= read -r -d '' changed_path; do
 	case "$changed_path" in
 	*.ee*/* | *.ee.* | e2e/infra/* | e2e/lib/* | e2e/run-firecracker*.sh | \
 		.github/workflows/e2e-firecracker.yml | .github/scripts/firecracker-changes.sh)
@@ -36,6 +40,6 @@ while IFS= read -r changed_path; do
 		fi
 		;;
 	esac
-done <<<"$changed_paths"
+done <"$changed_paths_file"
 
 echo false
