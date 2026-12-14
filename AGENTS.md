@@ -44,6 +44,7 @@ Fix any issues before committing.
 
 Always document them into docs/API.md.
 Make sure for any changes we make the SDK is aligned.
+A new route needs an entry in `accessByRoute` in `internal/api/route_access_test.go`, which gives its access class and a request.
 
 ## When changing the Helm chart
 
