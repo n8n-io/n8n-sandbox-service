@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SandboxClient } from "../src/client.js";
 import type { RequestOptions } from "../src/types.js";
@@ -73,6 +75,26 @@ describe("abort signal coverage", () => {
       unknownMethods,
       `callsByMethod or abortTestFilesByMethod lists names that are not SandboxClient methods: ${unknownMethods.join(", ")}. ` +
         "Remove them, or rename them if the method was renamed.",
+    ).toEqual([]);
+  });
+
+  // Catches a moved or deleted file. Does not prove that the file has an abort test.
+  it("names an existing file that mentions the method", () => {
+    const sdkDirectory = resolve(__dirname, "..");
+    const wrongEntries = Object.entries(abortTestFilesByMethod)
+      .filter(([method, file]) => {
+        try {
+          return !readFileSync(resolve(sdkDirectory, file), "utf8").includes(method);
+        } catch {
+          return true;
+        }
+      })
+      .map(([method, file]) => `${method} (${file})`);
+
+    expect(
+      wrongEntries,
+      `abortTestFilesByMethod names a file that is missing or does not mention the method: ${wrongEntries.join(", ")}. ` +
+        "Correct the path (relative to sdk/), or move the method to callsByMethod.",
     ).toEqual([]);
   });
 });
