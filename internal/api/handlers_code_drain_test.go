@@ -21,10 +21,10 @@ import (
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
-func shrinkCodeDrainStoreTimeout(t *testing.T, d time.Duration) {
+func shrinkCodeDrainStoreTimeout(t *testing.T, timeout time.Duration) {
 	t.Helper()
 	prev := codeDrainStoreTimeout
-	codeDrainStoreTimeout = d
+	codeDrainStoreTimeout = timeout
 	t.Cleanup(func() { codeDrainStoreTimeout = prev })
 }
 
@@ -46,16 +46,16 @@ func codeDrainGatewayConfig() *config.APIConfig {
 // runners close.
 func newCodeDrainTestGateway(t *testing.T, cfg *config.APIConfig, wrap func(store.SandboxStore) store.SandboxStore) (http.Handler, store.SandboxStore) {
 	t.Helper()
-	drainer, s, _ := newTestCodeDrainer(t)
-	routed := s
+	drainer, sandboxStore, _ := newTestCodeDrainer(t)
+	routed := sandboxStore
 	if wrap != nil {
-		routed = wrap(s)
+		routed = wrap(sandboxStore)
 	}
-	router, err := NewGatewayRouter(routed, cfg, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil), WithCodeDrainer(drainer))
+	router, err := NewGatewayRouter(routed, cfg, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(sandboxStore, nil), WithCodeDrainer(drainer))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
-	return router, s
+	return router, sandboxStore
 }
 
 func postCodeDrain(ctx context.Context, router http.Handler, apiKey, body string) *httptest.ResponseRecorder {
@@ -79,11 +79,11 @@ func codeDrainBody(t *testing.T, groups ...string) string {
 
 // seedGroupedCodeSandbox saves a code sandbox of the tenant in the group, on
 // the runner at runnerURL, and returns its id.
-func seedGroupedCodeSandbox(t *testing.T, s store.SandboxStore, tenantID, group, runnerURL string, drainingSince int64) string {
+func seedGroupedCodeSandbox(t *testing.T, sandboxStore store.SandboxStore, tenantID, group, runnerURL string, drainingSince int64) string {
 	t.Helper()
 	now := time.Now().Unix()
 	id := uuid.New().String()
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID:                    id,
 		Status:                "running",
 		CreatedAt:             now,
@@ -129,10 +129,10 @@ func waitForDrainsOf(t *testing.T, runner *drainRunner, ids ...string) {
 	}
 }
 
-func assertDraining(t *testing.T, s store.SandboxStore, want bool, ids ...string) {
+func assertDraining(t *testing.T, sandboxStore store.SandboxStore, want bool, ids ...string) {
 	t.Helper()
 	for _, id := range ids {
-		rec := mustGet(t, s, id)
+		rec := mustGet(t, sandboxStore, id)
 		if rec == nil {
 			t.Fatalf("sandbox %s is gone", id)
 		}
@@ -148,15 +148,15 @@ func assertDraining(t *testing.T, s store.SandboxStore, want bool, ids ...string
 // answer is 202 with no body.
 func TestDrainCodeSandboxGroupsDrainsTheSandboxesOfTheGroups(t *testing.T) {
 	runner := newDrainRunner(t, keepDrainOpen)
-	router, s := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
+	router, sandboxStore := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
 	tenant := mintTenantKey(t, router, `{"name":"owner"}`)
 	draining := []string{
-		seedGroupedCodeSandbox(t, s, tenant.Tenant.ID, "abc:e:42", runner.URL, 0),
-		seedGroupedCodeSandbox(t, s, tenant.Tenant.ID, "abc:e:42", runner.URL, 0),
-		seedGroupedCodeSandbox(t, s, tenant.Tenant.ID, "abc:e:43", runner.URL, 0),
+		seedGroupedCodeSandbox(t, sandboxStore, tenant.Tenant.ID, "abc:e:42", runner.URL, 0),
+		seedGroupedCodeSandbox(t, sandboxStore, tenant.Tenant.ID, "abc:e:42", runner.URL, 0),
+		seedGroupedCodeSandbox(t, sandboxStore, tenant.Tenant.ID, "abc:e:43", runner.URL, 0),
 	}
-	otherGroup := seedGroupedCodeSandbox(t, s, tenant.Tenant.ID, "abc:e:44", runner.URL, 0)
-	noGroup := seedGroupedCodeSandbox(t, s, tenant.Tenant.ID, "", runner.URL, 0)
+	otherGroup := seedGroupedCodeSandbox(t, sandboxStore, tenant.Tenant.ID, "abc:e:44", runner.URL, 0)
+	noGroup := seedGroupedCodeSandbox(t, sandboxStore, tenant.Tenant.ID, "", runner.URL, 0)
 
 	before := time.Now().Unix()
 	rr := postCodeDrain(context.Background(), router, tenant.Key.APIKey, codeDrainBody(t, "abc:e:42", "abc:e:43", "abc:e:99"))
@@ -166,11 +166,11 @@ func TestDrainCodeSandboxGroupsDrainsTheSandboxesOfTheGroups(t *testing.T) {
 		t.Fatalf("drain: got %d body=%q, want %d and no body", rr.Code, rr.Body.String(), http.StatusAccepted)
 	}
 	for _, id := range draining {
-		if since := mustGet(t, s, id).DrainingSince; since < before || since > after {
+		if since := mustGet(t, sandboxStore, id).DrainingSince; since < before || since > after {
 			t.Fatalf("sandbox %s drains since %d, want a time from %d to %d", id, since, before, after)
 		}
 	}
-	assertDraining(t, s, false, otherGroup, noGroup)
+	assertDraining(t, sandboxStore, false, otherGroup, noGroup)
 	waitForDrainsOf(t, runner, draining...)
 }
 
@@ -178,10 +178,10 @@ func TestDrainCodeSandboxGroupsDrainsTheSandboxesOfTheGroups(t *testing.T) {
 // draining keeps the time it started to drain and gets no new drain.
 func TestDrainCodeSandboxGroupsCanBeRepeated(t *testing.T) {
 	runner := newDrainRunner(t, keepDrainOpen)
-	router, s := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
+	router, sandboxStore := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
 	since := time.Now().Add(-time.Minute).Unix()
-	alreadyDraining := seedGroupedCodeSandbox(t, s, store.AdminTenantID, "abc:e:42", runner.URL, since)
-	current := seedGroupedCodeSandbox(t, s, store.AdminTenantID, "abc:e:42", runner.URL, 0)
+	alreadyDraining := seedGroupedCodeSandbox(t, sandboxStore, store.AdminTenantID, "abc:e:42", runner.URL, since)
+	current := seedGroupedCodeSandbox(t, sandboxStore, store.AdminTenantID, "abc:e:42", runner.URL, 0)
 
 	for range 2 {
 		rr := postCodeDrain(context.Background(), router, "admin-key", codeDrainBody(t, "abc:e:42"))
@@ -190,13 +190,13 @@ func TestDrainCodeSandboxGroupsCanBeRepeated(t *testing.T) {
 		}
 	}
 
-	if got := mustGet(t, s, alreadyDraining).DrainingSince; got != since {
+	if got := mustGet(t, sandboxStore, alreadyDraining).DrainingSince; got != since {
 		t.Fatalf("draining sandbox drains since %d, want %d as before", got, since)
 	}
-	assertDraining(t, s, true, current)
+	assertDraining(t, sandboxStore, true, current)
 	// The drain of a later request shows that the two requests started no
 	// other drain.
-	later := seedGroupedCodeSandbox(t, s, store.AdminTenantID, "abc:e:43", runner.URL, 0)
+	later := seedGroupedCodeSandbox(t, sandboxStore, store.AdminTenantID, "abc:e:43", runner.URL, 0)
 	postCodeDrain(context.Background(), router, "admin-key", codeDrainBody(t, "abc:e:43"))
 	waitForDrainsOf(t, runner, current, later)
 }
@@ -205,13 +205,13 @@ func TestDrainCodeSandboxGroupsCanBeRepeated(t *testing.T) {
 // the sandboxes of the admin tenant.
 func TestDrainCodeSandboxGroupsDrainsOnlyTheTenantOfTheCaller(t *testing.T) {
 	runner := newDrainRunner(t, keepDrainOpen)
-	router, s := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
+	router, sandboxStore := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
 	owner := mintTenantKey(t, router, `{"name":"owner"}`)
 	other := mintTenantKey(t, router, `{"name":"other"}`)
-	ofOwner := seedGroupedCodeSandbox(t, s, owner.Tenant.ID, "abc:e:42", runner.URL, 0)
-	onlyOfOwner := seedGroupedCodeSandbox(t, s, owner.Tenant.ID, "only-owner", runner.URL, 0)
-	ofOther := seedGroupedCodeSandbox(t, s, other.Tenant.ID, "abc:e:42", runner.URL, 0)
-	ofAdmin := seedGroupedCodeSandbox(t, s, store.AdminTenantID, "abc:e:42", runner.URL, 0)
+	ofOwner := seedGroupedCodeSandbox(t, sandboxStore, owner.Tenant.ID, "abc:e:42", runner.URL, 0)
+	onlyOfOwner := seedGroupedCodeSandbox(t, sandboxStore, owner.Tenant.ID, "only-owner", runner.URL, 0)
+	ofOther := seedGroupedCodeSandbox(t, sandboxStore, other.Tenant.ID, "abc:e:42", runner.URL, 0)
+	ofAdmin := seedGroupedCodeSandbox(t, sandboxStore, store.AdminTenantID, "abc:e:42", runner.URL, 0)
 
 	for _, step := range []struct {
 		caller, apiKey string
@@ -226,8 +226,8 @@ func TestDrainCodeSandboxGroupsDrainsOnlyTheTenantOfTheCaller(t *testing.T) {
 		if rr.Code != http.StatusAccepted {
 			t.Fatalf("drain of %s: got %d body=%s, want %d", step.caller, rr.Code, rr.Body.String(), http.StatusAccepted)
 		}
-		assertDraining(t, s, true, step.draining...)
-		assertDraining(t, s, false, step.notDraining...)
+		assertDraining(t, sandboxStore, true, step.draining...)
+		assertDraining(t, sandboxStore, false, step.notDraining...)
 		waitForDrainsOf(t, runner, step.draining...)
 	}
 }
@@ -236,8 +236,8 @@ func TestDrainCodeSandboxGroupsDrainsOnlyTheTenantOfTheCaller(t *testing.T) {
 // and get their drain.
 func TestDrainCodeSandboxGroupsGoesOnWhenTheClientLeaves(t *testing.T) {
 	runner := newDrainRunner(t, keepDrainOpen)
-	router, s := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
-	id := seedGroupedCodeSandbox(t, s, store.AdminTenantID, "abc:e:42", runner.URL, 0)
+	router, sandboxStore := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
+	id := seedGroupedCodeSandbox(t, sandboxStore, store.AdminTenantID, "abc:e:42", runner.URL, 0)
 	clientGone, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -246,7 +246,7 @@ func TestDrainCodeSandboxGroupsGoesOnWhenTheClientLeaves(t *testing.T) {
 	if rr.Code != http.StatusAccepted {
 		t.Fatalf("drain: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusAccepted)
 	}
-	assertDraining(t, s, true, id)
+	assertDraining(t, sandboxStore, true, id)
 	waitForDrainsOf(t, runner, id)
 }
 
@@ -321,8 +321,8 @@ func TestDrainCodeSandboxGroupsFailsWithoutStoreDetails(t *testing.T) {
 // A request that is not valid gets 400, and no sandbox becomes draining.
 func TestDrainCodeSandboxGroupsRefusesInvalidRequests(t *testing.T) {
 	runner := newDrainRunner(t, keepDrainOpen)
-	router, s := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
-	id := seedGroupedCodeSandbox(t, s, store.AdminTenantID, "abc:e:42", runner.URL, 0)
+	router, sandboxStore := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
+	id := seedGroupedCodeSandbox(t, sandboxStore, store.AdminTenantID, "abc:e:42", runner.URL, 0)
 	tooManyGroups := make([]string, maxCodeDrainGroups+1)
 	for i := range tooManyGroups {
 		tooManyGroups[i] = "abc:e:42"
@@ -350,7 +350,7 @@ func TestDrainCodeSandboxGroupsRefusesInvalidRequests(t *testing.T) {
 			if rr.Code != http.StatusBadRequest {
 				t.Fatalf("got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusBadRequest)
 			}
-			assertDraining(t, s, false, id)
+			assertDraining(t, sandboxStore, false, id)
 		})
 	}
 }
@@ -358,8 +358,8 @@ func TestDrainCodeSandboxGroupsRefusesInvalidRequests(t *testing.T) {
 // The largest request, and a request that has a group two times, are accepted.
 func TestDrainCodeSandboxGroupsAcceptsTheLargestRequest(t *testing.T) {
 	runner := newDrainRunner(t, keepDrainOpen)
-	router, s := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
-	id := seedGroupedCodeSandbox(t, s, store.AdminTenantID, strings.Repeat("a", 128), runner.URL, 0)
+	router, sandboxStore := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
+	id := seedGroupedCodeSandbox(t, sandboxStore, store.AdminTenantID, strings.Repeat("a", 128), runner.URL, 0)
 	groups := make([]string, maxCodeDrainGroups)
 	for i := range groups {
 		groups[i] = strings.Repeat("a", 128)
@@ -370,15 +370,15 @@ func TestDrainCodeSandboxGroupsAcceptsTheLargestRequest(t *testing.T) {
 	if rr.Code != http.StatusAccepted {
 		t.Fatalf("drain: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusAccepted)
 	}
-	assertDraining(t, s, true, id)
+	assertDraining(t, sandboxStore, true, id)
 	waitForDrainsOf(t, runner, id)
 }
 
 // Only admin and tenant keys can drain.
 func TestDrainCodeSandboxGroupsRefusesOtherCallers(t *testing.T) {
 	runner := newDrainRunner(t, keepDrainOpen)
-	router, s := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
-	id := seedGroupedCodeSandbox(t, s, store.AdminTenantID, "abc:e:42", runner.URL, 0)
+	router, sandboxStore := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
+	id := seedGroupedCodeSandbox(t, sandboxStore, store.AdminTenantID, "abc:e:42", runner.URL, 0)
 
 	for apiKey, want := range map[string]int{
 		"":                http.StatusUnauthorized,
@@ -392,16 +392,16 @@ func TestDrainCodeSandboxGroupsRefusesOtherCallers(t *testing.T) {
 			t.Fatalf("key %q: got %d body=%s, want %d", apiKey, rr.Code, rr.Body.String(), want)
 		}
 	}
-	assertDraining(t, s, false, id)
+	assertDraining(t, sandboxStore, false, id)
 }
 
 // The handler refuses a role other than admin and tenant by itself, also for
 // a request that the auth middleware lets through.
 func TestDrainCodeSandboxGroupsHandlerRefusesOtherRoles(t *testing.T) {
 	runner := newDrainRunner(t, keepDrainOpen)
-	drainer, s, _ := newTestCodeDrainer(t)
-	id := seedGroupedCodeSandbox(t, s, store.AdminTenantID, "abc:e:42", runner.URL, 0)
-	handler := handleDrainCodeSandboxGroups(s, drainer)
+	drainer, sandboxStore, _ := newTestCodeDrainer(t)
+	id := seedGroupedCodeSandbox(t, sandboxStore, store.AdminTenantID, "abc:e:42", runner.URL, 0)
+	handler := handleDrainCodeSandboxGroups(sandboxStore, drainer)
 
 	for _, role := range []authRole{roleProvisioner, roleScaler, roleVolumePublisher} {
 		req := httptest.NewRequest(http.MethodPost, "/code/sandbox-drains", strings.NewReader(codeDrainBody(t, "abc:e:42")))
@@ -414,7 +414,7 @@ func TestDrainCodeSandboxGroupsHandlerRefusesOtherRoles(t *testing.T) {
 			t.Fatalf("role %s: got %d body=%s, want %d", role, rr.Code, rr.Body.String(), http.StatusForbidden)
 		}
 	}
-	assertDraining(t, s, false, id)
+	assertDraining(t, sandboxStore, false, id)
 }
 
 // A drain request counts toward the requests in progress of its tenant.
@@ -451,9 +451,9 @@ func TestDrainCodeSandboxGroupsCountsTowardTheTenantLimit(t *testing.T) {
 func TestDrainCodeSandboxGroupsLogsTheSandboxIDs(t *testing.T) {
 	logs := captureDebugLogs(t)
 	runner := newDrainRunner(t, keepDrainOpen)
-	router, s := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
-	first := seedGroupedCodeSandbox(t, s, store.AdminTenantID, "abc:e:42", runner.URL, 0)
-	second := seedGroupedCodeSandbox(t, s, store.AdminTenantID, "abc:e:42", runner.URL, 0)
+	router, sandboxStore := newCodeDrainTestGateway(t, codeDrainGatewayConfig(), nil)
+	first := seedGroupedCodeSandbox(t, sandboxStore, store.AdminTenantID, "abc:e:42", runner.URL, 0)
+	second := seedGroupedCodeSandbox(t, sandboxStore, store.AdminTenantID, "abc:e:42", runner.URL, 0)
 
 	rr := postCodeDrain(context.Background(), router, "admin-key", codeDrainBody(t, "abc:e:42"))
 	if rr.Code != http.StatusAccepted {
@@ -492,7 +492,7 @@ func TestGatewayServesTheCodeDrainRouteOnlyWithADrainer(t *testing.T) {
 		"a drainer and no code sandboxes": {false, true, http.StatusNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
-			drainer, s, _ := newTestCodeDrainer(t)
+			drainer, sandboxStore, _ := newTestCodeDrainer(t)
 			cfg := codeDrainGatewayConfig()
 			if !tc.enabled {
 				cfg.SandboxKinds = runnerruntime.Kinds{runnerruntime.KindGeneral: {}}
@@ -501,7 +501,7 @@ func TestGatewayServesTheCodeDrainRouteOnlyWithADrainer(t *testing.T) {
 			if tc.withDrainer {
 				options = append(options, WithCodeDrainer(drainer))
 			}
-			router, err := NewGatewayRouter(s, cfg, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil), options...)
+			router, err := NewGatewayRouter(sandboxStore, cfg, registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(sandboxStore, nil), options...)
 			if err != nil {
 				t.Fatalf("create gateway router: %v", err)
 			}

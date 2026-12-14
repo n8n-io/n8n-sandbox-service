@@ -66,64 +66,64 @@ func allValidCodeGroups(groups []string) bool {
 // the code sandboxes of the caller's tenant that have one of the groups
 // draining, gives them to drainer and answers 202. It does not wait for the
 // drains.
-func handleDrainCodeSandboxGroups(s codeDrainStore, drainer *CodeDrainer) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		tenantID, ok := requireCodeSandboxTenant(w, r)
+func handleDrainCodeSandboxGroups(sandboxStore codeDrainStore, drainer *CodeDrainer) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		tenantID, ok := requireCodeSandboxTenant(writer, request)
 		if !ok {
 			return
 		}
-		groups, ok := readCodeDrainGroups(w, r)
+		groups, ok := readCodeDrainGroups(writer, request)
 		if !ok {
 			return
 		}
-		records, err := makeGroupsDraining(r.Context(), s, tenantID, groups)
+		records, err := makeGroupsDraining(request.Context(), sandboxStore, tenantID, groups)
 		if err != nil {
-			slog.ErrorContext(r.Context(), "drain code sandbox groups failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "failed to drain the sandboxes")
+			slog.ErrorContext(request.Context(), "drain code sandbox groups failed", "error", err)
+			writeError(writer, http.StatusInternalServerError, "failed to drain the sandboxes")
 			return
 		}
-		obs.FieldsFrom(r.Context()).Add("sandbox_ids", sandboxIDs(records))
+		obs.FieldsFrom(request.Context()).Add("sandbox_ids", sandboxIDs(records))
 		drainer.Drain(records)
-		w.WriteHeader(http.StatusAccepted)
+		writer.WriteHeader(http.StatusAccepted)
 	}
 }
 
 // sandboxIDs returns the id of each of records.
 func sandboxIDs(records []*store.SandboxRecord) []string {
 	ids := make([]string, len(records))
-	for i, rec := range records {
-		ids[i] = rec.ID
+	for index, rec := range records {
+		ids[index] = rec.ID
 	}
 	return ids
 }
 
-// readCodeDrainGroups returns the groups of the drain request r. It answers
+// readCodeDrainGroups returns the groups of the drain request. It answers
 // 400 for a body that is not a valid drain request. Then ok is false.
-func readCodeDrainGroups(w http.ResponseWriter, r *http.Request) (groups []string, ok bool) {
-	var req drainCodeSandboxGroupsRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCodeDrainBody))
+func readCodeDrainGroups(writer http.ResponseWriter, request *http.Request) (groups []string, ok bool) {
+	var drainRequest drainCodeSandboxGroupsRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(writer, request.Body, maxCodeDrainBody))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+	if err := decoder.Decode(&drainRequest); err != nil {
+		writeError(writer, http.StatusBadRequest, "invalid request body")
 		return nil, false
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		writeError(writer, http.StatusBadRequest, "invalid request body")
 		return nil, false
 	}
-	if err := req.validate(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if err := drainRequest.validate(); err != nil {
+		writeError(writer, http.StatusBadRequest, err.Error())
 		return nil, false
 	}
-	return req.Groups, true
+	return drainRequest.Groups, true
 }
 
 // makeGroupsDraining makes the code sandboxes of the tenant that have one of
 // groups draining from now, and returns them. It goes on when ctx is
 // cancelled, because a sandbox that it makes draining and does not return
 // gets no drain. It stops after codeDrainStoreTimeout.
-func makeGroupsDraining(ctx context.Context, s codeDrainStore, tenantID string, groups []string) ([]*store.SandboxRecord, error) {
+func makeGroupsDraining(ctx context.Context, sandboxStore codeDrainStore, tenantID string, groups []string) ([]*store.SandboxRecord, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), codeDrainStoreTimeout)
 	defer cancel()
-	return s.SetCodeSandboxGroupsDraining(ctx, tenantID, groups, time.Now().Unix())
+	return sandboxStore.SetCodeSandboxGroupsDraining(ctx, tenantID, groups, time.Now().Unix())
 }
