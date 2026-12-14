@@ -132,7 +132,7 @@ jobs:
           TARBALL: ${{ steps.meta.outputs.tarball }}
         run: |
           SANDBOX_IMAGE_REF="ghcr.io/n8n-io/n8n-sandbox-service-sandbox-dev@${SANDBOX_DIGEST}" \
-            ./scripts/package-firecracker-golden-build.sh \
+            ./scripts/firecracker.ee/package-golden-build.sh \
             --version "${VERSION}" \
             --output "${TARBALL}"
 

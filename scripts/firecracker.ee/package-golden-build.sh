@@ -2,7 +2,7 @@
 # Packages the Firecracker golden-build scripts and manifest for GitHub Release assets.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 VERSION=""
 OUTPUT=""
 
@@ -89,7 +89,7 @@ trap 'rm -rf "$WORKDIR"' EXIT
 BUNDLE="${WORKDIR}/firecracker-golden-build"
 mkdir -p "${BUNDLE}/scripts" "${BUNDLE}/bin"
 
-cp "${ROOT}/scripts/firecracker-golden-build/README.md" "${BUNDLE}/README.md"
+cp "${FC_SCRIPTS}/golden-build-README.md" "${BUNDLE}/README.md"
 install -m 0755 "${FC_SCRIPTS}/create-golden-snapshot.sh" "${BUNDLE}/scripts/"
 install -m 0755 "${FC_SCRIPTS}/build-rootfs-template.sh" "${BUNDLE}/scripts/"
 install -m 0755 "${FC_SCRIPTS}/configure-host-nat.sh" "${BUNDLE}/scripts/"
