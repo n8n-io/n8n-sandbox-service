@@ -1,0 +1,19 @@
+internal/api/handlers_code_delete.go
+  s_8cf6dcbc33b876::t_1afec41ce8a917 162-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "50a3cfbeee88cb75fe1cce993763407d3879c1f7",
+  "prompts": {},
+  "sessions": {
+    "s_8cf6dcbc33b876": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a532d7f9-059b-4c0c-b901-01996156c1ec",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
