@@ -80,6 +80,16 @@ type admittedTask struct {
 	deleteRequested bool // a DELETE asked to remove the outputs before they were final
 }
 
+func newTask(spec taskSpec, registry *taskRegistry) *admittedTask {
+	return &admittedTask{
+		id:       spec.TaskID,
+		spec:     spec,
+		registry: registry,
+		ended:    make(chan struct{}),
+		state:    taskReserved,
+	}
+}
+
 // reserve registers a new task. It rejects IDs that are already registered.
 func (r *taskRegistry) reserve(spec taskSpec) (*admittedTask, error) {
 	r.mu.Lock()
@@ -87,9 +97,9 @@ func (r *taskRegistry) reserve(spec taskSpec) (*admittedTask, error) {
 	if _, exists := r.tasksByID[spec.TaskID]; exists {
 		return nil, errDuplicateTask
 	}
-	t := &admittedTask{id: spec.TaskID, spec: spec, registry: r, ended: make(chan struct{})}
-	r.tasksByID[spec.TaskID] = t
-	return t, nil
+	task := newTask(spec, r)
+	r.tasksByID[task.id] = task
+	return task, nil
 }
 
 // requestDelete returns a channel only if DELETE must wait for the handler.
