@@ -166,7 +166,7 @@ jobs:
         run: |
           SANDBOX_IMAGE_REF="n8nio/n8n-sandbox-service-sandbox@${SANDBOX_DIGEST}" \
           CODE_BASE_IMAGE_REF="n8nio/n8n-sandbox-service-code-base@${CODE_BASE_DIGEST}" \
-            ./scripts/package-firecracker-golden-build.sh \
+            ./scripts/firecracker.ee/package-golden-build.sh \
             --version "${VERSION}" \
             --output "dist/firecracker-golden-build-${VERSION}.tar.gz"
 

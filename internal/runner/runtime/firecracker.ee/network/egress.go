@@ -14,11 +14,11 @@ import (
 // traverses it, and guest DNS goes to public resolvers, so the rule covers it.
 // Teardown deletes the namespace, so there is nothing to undo.
 func BlockEgressScript(slot int, tapDevice string) string {
-	q := shellquote.Quote
+	quote := shellquote.Quote
 	if tapDevice == "" {
 		tapDevice = defaultTapIface
 	}
-	netns, tap := q(NetnsName(slot)), q(tapDevice)
+	netns, tap := quote(NetnsName(slot)), quote(tapDevice)
 	return fmt.Sprintf(`set -eu
 ip netns exec %s iptables -w 5 -C FORWARD -i %s -j DROP 2>/dev/null \
   || ip netns exec %s iptables -w 5 -I FORWARD 1 -i %s -j DROP
@@ -28,16 +28,16 @@ ip netns exec %s iptables -w 5 -C FORWARD -i %s -j DROP 2>/dev/null \
 // forwardEgressRules returns iptables FORWARD rules applied inside a sandbox
 // netns to block guest egress to private IPv4 ranges.
 func forwardEgressRules(netns, tapIface string) []string {
-	q := shellquote.Quote
+	quote := shellquote.Quote
 	lines := []string{
 		fmt.Sprintf("ip netns exec %s iptables -w 5 -A FORWARD -i %s -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
-			q(netns), q(tapIface)),
+			quote(netns), quote(tapIface)),
 	}
 	for _, cidr := range netpolicy.PrivateRangesV4 {
 		lines = append(lines, fmt.Sprintf("ip netns exec %s iptables -w 5 -A FORWARD -i %s -d %s -j DROP",
-			q(netns), q(tapIface), q(cidr)))
+			quote(netns), quote(tapIface), quote(cidr)))
 	}
 	lines = append(lines, fmt.Sprintf("ip netns exec %s iptables -w 5 -A FORWARD -i %s -j ACCEPT",
-		q(netns), q(tapIface)))
+		quote(netns), quote(tapIface)))
 	return lines
 }

@@ -30,24 +30,24 @@ func TestSandboxProxyRefusesRunnerRedirect(t *testing.T) {
 	)
 	// Long enough that logging it uncapped would be visible in the event.
 	location := "https://attacker.example/" + strings.Repeat("a", 4096)
-	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		upstreamHits.Add(1)
-		w.Header().Set("Location", location)
-		w.WriteHeader(int(status.Load()))
-		_, _ = w.Write([]byte("moved"))
+		writer.Header().Set("Location", location)
+		writer.WriteHeader(int(status.Load()))
+		_, _ = writer.Write([]byte("moved"))
 	}))
 	defer runner.Close()
 
-	router, s, activity := newActivityTestGateway(t, "admin-key")
+	router, sandboxStore, activity := newActivityTestGateway(t, "admin-key")
 	sid := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: 1, RunnerHTTPBase: runner.URL,
 		Kind: store.KindGeneral,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
 
-	for i, code := range []int{301, 302, 303, 307, 308} {
+	for index, code := range []int{301, 302, 303, 307, 308} {
 		status.Store(int32(code))
 		req := httptest.NewRequest(http.MethodGet, "/sandboxes/"+sid+"/files", nil)
 		req.Header.Set("X-Api-Key", "admin-key")
@@ -64,15 +64,15 @@ func TestSandboxProxyRefusesRunnerRedirect(t *testing.T) {
 		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil || body.Error != errRunnerRedirect.Error() {
 			t.Errorf("runner %d: unexpected body %s (err=%v)", code, rr.Body.String(), err)
 		}
-		if hits := upstreamHits.Load(); hits != int64(i+1) {
-			t.Fatalf("runner %d: expected %d upstream requests, got %d", code, i+1, hits)
+		if hits := upstreamHits.Load(); hits != int64(index+1) {
+			t.Fatalf("runner %d: expected %d upstream requests, got %d", code, index+1, hits)
 		}
 	}
 
 	// The refusal must not count as activity, or a retrying client would keep
 	// the idle sweeper from ever reclaiming a sandbox on a misbehaving runner.
 	activity.write()
-	rec, err := s.GetAnyKind(sid)
+	rec, err := sandboxStore.GetAnyKind(sid)
 	if err != nil || rec == nil {
 		t.Fatalf("get sandbox: rec=%v err=%v", rec, err)
 	}
@@ -112,20 +112,20 @@ func TestRunnerProxyNotesPeerCertificateOfRedirect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("server key pair: %v", err)
 	}
-	runner := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Location", "https://attacker.example/")
-		w.WriteHeader(http.StatusFound)
+	runner := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Location", "https://attacker.example/")
+		writer.WriteHeader(http.StatusFound)
 	}))
 	runner.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	runner.StartTLS()
 	defer runner.Close()
 
-	u, err := url.Parse(runner.URL)
+	targetURL, err := url.Parse(runner.URL)
 	if err != nil {
 		t.Fatalf("parse runner url: %v", err)
 	}
 	rr := httptest.NewRecorder()
-	newRunnerReverseProxy(u, "", runner.Client().Transport, nil).
+	newRunnerReverseProxy(targetURL, "", runner.Client().Transport, nil).
 		ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/files", nil))
 
 	if rr.Code != http.StatusBadGateway {

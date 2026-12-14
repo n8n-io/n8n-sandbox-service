@@ -26,22 +26,22 @@ var refusal = runnerctl.CapacityRefusal("firecracker runner capacity exhausted")
 // that order.
 func newPlacementTestGateway(t *testing.T, fakes ...*fakeSandboxControl) (http.Handler, store.SandboxStore, *metrics.APIRecorder) {
 	t.Helper()
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg := idleSweepConfig()
 	cfg.APIKeys = map[string]struct{}{"admin-key": {}}
 	cfg.MaxFileBytes = 1024
 	cfg.DefaultMaxSandboxes = 50
 
 	reg := registry.New(45 * time.Second)
-	for i, fake := range fakes {
-		reg.Upsert(fmt.Sprintf("runner-%d", i+1), "https://127.0.0.1:9", startFakeRunnerControl(t, fake), true, false, 10, 0, 0)
+	for index, fake := range fakes {
+		reg.Upsert(fmt.Sprintf("runner-%d", index+1), "https://127.0.0.1:9", startFakeRunnerControl(t, fake), true, false, 10, 0, 0)
 	}
 	rec := metrics.NewAPIRecorder(true)
-	router, err := NewGatewayRouter(s, cfg, reg, rec, NewActivityRecorder(s, nil))
+	router, err := NewGatewayRouter(sandboxStore, cfg, reg, rec, NewActivityRecorder(sandboxStore, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
-	return router, s, rec
+	return router, sandboxStore, rec
 }
 
 func assertPlacements(t *testing.T, rec *metrics.APIRecorder, want map[string]float64) {
@@ -72,10 +72,10 @@ func assertNoCapacity(t *testing.T, rr *httptest.ResponseRecorder) {
 	}
 }
 
-func assertNothingStored(t *testing.T, s store.SandboxStore) {
+func assertNothingStored(t *testing.T, sandboxStore store.SandboxStore) {
 	t.Helper()
-	if n, err := s.Count(store.KindFilter(store.AllKinds()...)); err != nil || n != 0 {
-		t.Fatalf("stored %d sandboxes (err=%v), want none", n, err)
+	if sandboxCount, err := sandboxStore.Count(store.KindFilter(store.AllKinds()...)); err != nil || sandboxCount != 0 {
+		t.Fatalf("stored %d sandboxes (err=%v), want none", sandboxCount, err)
 	}
 }
 
@@ -85,7 +85,7 @@ func TestCreateSandboxRetriesRefusedCreateOnNextRunner(t *testing.T) {
 	logs := captureLogs(t)
 	full := &fakeSandboxControl{createErr: refusal}
 	free := &fakeSandboxControl{}
-	router, s, rec := newPlacementTestGateway(t, full, free)
+	router, sandboxStore, rec := newPlacementTestGateway(t, full, free)
 
 	rr := postCreateSandbox(t, router, "admin-key", "")
 	if rr.Code != http.StatusCreated {
@@ -95,7 +95,7 @@ func TestCreateSandboxRetriesRefusedCreateOnNextRunner(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if stored, err := s.GetAnyKind(resp.ID); err != nil || stored == nil || stored.RunnerID != "runner-2" {
+	if stored, err := sandboxStore.GetAnyKind(resp.ID); err != nil || stored == nil || stored.RunnerID != "runner-2" {
 		t.Fatalf("stored row = %+v err=%v, want it on runner-2", stored, err)
 	}
 	if full.creates() != 1 || free.creates() != 1 {
@@ -120,30 +120,30 @@ func TestCreateSandboxRetriesRefusedCreateOnNextRunner(t *testing.T) {
 
 func TestCreateSandboxEveryRunnerRefuses(t *testing.T) {
 	fakes := []*fakeSandboxControl{{createErr: refusal}, {createErr: refusal}, {createErr: refusal}, {createErr: refusal}}
-	router, s, rec := newPlacementTestGateway(t, fakes...)
+	router, sandboxStore, rec := newPlacementTestGateway(t, fakes...)
 
 	assertNoCapacity(t, postCreateSandbox(t, router, "admin-key", ""))
-	for i, fake := range fakes {
+	for index, fake := range fakes {
 		want := 1
-		if i >= createPlacementAttempts {
+		if index >= createPlacementAttempts {
 			want = 0
 		}
 		if got := fake.creates(); got != want {
-			t.Errorf("runner-%d creates = %d, want %d", i+1, got, want)
+			t.Errorf("runner-%d creates = %d, want %d", index+1, got, want)
 		}
 		if _, deleted := fake.calls(); len(deleted) != 0 {
-			t.Errorf("runner-%d deletes = %v, want none", i+1, deleted)
+			t.Errorf("runner-%d deletes = %v, want none", index+1, deleted)
 		}
 	}
-	assertNothingStored(t, s)
+	assertNothingStored(t, sandboxStore)
 	assertPlacements(t, rec, map[string]float64{metrics.PlacementExhausted: 1})
 }
 
 func TestCreateSandboxNoEligibleRunner(t *testing.T) {
-	router, s, rec := newPlacementTestGateway(t)
+	router, sandboxStore, rec := newPlacementTestGateway(t)
 
 	assertNoCapacity(t, postCreateSandbox(t, router, "admin-key", ""))
-	assertNothingStored(t, s)
+	assertNothingStored(t, sandboxStore)
 	assertPlacements(t, rec, map[string]float64{metrics.PlacementNoRunner: 1})
 }
 
@@ -156,7 +156,7 @@ func TestCreateSandboxRunnerErrorIsNotRetried(t *testing.T) {
 		t.Run(code.String(), func(t *testing.T) {
 			failing := &fakeSandboxControl{createErr: status.Error(code, "boom")}
 			free := &fakeSandboxControl{}
-			router, s, rec := newPlacementTestGateway(t, failing, free)
+			router, sandboxStore, rec := newPlacementTestGateway(t, failing, free)
 
 			rr := postCreateSandbox(t, router, "admin-key", "")
 			if rr.Code != http.StatusInternalServerError {
@@ -165,7 +165,7 @@ func TestCreateSandboxRunnerErrorIsNotRetried(t *testing.T) {
 			if free.creates() != 0 {
 				t.Fatalf("second runner creates = %d, want none", free.creates())
 			}
-			assertNothingStored(t, s)
+			assertNothingStored(t, sandboxStore)
 			assertPlacements(t, rec, map[string]float64{metrics.PlacementFirstChoice: 1})
 		})
 	}
@@ -178,13 +178,13 @@ func TestCreateSandboxPlacementStopsAtBudget(t *testing.T) {
 
 	slow := &fakeSandboxControl{createErr: refusal, createHook: func(context.Context) { time.Sleep(50 * time.Millisecond) }}
 	free := &fakeSandboxControl{}
-	router, s, rec := newPlacementTestGateway(t, slow, free)
+	router, sandboxStore, rec := newPlacementTestGateway(t, slow, free)
 
 	assertNoCapacity(t, postCreateSandbox(t, router, "admin-key", ""))
 	if free.creates() != 0 {
 		t.Fatalf("second runner creates = %d, want none once the budget is spent", free.creates())
 	}
-	assertNothingStored(t, s)
+	assertNothingStored(t, sandboxStore)
 	assertPlacements(t, rec, map[string]float64{metrics.PlacementExhausted: 1})
 }
 
@@ -195,7 +195,7 @@ func TestCreateSandboxPlacementStopsForGoneClient(t *testing.T) {
 	defer disconnect()
 	full := &fakeSandboxControl{createErr: refusal, createHook: func(context.Context) { disconnect() }}
 	free := &fakeSandboxControl{}
-	router, s, rec := newPlacementTestGateway(t, full, free)
+	router, sandboxStore, rec := newPlacementTestGateway(t, full, free)
 
 	req := httptest.NewRequest(http.MethodPost, "/sandboxes", nil).WithContext(ctx)
 	req.Header.Set("X-Api-Key", "admin-key")
@@ -204,6 +204,6 @@ func TestCreateSandboxPlacementStopsForGoneClient(t *testing.T) {
 	if free.creates() != 0 {
 		t.Fatalf("second runner creates = %d, want none for a client that has gone", free.creates())
 	}
-	assertNothingStored(t, s)
+	assertNothingStored(t, sandboxStore)
 	assertPlacements(t, rec, map[string]float64{metrics.PlacementExhausted: 1})
 }

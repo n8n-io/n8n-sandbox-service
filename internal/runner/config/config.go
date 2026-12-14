@@ -146,30 +146,30 @@ type Config struct {
 	CodeMaxMemoryMB int64
 }
 
-func validateHostPort(v string) error {
-	host, port, err := net.SplitHostPort(strings.TrimSpace(v))
+func validateHostPort(value string) error {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(value))
 	if err != nil {
 		return err
 	}
 	if strings.TrimSpace(host) == "" {
 		return fmt.Errorf("host is empty")
 	}
-	p, err := strconv.Atoi(port)
-	if err != nil || p <= 0 || p > 65535 {
+	portNumber, err := strconv.Atoi(port)
+	if err != nil || portNumber <= 0 || portNumber > 65535 {
 		return fmt.Errorf("invalid port %q", port)
 	}
 	return nil
 }
 
-func validateListenAddr(v string) error {
-	host, port, err := net.SplitHostPort(strings.TrimSpace(v))
+func validateListenAddr(value string) error {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(value))
 	if err != nil {
 		return err
 	}
 	// listen host may be empty (":9091"), loopback, or explicit interface
 	_ = host
-	p, err := strconv.Atoi(port)
-	if err != nil || p <= 0 || p > 65535 {
+	portNumber, err := strconv.Atoi(port)
+	if err != nil || portNumber <= 0 || portNumber > 65535 {
 		return fmt.Errorf("invalid port %q", port)
 	}
 	return nil
@@ -183,22 +183,22 @@ func (c *Config) ResolvedControlGRPCAdvertiseAddr() string {
 	if adv := strings.TrimSpace(c.ControlGRPCAdvertiseAddr); adv != "" {
 		return adv
 	}
-	u, err := url.Parse(c.RunnerHTTPBaseURL)
-	if err != nil || u.Hostname() == "" {
+	baseURL, err := url.Parse(c.RunnerHTTPBaseURL)
+	if err != nil || baseURL.Hostname() == "" {
 		return ""
 	}
-	host := u.Hostname()
+	host := baseURL.Hostname()
 	port := "9091"
-	if _, p, err := net.SplitHostPort(c.ControlGRPCListenAddr); err == nil && p != "" {
-		port = p
+	if _, listenPort, err := net.SplitHostPort(c.ControlGRPCListenAddr); err == nil && listenPort != "" {
+		port = listenPort
 	}
 	return net.JoinHostPort(host, port)
 }
 
 func loadSandboxKinds(cfg *Config) error {
 	kinds, err := runnerruntime.ParseKinds(defaultSandboxKinds)
-	if v := envvar.Get("SANDBOX_RUNNER_SANDBOX_KINDS"); v != "" {
-		kinds, err = runnerruntime.ParseKinds(v)
+	if value := envvar.Get("SANDBOX_RUNNER_SANDBOX_KINDS"); value != "" {
+		kinds, err = runnerruntime.ParseKinds(value)
 	}
 	if err != nil {
 		return fmt.Errorf("SANDBOX_RUNNER_SANDBOX_KINDS: %w", err)
@@ -238,13 +238,13 @@ func Load() (*Config, error) {
 		VolumeFetchTimeout:    defaultVolumeFetchTimeout,
 	}
 
-	if h, err := os.Hostname(); err == nil && h != "" {
-		cfg.RunnerID = h
+	if hostname, err := os.Hostname(); err == nil && hostname != "" {
+		cfg.RunnerID = hostname
 	}
 
 	// SANDBOX_RUNNER_LOG_LEVEL (optional)
-	if v := envvar.Get("SANDBOX_RUNNER_LOG_LEVEL"); v != "" {
-		lvl, err := logging.ParseLevel(v)
+	if value := envvar.Get("SANDBOX_RUNNER_LOG_LEVEL"); value != "" {
+		lvl, err := logging.ParseLevel(value)
 		if err != nil {
 			return nil, fmt.Errorf("SANDBOX_RUNNER_LOG_LEVEL: %w", err)
 		}
@@ -257,10 +257,10 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("SANDBOX_RUNNER_API_KEYS must be set")
 	}
 	cfg.APIKeys = make(map[string]struct{})
-	for k := range strings.SplitSeq(rawKeys, ",") {
-		k = strings.TrimSpace(k)
-		if k != "" {
-			cfg.APIKeys[k] = struct{}{}
+	for rawKey := range strings.SplitSeq(rawKeys, ",") {
+		rawKey = strings.TrimSpace(rawKey)
+		if rawKey != "" {
+			cfg.APIKeys[rawKey] = struct{}{}
 		}
 	}
 	if len(cfg.APIKeys) == 0 {
@@ -311,14 +311,14 @@ func Load() (*Config, error) {
 
 	// A request that leaves timeout_ms out runs for the daemon's default, so a
 	// cap below that default would not hold for it.
-	if v := envvar.Get("SANDBOX_RUNNER_MAX_EXEC_TIMEOUT"); v != "" {
-		d, err := time.ParseDuration(v)
+	if value := envvar.Get("SANDBOX_RUNNER_MAX_EXEC_TIMEOUT"); value != "" {
+		duration, err := time.ParseDuration(value)
 		// A value that rounds down to zero, such as 0.5ns, is not a request for no limit.
-		roundedToZero := d == 0 && strings.ContainsAny(v, "123456789")
-		if err != nil || d < 0 || roundedToZero || (d > 0 && d < daemon.DefaultExecTimeout) {
-			return nil, fmt.Errorf("SANDBOX_RUNNER_MAX_EXEC_TIMEOUT must be 0 or a duration of at least %s (the default exec timeout), got %q", daemon.DefaultExecTimeout, v)
+		roundedToZero := duration == 0 && strings.ContainsAny(value, "123456789")
+		if err != nil || duration < 0 || roundedToZero || (duration > 0 && duration < daemon.DefaultExecTimeout) {
+			return nil, fmt.Errorf("SANDBOX_RUNNER_MAX_EXEC_TIMEOUT must be 0 or a duration of at least %s (the default exec timeout), got %q", daemon.DefaultExecTimeout, value)
 		}
-		cfg.MaxExecTimeout = d
+		cfg.MaxExecTimeout = duration
 	}
 
 	cfg.APIGRPCAddr = envvar.Get("SANDBOX_RUNNER_API_GRPC_ADDR")
@@ -367,23 +367,23 @@ func Load() (*Config, error) {
 	// scheme https and no host, and either would leave the runner advertising
 	// an address nothing can dial and no host to derive the control gRPC
 	// advertise address from.
-	u, err := url.Parse(cfg.RunnerHTTPBaseURL)
+	baseURL, err := url.Parse(cfg.RunnerHTTPBaseURL)
 	// http:// is upgraded rather than refused. Deployments written before the
 	// listener served TLS still carry it, and refusing here exits before
 	// registration, so the operator sees a runner missing from the API rather
 	// than a scheme they can fix. Only the scheme changes, so certificate
 	// coverage is unaffected: a host the runner's certificate does not cover
 	// fails the first request with a TLS error either way.
-	if err == nil && u.Host != "" && strings.EqualFold(u.Scheme, "http") {
-		u.Scheme = "https"
+	if err == nil && baseURL.Host != "" && strings.EqualFold(baseURL.Scheme, "http") {
+		baseURL.Scheme = "https"
 		slog.Warn(
 			"SANDBOX_RUNNER_HTTP_BASE_URL uses http://, which the runner HTTP listener does not serve; advertising https:// instead. Update the configuration.",
 			"configured", cfg.RunnerHTTPBaseURL,
-			"advertising", u.String(),
+			"advertising", baseURL.String(),
 		)
-		cfg.RunnerHTTPBaseURL = u.String()
+		cfg.RunnerHTTPBaseURL = baseURL.String()
 	}
-	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" {
+	if err != nil || !strings.EqualFold(baseURL.Scheme, "https") || baseURL.Hostname() == "" {
 		return nil, fmt.Errorf("SANDBOX_RUNNER_HTTP_BASE_URL must be an https:// URL with a host, got %q", cfg.RunnerHTTPBaseURL)
 	}
 

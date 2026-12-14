@@ -19,32 +19,32 @@ import (
 
 // handleDeleteCodeSandbox handles DELETE /code/sandboxes/{id}. It deletes the
 // sandbox, draining or not, and stops all its tasks.
-func handleDeleteCodeSandbox(s codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+func handleDeleteCodeSandbox(sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
 		success := false
 		defer func() { mrec.ObserveSandboxOp(metrics.OpDelete, success) }()
 
-		id := r.PathValue("id")
+		id := request.PathValue("id")
 		if !isValidUUID(id) {
-			writeError(w, http.StatusBadRequest, "invalid sandbox id")
+			writeError(writer, http.StatusBadRequest, "invalid sandbox id")
 			return
 		}
-		obs.FieldsFrom(r.Context()).Add("sandbox_id", id)
+		obs.FieldsFrom(request.Context()).Add("sandbox_id", id)
 
-		deleted, err := deleteCodeSandbox(r.Context(), s, reg, cfg, id, func(rec *store.SandboxRecord) bool {
-			return canAccessSandbox(r, rec)
+		deleted, err := deleteCodeSandbox(request.Context(), sandboxStore, reg, cfg, id, func(rec *store.SandboxRecord) bool {
+			return canAccessSandbox(request, rec)
 		})
 		if err != nil {
-			writeCodeDeleteError(w, err)
+			writeCodeDeleteError(writer, err)
 			return
 		}
 		if !deleted {
 			// The same 404 for missing and inaccessible sandboxes, so a
 			// tenant cannot find the sandboxes of other tenants.
-			writeError(w, http.StatusNotFound, "sandbox not found")
+			writeError(writer, http.StatusNotFound, "sandbox not found")
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 		success = true
 	}
 }
@@ -53,14 +53,14 @@ func handleDeleteCodeSandbox(s codeSandboxStore, reg registry.RunnerRegistry, cf
 // It deletes all code sandboxes of the caller's tenant that have the name,
 // draining ones too, and stops all their tasks. It tries each sandbox even
 // when one fails, so a retry has less left to do.
-func handleDeleteCodeSandboxByName(s codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+func handleDeleteCodeSandboxByName(sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
 		success := false
 		defer func() { mrec.ObserveSandboxOp(metrics.OpDelete, success) }()
 
-		authID, ok := authFromContext(r.Context())
+		authID, ok := authFromContext(request.Context())
 		if !ok {
-			writeError(w, http.StatusUnauthorized, "invalid API key")
+			writeError(writer, http.StatusUnauthorized, "invalid API key")
 			return
 		}
 		// Admin keys share the admin pseudo-tenant, which must never apply to
@@ -71,26 +71,26 @@ func handleDeleteCodeSandboxByName(s codeSandboxStore, reg registry.RunnerRegist
 		case roleTenant:
 			tenantID = authID.TenantID
 		default:
-			writeError(w, http.StatusForbidden, "sandbox access requires an admin or tenant API key")
+			writeError(writer, http.StatusForbidden, "sandbox access requires an admin or tenant API key")
 			return
 		}
 
-		name := r.PathValue("name")
+		name := request.PathValue("name")
 		if !isValidCodeName(name) {
-			writeError(w, http.StatusBadRequest, "invalid name")
+			writeError(writer, http.StatusBadRequest, "invalid name")
 			return
 		}
 
-		recs, err := s.ListCodeSandboxesByName(tenantID, name)
+		recs, err := sandboxStore.ListCodeSandboxesByName(tenantID, name)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
 
 		var deletedIDs []string
 		var firstErr error
 		for _, found := range recs {
-			if err := r.Context().Err(); err != nil {
+			if err := request.Context().Err(); err != nil {
 				// The client has gone. The deletes that started are done. Do
 				// not report success, because sandboxes can remain.
 				if firstErr == nil {
@@ -98,11 +98,11 @@ func handleDeleteCodeSandboxByName(s codeSandboxStore, reg registry.RunnerRegist
 				}
 				break
 			}
-			deleted, err := deleteCodeSandbox(r.Context(), s, reg, cfg, found.ID, func(rec *store.SandboxRecord) bool {
+			deleted, err := deleteCodeSandbox(request.Context(), sandboxStore, reg, cfg, found.ID, func(rec *store.SandboxRecord) bool {
 				return rec.TenantID == tenantID && rec.Name == name
 			})
 			if err != nil {
-				slog.ErrorContext(r.Context(), "delete code sandbox by name failed",
+				slog.ErrorContext(request.Context(), "delete code sandbox by name failed",
 					"sandbox_id", found.ID, "runner_id", found.RunnerID, "error", err)
 				if firstErr == nil {
 					firstErr = err
@@ -113,27 +113,27 @@ func handleDeleteCodeSandboxByName(s codeSandboxStore, reg registry.RunnerRegist
 				deletedIDs = append(deletedIDs, found.ID)
 			}
 		}
-		obs.FieldsFrom(r.Context()).Add("sandbox_ids", deletedIDs)
+		obs.FieldsFrom(request.Context()).Add("sandbox_ids", deletedIDs)
 		if firstErr != nil {
-			writeCodeDeleteError(w, firstErr)
+			writeCodeDeleteError(writer, firstErr)
 			return
 		}
 		if len(deletedIDs) == 0 {
-			writeError(w, http.StatusNotFound, "sandbox not found")
+			writeError(writer, http.StatusNotFound, "sandbox not found")
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 		success = true
 	}
 }
 
-func writeCodeDeleteError(w http.ResponseWriter, err error) {
+func writeCodeDeleteError(writer http.ResponseWriter, err error) {
 	var runnerErr *codeRunnerDeleteError
 	if errors.As(err, &runnerErr) {
-		writeError(w, http.StatusBadGateway, "failed to delete sandbox: "+runnerErr.err.Error())
+		writeError(writer, http.StatusBadGateway, "failed to delete sandbox: "+runnerErr.err.Error())
 		return
 	}
-	writeError(w, http.StatusInternalServerError, err.Error())
+	writeError(writer, http.StatusInternalServerError, err.Error())
 }
 
 // codeRunnerDeleteError is a failed delete of a code sandbox on its runner.
@@ -149,13 +149,13 @@ func (e *codeRunnerDeleteError) Unwrap() error { return e.err }
 // record. It reports whether it deleted the sandbox. Once the delete starts,
 // it goes on without ctx's cancellation, so a caller that goes away does not
 // leave the sandbox half deleted. ctx's deadline still applies.
-func deleteCodeSandbox(ctx context.Context, s codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, id string, shouldDelete func(*store.SandboxRecord) bool) (bool, error) {
-	unlock, err := s.LockSandbox(ctx, id)
+func deleteCodeSandbox(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, id string, shouldDelete func(*store.SandboxRecord) bool) (bool, error) {
+	unlock, err := sandboxStore.LockSandbox(ctx, id)
 	if err != nil {
 		return false, err
 	}
 	defer unlock()
-	rec, err := s.GetCodeSandbox(id)
+	rec, err := sandboxStore.GetCodeSandbox(id)
 	if err != nil {
 		return false, err
 	}
@@ -171,7 +171,7 @@ func deleteCodeSandbox(ctx context.Context, s codeSandboxStore, reg registry.Run
 	if err := runnerctl.DeleteSandbox(deleteCtx, resolveControlAddr(rec, reg), cfg.RunnerAPIKey, runnerControlTLS(cfg), rec.ID); err != nil {
 		return false, &codeRunnerDeleteError{err: err}
 	}
-	if err := s.Delete(rec.ID); err != nil {
+	if err := sandboxStore.Delete(rec.ID); err != nil {
 		return false, err
 	}
 	return true, nil

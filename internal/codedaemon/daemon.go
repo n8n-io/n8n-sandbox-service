@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"sync"
 	"time"
 )
 
@@ -16,11 +15,7 @@ type Daemon struct {
 	cfg   Config
 	lanes chan struct{} // One token per occupied lane; capacity is the lane limit.
 
-	tasksMu       sync.Mutex
-	taskStateByID map[string]taskState
-	// Closed when the terminal event of a taskPublishing task has been sent.
-	publishedByTaskID map[string]chan struct{}
-
+	tasks      taskRegistry
 	supervisor *supervisor
 	outputs    outputStore
 }
@@ -40,22 +35,22 @@ func New(cfg Config) *Daemon {
 		cfg.RetainedBytes = defaultRetainedBytes
 	}
 	return &Daemon{
-		cfg: cfg, lanes: make(chan struct{}, max(1, cfg.MaxConcurrency)), taskStateByID: make(map[string]taskState),
-		publishedByTaskID: make(map[string]chan struct{}),
-		supervisor:        newSupervisor(cfg),
-		outputs:           outputStore{outputsByTaskID: make(map[string]*retainedOutputs), maxBytes: int64(cfg.RetainedBytes)},
+		cfg: cfg, lanes: make(chan struct{}, max(1, cfg.MaxConcurrency)),
+		tasks:      newTaskRegistry(),
+		supervisor: newSupervisor(cfg),
+		outputs:    outputStore{outputsByTaskID: make(map[string]*retainedOutputs), maxBytes: int64(cfg.RetainedBytes)},
 	}
 }
 
 // Handler registers the runner's routes and applies the client source guard by default.
 func (d *Daemon) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) {
 		if !d.supervisor.isHealthy() {
-			w.WriteHeader(http.StatusServiceUnavailable)
+			writer.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		w.WriteHeader(http.StatusOK)
+		writer.WriteHeader(http.StatusOK)
 	})
 	mux.HandleFunc("POST /tasks", d.handleTask)
 	mux.HandleFunc("DELETE /tasks/{taskId}", d.handleCancel)
@@ -63,14 +58,14 @@ func (d *Daemon) Handler() http.Handler {
 	if d.cfg.AllowLocalClients {
 		return mux
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		// The runner connects from outside the sandbox network namespace.
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		host, _, err := net.SplitHostPort(request.RemoteAddr)
 		if err != nil || isLocalAddress(net.ParseIP(host)) {
-			rejectAdmission(w, r, "local clients are not allowed", http.StatusForbidden)
+			rejectAdmission(writer, request, "local clients are not allowed", http.StatusForbidden)
 			return
 		}
-		mux.ServeHTTP(w, r)
+		mux.ServeHTTP(writer, request)
 	})
 }
 
@@ -92,7 +87,7 @@ func isLocalAddress(ip net.IP) bool {
 		return true
 	}
 	for _, addr := range addrs {
-		if n, ok := addr.(*net.IPNet); ok && n.IP.Equal(ip) {
+		if network, ok := addr.(*net.IPNet); ok && network.IP.Equal(ip) {
 			return true
 		}
 	}

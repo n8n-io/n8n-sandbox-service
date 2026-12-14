@@ -62,14 +62,14 @@ const (
 )
 
 // ParseEgress maps the wire value to an Egress, treating empty as EgressPublic.
-func ParseEgress(s string) (Egress, error) {
-	switch Egress(s) {
+func ParseEgress(text string) (Egress, error) {
+	switch Egress(text) {
 	case "", EgressPublic:
 		return EgressPublic, nil
 	case EgressNone:
 		return EgressNone, nil
 	}
-	return "", fmt.Errorf("invalid egress %q: must be %q or %q", s, EgressPublic, EgressNone)
+	return "", fmt.Errorf("invalid egress %q: must be %q or %q", text, EgressPublic, EgressNone)
 }
 
 // CreateOptions holds optional parameters for sandbox creation. It is also the
@@ -87,11 +87,11 @@ type CreateOptions struct {
 // volumes. Code options need at least codetask.MinSandboxMemoryMB, egress none and
 // exactly its required, shared runtime volume. The runner's maximum memory is
 // checked by the gRPC layer.
-func ParseCreateOptions(s string) (*CreateOptions, error) {
+func ParseCreateOptions(encodedOptions string) (*CreateOptions, error) {
 	opts := &CreateOptions{}
-	if strings.TrimSpace(s) != "" {
+	if strings.TrimSpace(encodedOptions) != "" {
 		// Via &opts so a JSON null shows up as nil rather than as the defaults.
-		if err := json.Unmarshal([]byte(s), &opts); err != nil {
+		if err := json.Unmarshal([]byte(encodedOptions), &opts); err != nil {
 			return nil, err
 		}
 		if opts == nil {

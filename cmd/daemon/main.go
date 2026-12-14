@@ -29,8 +29,8 @@ func main() {
 		buildVolume(params, err)
 	}
 
-	if v := envvar.Get("SANDBOX_DAEMON_LOG_LEVEL"); v != "" {
-		lvl, err := logging.ParseLevel(v)
+	if levelName := envvar.Get("SANDBOX_DAEMON_LOG_LEVEL"); levelName != "" {
+		lvl, err := logging.ParseLevel(levelName)
 		if err != nil {
 			slog.Error("SANDBOX_DAEMON_LOG_LEVEL", "error", err)
 			os.Exit(1)

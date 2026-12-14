@@ -16,9 +16,9 @@ import (
 // main runs the daemon until it exits or receives SIGTERM or SIGINT.
 func main() {
 	level := slog.LevelInfo
-	if v := envvar.Get("CODE_DAEMON_LOG_LEVEL"); v != "" {
+	if levelName := envvar.Get("CODE_DAEMON_LOG_LEVEL"); levelName != "" {
 		var err error
-		level, err = logging.ParseLevel(v)
+		level, err = logging.ParseLevel(levelName)
 		if err != nil {
 			slog.Error("invalid code daemon log level", "error", err)
 			os.Exit(1)

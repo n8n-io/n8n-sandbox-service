@@ -1,7 +1,7 @@
 # =============================================================================
 # Stage 1: Build the runner server binary
 # =============================================================================
-FROM golang:1.27-bookworm AS builder
+FROM golang:1.27.5-bookworm AS builder
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -10,7 +10,7 @@ COPY . .
 
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/runner ./cmd/runner-docker
 
-FROM docker:29.10.1-dind-alpine3.24@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679 AS runner
+FROM docker:29.10.2-dind-alpine3.25@sha256:ff6bd2b68a433ad63bb88db1db2087d0e6d1a5a913b3ca42dfe3cb3bd6475881 AS runner
 
 # The base image no longer ships xfsprogs; start-runner.sh needs mkfs.xfs for
 # the disk-quota storage pool.

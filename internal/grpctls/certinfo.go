@@ -16,26 +16,26 @@ import (
 
 // CertSerial formats a certificate's serial number like `openssl x509 -serial`
 // does, so log lines can be compared with what openssl shows for a file.
-func CertSerial(c *x509.Certificate) string {
-	if c == nil || c.SerialNumber == nil {
+func CertSerial(certificate *x509.Certificate) string {
+	if certificate == nil || certificate.SerialNumber == nil {
 		return ""
 	}
-	return fmt.Sprintf("%X", c.SerialNumber.Bytes())
+	return fmt.Sprintf("%X", certificate.SerialNumber.Bytes())
 }
 
-func fingerprint(c *x509.Certificate) string {
-	sum := sha256.Sum256(c.Raw)
+func fingerprint(certificate *x509.Certificate) string {
+	sum := sha256.Sum256(certificate.Raw)
 	return string(sum[:])
 }
 
 // PeerCertificate returns the leaf certificate the peer of a gRPC call presented
 // in the TLS handshake, or nil.
 func PeerCertificate(ctx context.Context) *x509.Certificate {
-	p, ok := peer.FromContext(ctx)
+	peerInfo, ok := peer.FromContext(ctx)
 	if !ok {
 		return nil
 	}
-	info, ok := p.AuthInfo.(credentials.TLSInfo)
+	info, ok := peerInfo.AuthInfo.(credentials.TLSInfo)
 	if !ok || len(info.State.PeerCertificates) == 0 {
 		return nil
 	}
@@ -47,9 +47,9 @@ func PeerCertificate(ctx context.Context) *x509.Certificate {
 // succeeded: the handshake already authenticated the server. gRPC fills in the
 // peer only once a stream exists, so a call that fails before that notes nothing.
 func NotePeerUnaryClientInterceptor(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
-	var p peer.Peer
-	err := invoker(ctx, method, req, reply, cc, append(opts, grpc.Peer(&p))...)
-	if info, ok := p.AuthInfo.(credentials.TLSInfo); ok && len(info.State.PeerCertificates) > 0 {
+	var peerInfo peer.Peer
+	err := invoker(ctx, method, req, reply, cc, append(opts, grpc.Peer(&peerInfo))...)
+	if info, ok := peerInfo.AuthInfo.(credentials.TLSInfo); ok && len(info.State.PeerCertificates) > 0 {
 		NotePeer(info.State.PeerCertificates[0])
 	}
 	return err
@@ -67,17 +67,17 @@ var seenPeers = struct {
 	fp map[string]string
 }{fp: map[string]string{}}
 
-// NotePeer logs c the first time this process sees it for its subject and
+// NotePeer logs certificate the first time this process sees it for its subject and
 // reports whether it did, so a renewal on the other side of a connection shows
 // up in this process's log. Call it only with the certificate of a peer that
 // completed the handshake and authenticated: tls.Config.VerifyConnection runs
 // before the peer has proven it holds the key.
-func NotePeer(c *x509.Certificate) bool {
-	if c == nil {
+func NotePeer(certificate *x509.Certificate) bool {
+	if certificate == nil {
 		return false
 	}
-	id := c.Subject.String() + "\x00" + c.Issuer.String()
-	fp := fingerprint(c)
+	id := certificate.Subject.String() + "\x00" + certificate.Issuer.String()
+	fp := fingerprint(certificate)
 	seenPeers.mu.Lock()
 	if seenPeers.fp[id] == fp {
 		seenPeers.mu.Unlock()
@@ -90,8 +90,8 @@ func NotePeer(c *x509.Certificate) bool {
 	seenPeers.mu.Unlock()
 
 	slog.Info("tls peer certificate first seen",
-		"subject", c.Subject.CommonName,
-		"serial", CertSerial(c),
-		"not_after", c.NotAfter.UTC().Format(time.RFC3339))
+		"subject", certificate.Subject.CommonName,
+		"serial", CertSerial(certificate),
+		"not_after", certificate.NotAfter.UTC().Format(time.RFC3339))
 	return true
 }

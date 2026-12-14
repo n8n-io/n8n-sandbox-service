@@ -30,21 +30,21 @@ func TestCheckBridgeNetfilter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			p := bridgeNetfilterPaths{
+			paths := bridgeNetfilterPaths{
 				callIPTables: filepath.Join(dir, "bridge-nf-call-iptables"),
 				osRelease:    filepath.Join(dir, "osrelease"),
 			}
 			if tt.content != nil {
-				if err := os.WriteFile(p.callIPTables, []byte(*tt.content), 0o644); err != nil {
+				if err := os.WriteFile(paths.callIPTables, []byte(*tt.content), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if tt.release != nil {
-				if err := os.WriteFile(p.osRelease, []byte(*tt.release), 0o644); err != nil {
+				if err := os.WriteFile(paths.osRelease, []byte(*tt.release), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
-			unverified, err := checkBridgeNetfilter(p, tt.ack)
+			unverified, err := checkBridgeNetfilter(paths, tt.ack)
 			if unverified != tt.wantUnverified {
 				t.Fatalf("checkBridgeNetfilter() unverified = %v, want %v", unverified, tt.wantUnverified)
 			}

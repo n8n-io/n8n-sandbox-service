@@ -13,35 +13,35 @@ import (
 )
 
 func TestAPIRecorderDisabled(t *testing.T) {
-	r := NewAPIRecorder(false)
-	if r.Enabled() {
+	api := NewAPIRecorder(false)
+	if api.Enabled() {
 		t.Fatalf("expected disabled")
 	}
-	if r.Registry() != nil {
+	if api.Registry() != nil {
 		t.Fatalf("expected nil registry")
 	}
 	// All observations must be safe to call and have no effect.
-	r.ObserveHTTP("/x", http.MethodGet, http.StatusOK, time.Millisecond)
-	r.ObserveSandboxOp(OpCreate, true)
-	r.ObserveRequestLimited(LimitTenant)
-	r.ObservePlacement(PlacementRetried)
-	r.SetActiveSandboxes(func() float64 { return 1 })
-	r.SetRunnersRegistered(func() float64 { return 1 })
-	r.AddHTTPInFlight(1)
-	if got := r.RequestsLimitedCount(LimitTenant); got != 0 {
+	api.ObserveHTTP("/x", http.MethodGet, http.StatusOK, time.Millisecond)
+	api.ObserveSandboxOp(OpCreate, true)
+	api.ObserveRequestLimited(LimitTenant)
+	api.ObservePlacement(PlacementRetried)
+	api.SetActiveSandboxes(func() float64 { return 1 })
+	api.SetRunnersRegistered(func() float64 { return 1 })
+	api.AddHTTPInFlight(1)
+	if got := api.RequestsLimitedCount(LimitTenant); got != 0 {
 		t.Errorf("RequestsLimitedCount on a disabled recorder = %v, want 0", got)
 	}
-	if got := r.PlacementCount(PlacementRetried); got != 0 {
+	if got := api.PlacementCount(PlacementRetried); got != 0 {
 		t.Errorf("PlacementCount on a disabled recorder = %v, want 0", got)
 	}
 }
 
 func TestAPIRecorderCountsPlacements(t *testing.T) {
-	r := NewAPIRecorder(true)
-	r.ObservePlacement(PlacementFirstChoice)
-	r.ObservePlacement(PlacementRetried)
-	r.ObservePlacement(PlacementRetried)
-	r.ObservePlacement(PlacementExhausted)
+	api := NewAPIRecorder(true)
+	api.ObservePlacement(PlacementFirstChoice)
+	api.ObservePlacement(PlacementRetried)
+	api.ObservePlacement(PlacementRetried)
+	api.ObservePlacement(PlacementExhausted)
 
 	for result, want := range map[string]float64{
 		PlacementFirstChoice: 1,
@@ -49,11 +49,11 @@ func TestAPIRecorderCountsPlacements(t *testing.T) {
 		PlacementExhausted:   1,
 		PlacementNoRunner:    0,
 	} {
-		if got := r.PlacementCount(result); got != want {
+		if got := api.PlacementCount(result); got != want {
 			t.Errorf("create_placements_total{result=%q} = %v, want %v", result, got, want)
 		}
 	}
-	if body := scrape(t, r.Registry()); !strings.Contains(body, `sandbox_create_placements_total{result="retried",role="api"} 2`) {
+	if body := scrape(t, api.Registry()); !strings.Contains(body, `sandbox_create_placements_total{result="retried",role="api"} 2`) {
 		t.Errorf("scrape body missing the retried placement series:\n%s", body)
 	}
 }
@@ -88,39 +88,39 @@ func TestRecordersCountLimitedRequestsAndInflight(t *testing.T) {
 }
 
 func TestAPIRecorderObservations(t *testing.T) {
-	r := NewAPIRecorder(true)
-	if !r.Enabled() {
+	api := NewAPIRecorder(true)
+	if !api.Enabled() {
 		t.Fatalf("expected enabled")
 	}
 
-	r.ObserveHTTP("/sandboxes/{id}", http.MethodGet, http.StatusOK, 50*time.Millisecond)
-	r.ObserveHTTP("/sandboxes/{id}", http.MethodGet, http.StatusOK, 80*time.Millisecond)
-	r.ObserveSandboxOp(OpCreate, true)
-	r.ObserveSandboxOp(OpCreate, false)
-	r.ObserveSandboxOp(OpDelete, true)
+	api.ObserveHTTP("/sandboxes/{id}", http.MethodGet, http.StatusOK, 50*time.Millisecond)
+	api.ObserveHTTP("/sandboxes/{id}", http.MethodGet, http.StatusOK, 80*time.Millisecond)
+	api.ObserveSandboxOp(OpCreate, true)
+	api.ObserveSandboxOp(OpCreate, false)
+	api.ObserveSandboxOp(OpDelete, true)
 
-	if got := testutil.CollectAndCount(r.httpRequests); got != 1 {
+	if got := testutil.CollectAndCount(api.httpRequests); got != 1 {
 		t.Errorf("http_requests_total series = %d, want 1", got)
 	}
-	if got := testutil.ToFloat64(r.httpRequests.WithLabelValues("/sandboxes/{id}", http.MethodGet, "200")); got != 2 {
+	if got := testutil.ToFloat64(api.httpRequests.WithLabelValues("/sandboxes/{id}", http.MethodGet, "200")); got != 2 {
 		t.Errorf("http_requests_total counter = %v, want 2", got)
 	}
-	if got := testutil.ToFloat64(r.sandboxOps.WithLabelValues(OpCreate, "success")); got != 1 {
+	if got := testutil.ToFloat64(api.sandboxOps.WithLabelValues(OpCreate, "success")); got != 1 {
 		t.Errorf("sandbox_operations_total{create,success} = %v, want 1", got)
 	}
-	if got := testutil.ToFloat64(r.sandboxOps.WithLabelValues(OpCreate, "error")); got != 1 {
+	if got := testutil.ToFloat64(api.sandboxOps.WithLabelValues(OpCreate, "error")); got != 1 {
 		t.Errorf("sandbox_operations_total{create,error} = %v, want 1", got)
 	}
 }
 
 func TestAPIRecorderScrapeIncludesExpectedFamilies(t *testing.T) {
-	r := NewAPIRecorder(true)
-	r.SetActiveSandboxes(func() float64 { return 3 })
-	r.SetRunnersRegistered(func() float64 { return 2 })
-	r.ObserveHTTP("/sandboxes", http.MethodGet, http.StatusOK, 10*time.Millisecond)
-	r.ObserveSandboxOp(OpCreate, true)
+	api := NewAPIRecorder(true)
+	api.SetActiveSandboxes(func() float64 { return 3 })
+	api.SetRunnersRegistered(func() float64 { return 2 })
+	api.ObserveHTTP("/sandboxes", http.MethodGet, http.StatusOK, 10*time.Millisecond)
+	api.ObserveSandboxOp(OpCreate, true)
 
-	body := scrape(t, r.Registry())
+	body := scrape(t, api.Registry())
 	for _, want := range []string{
 		"sandbox_http_requests_total",
 		"sandbox_http_request_duration_seconds",
@@ -138,24 +138,24 @@ func TestAPIRecorderScrapeIncludesExpectedFamilies(t *testing.T) {
 }
 
 func TestRunnerRecorderObservations(t *testing.T) {
-	r := NewRunnerRecorder(true)
+	runner := NewRunnerRecorder(true)
 
-	r.ObserveContainerOp(OpCreate, true, 2*time.Second)
-	r.ObserveContainerOp(OpCreate, false, 500*time.Millisecond)
-	r.ObserveContainerOp(OpEnsureRunning, true, 100*time.Millisecond)
-	r.ObserveContainerOp(OpStop, true, 50*time.Millisecond)
+	runner.ObserveContainerOp(OpCreate, true, 2*time.Second)
+	runner.ObserveContainerOp(OpCreate, false, 500*time.Millisecond)
+	runner.ObserveContainerOp(OpEnsureRunning, true, 100*time.Millisecond)
+	runner.ObserveContainerOp(OpStop, true, 50*time.Millisecond)
 
-	if got := testutil.ToFloat64(r.containerOps.WithLabelValues(OpCreate, "success")); got != 1 {
+	if got := testutil.ToFloat64(runner.containerOps.WithLabelValues(OpCreate, "success")); got != 1 {
 		t.Errorf("container_operations_total{create,success} = %v, want 1", got)
 	}
-	if got := testutil.ToFloat64(r.containerOps.WithLabelValues(OpEnsureRunning, "success")); got != 1 {
+	if got := testutil.ToFloat64(runner.containerOps.WithLabelValues(OpEnsureRunning, "success")); got != 1 {
 		t.Errorf("container_operations_total{ensure_running,success} = %v, want 1", got)
 	}
-	if got := testutil.ToFloat64(r.containerOps.WithLabelValues(OpStop, "success")); got != 1 {
+	if got := testutil.ToFloat64(runner.containerOps.WithLabelValues(OpStop, "success")); got != 1 {
 		t.Errorf("container_operations_total{stop,success} = %v, want 1", got)
 	}
 
-	body := scrape(t, r.Registry())
+	body := scrape(t, runner.Registry())
 	for _, want := range []string{
 		"sandbox_container_operations_total",
 		"sandbox_container_operation_duration_seconds",
@@ -168,17 +168,17 @@ func TestRunnerRecorderObservations(t *testing.T) {
 }
 
 func TestRunnerRecorderLifecycleSteps(t *testing.T) {
-	r := NewRunnerRecorder(true)
+	runner := NewRunnerRecorder(true)
 
-	r.ObserveLifecycleStep(OpCreate, "clone_rootfs", 30*time.Millisecond)
-	r.ObserveLifecycleStep(OpCreate, "load_snapshot", 120*time.Millisecond)
-	r.ObserveLifecycleStep(OpEnsureRunning, "load_snapshot", 90*time.Millisecond)
+	runner.ObserveLifecycleStep(OpCreate, "clone_rootfs", 30*time.Millisecond)
+	runner.ObserveLifecycleStep(OpCreate, "load_snapshot", 120*time.Millisecond)
+	runner.ObserveLifecycleStep(OpEnsureRunning, "load_snapshot", 90*time.Millisecond)
 
-	if got := testutil.CollectAndCount(r.lifecycleSteps); got != 3 {
+	if got := testutil.CollectAndCount(runner.lifecycleSteps); got != 3 {
 		t.Errorf("lifecycle_step_duration_seconds series = %d, want 3", got)
 	}
 
-	body := scrape(t, r.Registry())
+	body := scrape(t, runner.Registry())
 	for _, want := range []string{
 		"sandbox_lifecycle_step_duration_seconds",
 		`operation="create",role="runner",step="clone_rootfs"`,
@@ -191,16 +191,16 @@ func TestRunnerRecorderLifecycleSteps(t *testing.T) {
 }
 
 func TestRunnerRecorderGuestDeaths(t *testing.T) {
-	r := NewRunnerRecorder(true)
+	runner := NewRunnerRecorder(true)
 
-	r.ObserveGuestDeath()
-	r.ObserveGuestDeath()
+	runner.ObserveGuestDeath()
+	runner.ObserveGuestDeath()
 
-	if got := r.GuestDeathCount(); got != 2 {
+	if got := runner.GuestDeathCount(); got != 2 {
 		t.Errorf("guest_deaths_total = %v, want 2", got)
 	}
 
-	body := scrape(t, r.Registry())
+	body := scrape(t, runner.Registry())
 	for _, want := range []string{
 		"sandbox_guest_deaths_total",
 		`role="runner"`,
@@ -212,16 +212,16 @@ func TestRunnerRecorderGuestDeaths(t *testing.T) {
 }
 
 func TestRunnerRecorderVolumeMounts(t *testing.T) {
-	r := NewRunnerRecorder(true)
+	runner := NewRunnerRecorder(true)
 
-	r.ObserveVolumeMount("success")
-	r.ObserveVolumeMount("success")
-	r.ObserveVolumeMount("drive")
+	runner.ObserveVolumeMount("success")
+	runner.ObserveVolumeMount("success")
+	runner.ObserveVolumeMount("drive")
 
-	if got := r.VolumeMountCount("success"); got != 2 {
+	if got := runner.VolumeMountCount("success"); got != 2 {
 		t.Errorf("volume_mount_requests_total{result=success} = %v, want 2", got)
 	}
-	body := scrape(t, r.Registry())
+	body := scrape(t, runner.Registry())
 	if want := `sandbox_volume_mount_requests_total{result="drive",role="runner"} 1`; !strings.Contains(body, want) {
 		t.Errorf("scrape body missing %q", want)
 	}
@@ -258,29 +258,29 @@ func TestRunnerRecorderVolumeBuilds(t *testing.T) {
 }
 
 func TestRunnerRecorderDisabled(t *testing.T) {
-	r := NewRunnerRecorder(false)
-	if r.Enabled() {
+	runner := NewRunnerRecorder(false)
+	if runner.Enabled() {
 		t.Fatalf("expected disabled")
 	}
-	r.ObserveHTTP("/x", http.MethodGet, http.StatusOK, time.Millisecond)
-	r.ObserveContainerOp(OpCreate, true, time.Second)
-	r.ObserveLifecycleStep(OpCreate, "clone_rootfs", time.Millisecond)
-	r.ObserveGuestDeath()
-	r.ObserveRequestLimited(LimitSandbox)
-	r.SetActiveContainers(func() float64 { return 1 })
-	r.SetUnwiredSlots(func() float64 { return 1 })
-	r.SetCordoned(func() float64 { return 1 })
-	r.AddHTTPInFlight(1)
-	r.ObserveVolumeCacheFetch(VolumeFetchHit)
-	r.ObserveVolumeCacheDownload(time.Second)
-	r.ObserveVolumeCacheEviction()
-	r.ObserveVolumeCacheUnpack(VolumeUnpackSuccess)
-	r.ObserveVolumeCacheUnpackDuration(time.Second)
-	r.SetVolumeCache(func() float64 { return 1 }, func() float64 { return 1 }, func() float64 { return 1 })
-	if got := r.VolumeCacheFetchCount(VolumeFetchHit); got != 0 {
+	runner.ObserveHTTP("/x", http.MethodGet, http.StatusOK, time.Millisecond)
+	runner.ObserveContainerOp(OpCreate, true, time.Second)
+	runner.ObserveLifecycleStep(OpCreate, "clone_rootfs", time.Millisecond)
+	runner.ObserveGuestDeath()
+	runner.ObserveRequestLimited(LimitSandbox)
+	runner.SetActiveContainers(func() float64 { return 1 })
+	runner.SetUnwiredSlots(func() float64 { return 1 })
+	runner.SetCordoned(func() float64 { return 1 })
+	runner.AddHTTPInFlight(1)
+	runner.ObserveVolumeCacheFetch(VolumeFetchHit)
+	runner.ObserveVolumeCacheDownload(time.Second)
+	runner.ObserveVolumeCacheEviction()
+	runner.ObserveVolumeCacheUnpack(VolumeUnpackSuccess)
+	runner.ObserveVolumeCacheUnpackDuration(time.Second)
+	runner.SetVolumeCache(func() float64 { return 1 }, func() float64 { return 1 }, func() float64 { return 1 })
+	if got := runner.VolumeCacheFetchCount(VolumeFetchHit); got != 0 {
 		t.Errorf("VolumeCacheFetchCount on a disabled recorder = %v, want 0", got)
 	}
-	if got := r.VolumeCacheUnpackCount(VolumeUnpackSuccess); got != 0 {
+	if got := runner.VolumeCacheUnpackCount(VolumeUnpackSuccess); got != 0 {
 		t.Errorf("VolumeCacheUnpackCount on a disabled recorder = %v, want 0", got)
 	}
 	var nilRecorder *RunnerRecorder
@@ -349,13 +349,13 @@ func TestRunnerRecorderVolumesLeftOut(t *testing.T) {
 }
 
 func TestRunnerRecorderStoppedGaugeScrape(t *testing.T) {
-	r := NewRunnerRecorder(true)
-	r.SetActiveContainers(func() float64 { return 2 })
-	r.SetStoppedContainers(func() float64 { return 3 })
-	r.SetUnwiredSlots(func() float64 { return 4 })
-	r.SetCordoned(func() float64 { return 1 })
+	runner := NewRunnerRecorder(true)
+	runner.SetActiveContainers(func() float64 { return 2 })
+	runner.SetStoppedContainers(func() float64 { return 3 })
+	runner.SetUnwiredSlots(func() float64 { return 4 })
+	runner.SetCordoned(func() float64 { return 1 })
 
-	body := scrape(t, r.Registry())
+	body := scrape(t, runner.Registry())
 	for _, want := range []string{
 		"sandbox_containers_active",
 		"sandbox_containers_stopped",
@@ -369,12 +369,12 @@ func TestRunnerRecorderStoppedGaugeScrape(t *testing.T) {
 }
 
 func TestRunnerRecorderStartupGauges(t *testing.T) {
-	r := NewRunnerRecorder(true)
-	r.SetHostMemoryBytes(68719476736)
-	r.SetDataVolumeBytes(1073741824)
-	r.SetCapacityTotal(106)
+	runner := NewRunnerRecorder(true)
+	runner.SetHostMemoryBytes(68719476736)
+	runner.SetDataVolumeBytes(1073741824)
+	runner.SetCapacityTotal(106)
 
-	body := scrape(t, r.Registry())
+	body := scrape(t, runner.Registry())
 	for _, want := range []string{
 		`sandbox_host_memory_bytes{role="runner"} 6.8719476736e+10`,
 		`sandbox_data_volume_bytes{role="runner"} 1.073741824e+09`,
@@ -429,30 +429,30 @@ func TestMethodLabel(t *testing.T) {
 }
 
 func TestHTTPMiddlewareBoundsMethodLabel(t *testing.T) {
-	r := NewAPIRecorder(true)
+	api := NewAPIRecorder(true)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /x", func(http.ResponseWriter, *http.Request) {})
-	handler := HTTPMiddleware(r)(mux)
+	handler := HTTPMiddleware(api)(mux)
 
 	for _, method := range []string{"FOO", "BAR"} {
 		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, "/x", nil))
 	}
 
-	if got := testutil.CollectAndCount(r.httpRequests); got != 1 {
+	if got := testutil.CollectAndCount(api.httpRequests); got != 1 {
 		t.Errorf("series = %d, want 1", got)
 	}
-	if got := testutil.ToFloat64(r.httpRequests.WithLabelValues("unmatched", "other", "405")); got != 2 {
+	if got := testutil.ToFloat64(api.httpRequests.WithLabelValues("unmatched", "other", "405")); got != 2 {
 		t.Errorf("counter for method=other = %v, want 2", got)
 	}
 }
 
 func TestHTTPMiddlewareRecordsRoutePattern(t *testing.T) {
-	r := NewAPIRecorder(true)
+	api := NewAPIRecorder(true)
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /things/{id}", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusTeapot)
+	mux.HandleFunc("GET /things/{id}", func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusTeapot)
 	})
-	handler := HTTPMiddleware(r)(mux)
+	handler := HTTPMiddleware(api)(mux)
 
 	req := httptest.NewRequest(http.MethodGet, "/things/abc", nil)
 	rr := httptest.NewRecorder()
@@ -460,16 +460,16 @@ func TestHTTPMiddlewareRecordsRoutePattern(t *testing.T) {
 	if rr.Code != http.StatusTeapot {
 		t.Fatalf("status = %d, want %d", rr.Code, http.StatusTeapot)
 	}
-	if got := testutil.ToFloat64(r.httpRequests.WithLabelValues("/things/{id}", http.MethodGet, "418")); got != 1 {
+	if got := testutil.ToFloat64(api.httpRequests.WithLabelValues("/things/{id}", http.MethodGet, "418")); got != 1 {
 		t.Errorf("recorded route label = wrong; counter = %v", got)
 	}
 }
 
 func TestHTTPMiddlewareCountsRequestsInProgress(t *testing.T) {
-	r := NewAPIRecorder(true)
+	api := NewAPIRecorder(true)
 	inside := make(chan float64, 1)
-	handler := HTTPMiddleware(r)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		inside <- testutil.ToFloat64(r.httpInflight)
+	handler := HTTPMiddleware(api)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		inside <- testutil.ToFloat64(api.httpInflight)
 		panic("boom")
 	}))
 
@@ -482,18 +482,18 @@ func TestHTTPMiddlewareCountsRequestsInProgress(t *testing.T) {
 		t.Errorf("in flight during the request = %v, want 1", got)
 	}
 	// A panicking handler must not leave the gauge counting a request forever.
-	if got := testutil.ToFloat64(r.httpInflight); got != 0 {
+	if got := testutil.ToFloat64(api.httpInflight); got != 0 {
 		t.Errorf("in flight after the request = %v, want 0", got)
 	}
 }
 
 func TestHTTPMiddlewareRecordsPanickedRequests(t *testing.T) {
-	r := NewAPIRecorder(true)
+	api := NewAPIRecorder(true)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /boom", func(_ http.ResponseWriter, _ *http.Request) {
 		panic("boom")
 	})
-	handler := HTTPMiddleware(r)(mux)
+	handler := HTTPMiddleware(api)(mux)
 
 	req := httptest.NewRequest(http.MethodGet, "/boom", nil)
 	rr := httptest.NewRecorder()
@@ -512,44 +512,44 @@ func TestHTTPMiddlewareRecordsPanickedRequests(t *testing.T) {
 	// The panic unwound through HTTPMiddleware's defer, so the observation
 	// must have happened. Status defaults to 200 because the handler panicked
 	// before writing a header.
-	if got := testutil.ToFloat64(r.httpRequests.WithLabelValues("/boom", http.MethodGet, "200")); got != 1 {
+	if got := testutil.ToFloat64(api.httpRequests.WithLabelValues("/boom", http.MethodGet, "200")); got != 1 {
 		t.Errorf("panicking handler should still record; counter = %v, want 1", got)
 	}
 }
 
 func TestHTTPMiddlewareLatchesFirstStatusCode(t *testing.T) {
-	r := NewAPIRecorder(true)
+	api := NewAPIRecorder(true)
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /double-write", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /double-write", func(writer http.ResponseWriter, _ *http.Request) {
 		// Mis-use: write 200 first, then try 500. net/http honors the first
 		// on the wire (logging a warning for the second). Our metric must
 		// also record the first.
-		w.WriteHeader(http.StatusOK)
-		w.WriteHeader(http.StatusInternalServerError)
+		writer.WriteHeader(http.StatusOK)
+		writer.WriteHeader(http.StatusInternalServerError)
 	})
-	handler := HTTPMiddleware(r)(mux)
+	handler := HTTPMiddleware(api)(mux)
 
 	req := httptest.NewRequest(http.MethodGet, "/double-write", nil)
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
-	if got := testutil.ToFloat64(r.httpRequests.WithLabelValues("/double-write", http.MethodGet, "200")); got != 1 {
+	if got := testutil.ToFloat64(api.httpRequests.WithLabelValues("/double-write", http.MethodGet, "200")); got != 1 {
 		t.Errorf("first WriteHeader should be recorded; counter for 200 = %v, want 1", got)
 	}
-	if got := testutil.ToFloat64(r.httpRequests.WithLabelValues("/double-write", http.MethodGet, "500")); got != 0 {
+	if got := testutil.ToFloat64(api.httpRequests.WithLabelValues("/double-write", http.MethodGet, "500")); got != 0 {
 		t.Errorf("subsequent WriteHeader must NOT be recorded; counter for 500 = %v, want 0", got)
 	}
 }
 
 func TestHTTPMiddlewareLabelsUnmatchedRoutes(t *testing.T) {
-	r := NewAPIRecorder(true)
+	api := NewAPIRecorder(true)
 	mux := http.NewServeMux()
-	handler := HTTPMiddleware(r)(mux)
+	handler := HTTPMiddleware(api)(mux)
 
 	req := httptest.NewRequest(http.MethodGet, "/nothing-here", nil)
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
-	if got := testutil.ToFloat64(r.httpRequests.WithLabelValues("unmatched", http.MethodGet, "404")); got != 1 {
+	if got := testutil.ToFloat64(api.httpRequests.WithLabelValues("unmatched", http.MethodGet, "404")); got != 1 {
 		t.Errorf("unmatched counter = %v, want 1", got)
 	}
 }

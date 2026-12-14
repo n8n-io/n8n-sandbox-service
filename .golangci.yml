@@ -3,13 +3,27 @@ version: "2"
 linters:
   default: standard
   enable:
+    - depguard
     - err113
     - errorlint
     - forbidigo
     - gosec
+    - nolintlint
     - revive
+    - varnamelen
 
   settings:
+    depguard:
+      rules:
+        enterprise:
+          # LICENSE.md puts .ee paths under the Enterprise License.
+          files:
+            - '!**/*.ee*/**'
+            - '!**/*.ee.*'
+          deny:
+            - pkg: github.com/n8n-io/sandbox-service/internal/runner/runtime/firecracker.ee
+              desc: Move this code into a .ee directory or file, or do not import enterprise code.
+
     errcheck:
       # A failed deadline shows up as an error on the next read or write.
       exclude-functions:
@@ -30,10 +44,25 @@ linters:
       excludes:
         - G104 # errcheck reports these.
 
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
     revive:
       rules:
         # forbidigo cannot match interface{}, but use-any reports it.
         - name: use-any
+
+    varnamelen:
+      # Report names of one letter. Receivers, type parameters and
+      # `t *testing.T` stay allowed by default.
+      min-name-length: 2
+      # 0 means the default of 5. A name used only within 1 line of its
+      # declaration passes.
+      max-distance: 1
+      check-return: true
+      ignore-decls:
+        - t testing.TB
 
   exclusions:
     presets:
@@ -51,3 +80,5 @@ linters:
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
+  # Show every finding on a line, so `w, r` in one signature is not fixed in two runs.
+  uniq-by-line: false

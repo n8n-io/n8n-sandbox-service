@@ -9,139 +9,139 @@ import (
 )
 
 func TestTenantAndAPIKeyCRUD(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	now := time.Now().Unix()
 	tenant := &Tenant{
 		ID:   "11111111-1111-1111-1111-111111111111",
 		Name: "t1", ExternalRef: "ext", MaxSandboxes: 3, CreatedAt: now,
 	}
-	if err := s.CreateTenant(tenant); err != nil {
+	if err := sqlite.CreateTenant(tenant); err != nil {
 		t.Fatalf("create tenant: %v", err)
 	}
 	key := &APIKey{
 		ID:       "22222222-2222-2222-2222-222222222222",
 		TenantID: tenant.ID, KeyHash: "abc", Prefix: "deadbeef", CreatedAt: now,
 	}
-	if err := s.CreateAPIKey(key); err != nil {
+	if err := sqlite.CreateAPIKey(key); err != nil {
 		t.Fatalf("create key: %v", err)
 	}
-	if err := s.Create(&SandboxRecord{
+	if err := sqlite.Create(&SandboxRecord{
 		ID: "s1", Status: "running", CreatedAt: now, LastActiveAt: now, TenantID: tenant.ID,
 		Kind: KindGeneral,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
 
-	n, err := s.Count(SandboxFilter{TenantID: tenant.ID, Kinds: AllKinds()})
-	if err != nil || n != 1 {
-		t.Fatalf("CountByTenant: n=%d err=%v", n, err)
+	count, err := sqlite.Count(SandboxFilter{TenantID: tenant.ID, Kinds: AllKinds()})
+	if err != nil || count != 1 {
+		t.Fatalf("CountByTenant: n=%d err=%v", count, err)
 	}
-	listed, err := s.List(SandboxFilter{TenantID: tenant.ID, Kinds: []Kind{KindGeneral}})
+	listed, err := sqlite.List(SandboxFilter{TenantID: tenant.ID, Kinds: []Kind{KindGeneral}})
 	if err != nil || len(listed) != 1 {
 		t.Fatalf("List(tenant): len=%d err=%v", len(listed), err)
 	}
 
-	active, err := s.ListActiveAPIKeysByPrefix("deadbeef")
+	active, err := sqlite.ListActiveAPIKeysByPrefix("deadbeef")
 	if err != nil || len(active) != 1 {
 		t.Fatalf("ListActiveAPIKeysByPrefix: len=%d err=%v", len(active), err)
 	}
-	if err := s.RevokeAPIKey(key.ID); err != nil {
+	if err := sqlite.RevokeAPIKey(key.ID); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
-	active, err = s.ListActiveAPIKeysByPrefix("deadbeef")
+	active, err = sqlite.ListActiveAPIKeysByPrefix("deadbeef")
 	if err != nil || len(active) != 0 {
 		t.Fatalf("after revoke: len=%d err=%v", len(active), err)
 	}
 }
 
 func TestUpdateTenantLimits(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
-	testUpdateTenantLimits(t, s, "77777777-7777-7777-7777-777777777777")
+	defer sqlite.Close()
+	testUpdateTenantLimits(t, sqlite, "77777777-7777-7777-7777-777777777777")
 }
 
 // testUpdateTenantLimits runs against both backends; tenantID must not exist yet.
-func testUpdateTenantLimits(t *testing.T, s SandboxStore, tenantID string) {
+func testUpdateTenantLimits(t *testing.T, sandboxStore SandboxStore, tenantID string) {
 	t.Helper()
 	now := time.Now().Unix()
-	if err := s.CreateTenant(&Tenant{ID: tenantID, Name: "t", ExternalRef: "ext", MaxSandboxes: 5, CreatedAt: now}); err != nil {
+	if err := sandboxStore.CreateTenant(&Tenant{ID: tenantID, Name: "t", ExternalRef: "ext", MaxSandboxes: 5, CreatedAt: now}); err != nil {
 		t.Fatalf("create tenant: %v", err)
 	}
-	t.Cleanup(func() { _ = s.DeleteTenant(tenantID) })
+	t.Cleanup(func() { _ = sandboxStore.DeleteTenant(tenantID) })
 
 	sandboxID := "s-" + tenantID
-	if err := s.Create(&SandboxRecord{
+	if err := sandboxStore.Create(&SandboxRecord{
 		ID: sandboxID, Status: "running", CreatedAt: now, LastActiveAt: now, TenantID: tenantID,
 		Kind: KindGeneral,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Delete(sandboxID) })
+	t.Cleanup(func() { _ = sandboxStore.Delete(sandboxID) })
 
 	// Unchanged values still count as a match, so they are not "not found".
-	for _, n := range []int{50, 50, 0} {
-		if err := s.UpdateTenantLimits(tenantID, n); err != nil {
-			t.Fatalf("UpdateTenantLimits(%d): %v", n, err)
+	for _, maxSandboxes := range []int{50, 50, 0} {
+		if err := sandboxStore.UpdateTenantLimits(tenantID, maxSandboxes); err != nil {
+			t.Fatalf("UpdateTenantLimits(%d): %v", maxSandboxes, err)
 		}
-		got, err := s.GetTenant(tenantID)
+		got, err := sandboxStore.GetTenant(tenantID)
 		if err != nil || got == nil {
 			t.Fatalf("GetTenant: %+v err=%v", got, err)
 		}
-		want := Tenant{ID: tenantID, Name: "t", ExternalRef: "ext", MaxSandboxes: n, CreatedAt: now}
+		want := Tenant{ID: tenantID, Name: "t", ExternalRef: "ext", MaxSandboxes: maxSandboxes, CreatedAt: now}
 		if *got != want {
-			t.Fatalf("after UpdateTenantLimits(%d): got %+v, want %+v", n, *got, want)
+			t.Fatalf("after UpdateTenantLimits(%d): got %+v, want %+v", maxSandboxes, *got, want)
 		}
 	}
 
-	if n, err := s.Count(SandboxFilter{TenantID: tenantID, Kinds: AllKinds()}); err != nil || n != 1 {
-		t.Fatalf("sandboxes after update: n=%d err=%v", n, err)
+	if count, err := sandboxStore.Count(SandboxFilter{TenantID: tenantID, Kinds: AllKinds()}); err != nil || count != 1 {
+		t.Fatalf("sandboxes after update: n=%d err=%v", count, err)
 	}
 
-	if err := s.UpdateTenantLimits("99999999-9999-9999-9999-999999999999", 1); !errors.Is(err, ErrTenantNotFound) {
+	if err := sandboxStore.UpdateTenantLimits("99999999-9999-9999-9999-999999999999", 1); !errors.Is(err, ErrTenantNotFound) {
 		t.Fatalf("UpdateTenantLimits(missing): got %v, want ErrTenantNotFound", err)
 	}
 }
 
 func TestCreateEnforcesTenantQuota(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
-	testCreateEnforcesTenantQuota(t, s, "12121212-1212-1212-1212-121212121212")
+	defer sqlite.Close()
+	testCreateEnforcesTenantQuota(t, sqlite, "12121212-1212-1212-1212-121212121212")
 }
 
 // testCreateEnforcesTenantQuota runs against both backends; tenantID must not exist yet.
-func testCreateEnforcesTenantQuota(t *testing.T, s SandboxStore, tenantID string) {
+func testCreateEnforcesTenantQuota(t *testing.T, sandboxStore SandboxStore, tenantID string) {
 	t.Helper()
 	now := time.Now().Unix()
-	if err := s.CreateTenant(&Tenant{ID: tenantID, Name: "t", MaxSandboxes: 2, CreatedAt: now}); err != nil {
+	if err := sandboxStore.CreateTenant(&Tenant{ID: tenantID, Name: "t", MaxSandboxes: 2, CreatedAt: now}); err != nil {
 		t.Fatalf("create tenant: %v", err)
 	}
-	t.Cleanup(func() { _ = s.DeleteTenant(tenantID) })
+	t.Cleanup(func() { _ = sandboxStore.DeleteTenant(tenantID) })
 
 	created := 0
 	create := func(owner string) error {
 		created++
 		id := fmt.Sprintf("quota-%d-%s", created, tenantID)
-		err := s.Create(&SandboxRecord{Kind: KindGeneral, ID: id, Status: "running", CreatedAt: now, LastActiveAt: now, TenantID: owner})
+		err := sandboxStore.Create(&SandboxRecord{Kind: KindGeneral, ID: id, Status: "running", CreatedAt: now, LastActiveAt: now, TenantID: owner})
 		if err == nil {
-			t.Cleanup(func() { _ = s.Delete(id) })
+			t.Cleanup(func() { _ = sandboxStore.Delete(id) })
 		}
 		return err
 	}
 	wantCount := func(want int64) {
 		t.Helper()
-		if n, err := s.Count(SandboxFilter{TenantID: tenantID, Kinds: AllKinds()}); err != nil || n != want {
-			t.Fatalf("CountByTenant: n=%d err=%v, want %d", n, err, want)
+		if count, err := sandboxStore.Count(SandboxFilter{TenantID: tenantID, Kinds: AllKinds()}); err != nil || count != want {
+			t.Fatalf("CountByTenant: n=%d err=%v, want %d", count, err, want)
 		}
 	}
 
@@ -162,13 +162,13 @@ func testCreateEnforcesTenantQuota(t *testing.T, s SandboxStore, tenantID string
 	wantCount(2)
 
 	// The limit is read when saving, so a lowered one applies at once.
-	if err := s.UpdateTenantLimits(tenantID, 1); err != nil {
+	if err := sandboxStore.UpdateTenantLimits(tenantID, 1); err != nil {
 		t.Fatalf("lower limit: %v", err)
 	}
 	if err := create(tenantID); !errors.Is(err, ErrTenantQuotaExceeded) {
 		t.Fatalf("create above lowered quota: got %v, want ErrTenantQuotaExceeded", err)
 	}
-	if err := s.UpdateTenantLimits(tenantID, 0); err != nil {
+	if err := sandboxStore.UpdateTenantLimits(tenantID, 0); err != nil {
 		t.Fatalf("lift limit: %v", err)
 	}
 	if err := create(tenantID); err != nil {
@@ -178,12 +178,12 @@ func testCreateEnforcesTenantQuota(t *testing.T, s SandboxStore, tenantID string
 }
 
 func TestConcurrentCreatesStopAtTenantQuota(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
-	testConcurrentCreatesStopAtTenantQuota(t, []SandboxStore{s}, "13131313-1313-1313-1313-131313131313")
+	defer sqlite.Close()
+	testConcurrentCreatesStopAtTenantQuota(t, []SandboxStore{sqlite}, "13131313-1313-1313-1313-131313131313")
 }
 
 // testConcurrentCreatesStopAtTenantQuota saves a burst of sandboxes for one
@@ -193,21 +193,21 @@ func testConcurrentCreatesStopAtTenantQuota(t *testing.T, stores []SandboxStore,
 	t.Helper()
 	const quota, creates = 3, 12
 	now := time.Now().Unix()
-	s := stores[0]
-	if err := s.CreateTenant(&Tenant{ID: tenantID, Name: "t", MaxSandboxes: quota, CreatedAt: now}); err != nil {
+	sandboxStore := stores[0]
+	if err := sandboxStore.CreateTenant(&Tenant{ID: tenantID, Name: "t", MaxSandboxes: quota, CreatedAt: now}); err != nil {
 		t.Fatalf("create tenant: %v", err)
 	}
-	t.Cleanup(func() { _ = s.DeleteTenant(tenantID) })
+	t.Cleanup(func() { _ = sandboxStore.DeleteTenant(tenantID) })
 
 	start := make(chan struct{})
 	errs := make([]error, creates)
 	var wg sync.WaitGroup
-	for i := range creates {
-		id := fmt.Sprintf("burst-%d-%s", i, tenantID)
-		t.Cleanup(func() { _ = s.Delete(id) })
+	for index := range creates {
+		id := fmt.Sprintf("burst-%d-%s", index, tenantID)
+		t.Cleanup(func() { _ = sandboxStore.Delete(id) })
 		wg.Go(func() {
 			<-start
-			errs[i] = stores[i%len(stores)].Create(&SandboxRecord{
+			errs[index] = stores[index%len(stores)].Create(&SandboxRecord{
 				ID: id, Status: "running", CreatedAt: now, LastActiveAt: now, TenantID: tenantID,
 				Kind: KindGeneral,
 			})
@@ -217,56 +217,56 @@ func testConcurrentCreatesStopAtTenantQuota(t *testing.T, stores []SandboxStore,
 	wg.Wait()
 
 	saved := 0
-	for i, err := range errs {
+	for index, err := range errs {
 		switch {
 		case err == nil:
 			saved++
 		case !errors.Is(err, ErrTenantQuotaExceeded):
-			t.Fatalf("create %d: %v", i, err)
+			t.Fatalf("create %d: %v", index, err)
 		}
 	}
 	if saved != quota {
 		t.Fatalf("saved %d of %d parallel creates, want exactly the quota %d", saved, creates, quota)
 	}
-	if n, err := s.Count(SandboxFilter{TenantID: tenantID, Kinds: AllKinds()}); err != nil || n != quota {
-		t.Fatalf("CountByTenant: n=%d err=%v, want %d", n, err, quota)
+	if count, err := sandboxStore.Count(SandboxFilter{TenantID: tenantID, Kinds: AllKinds()}); err != nil || count != quota {
+		t.Fatalf("CountByTenant: n=%d err=%v, want %d", count, err, quota)
 	}
 }
 
 func TestDeleteTenantRejectsWhenSandboxesExist(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	now := time.Now().Unix()
 	tenantID := "55555555-5555-5555-5555-555555555555"
-	if err := s.CreateTenant(&Tenant{ID: tenantID, Name: "t", MaxSandboxes: 5, CreatedAt: now}); err != nil {
+	if err := sqlite.CreateTenant(&Tenant{ID: tenantID, Name: "t", MaxSandboxes: 5, CreatedAt: now}); err != nil {
 		t.Fatalf("create tenant: %v", err)
 	}
-	if err := s.CreateAPIKey(&APIKey{
+	if err := sqlite.CreateAPIKey(&APIKey{
 		ID:       "66666666-6666-6666-6666-666666666666",
 		TenantID: tenantID, KeyHash: "h", Prefix: "cafebabe", CreatedAt: now,
 	}); err != nil {
 		t.Fatalf("create key: %v", err)
 	}
-	if err := s.Create(&SandboxRecord{
+	if err := sqlite.Create(&SandboxRecord{
 		ID: "s-orphan", Status: "running", CreatedAt: now, LastActiveAt: now, TenantID: tenantID,
 		Kind: KindGeneral,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
-	if err := s.DeleteTenant(tenantID); !errors.Is(err, ErrTenantHasSandboxes) {
+	if err := sqlite.DeleteTenant(tenantID); !errors.Is(err, ErrTenantHasSandboxes) {
 		t.Fatalf("DeleteTenant: got %v, want ErrTenantHasSandboxes", err)
 	}
-	if err := s.Delete("s-orphan"); err != nil {
+	if err := sqlite.Delete("s-orphan"); err != nil {
 		t.Fatalf("delete sandbox: %v", err)
 	}
-	if err := s.DeleteTenant(tenantID); err != nil {
+	if err := sqlite.DeleteTenant(tenantID); err != nil {
 		t.Fatalf("DeleteTenant after empty: %v", err)
 	}
-	keys, err := s.ListAPIKeysByTenant(tenantID)
+	keys, err := sqlite.ListAPIKeysByTenant(tenantID)
 	if err != nil {
 		t.Fatalf("list keys: %v", err)
 	}
@@ -276,14 +276,14 @@ func TestDeleteTenantRejectsWhenSandboxesExist(t *testing.T) {
 }
 
 func TestCreateSandboxRequiresExistingTenant(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	now := time.Now().Unix()
-	err = s.Create(&SandboxRecord{
+	err = sqlite.Create(&SandboxRecord{
 		ID: "s-missing-tenant", Status: "running", CreatedAt: now, LastActiveAt: now,
 		TenantID: "99999999-9999-9999-9999-999999999999",
 		Kind:     KindGeneral,
@@ -292,7 +292,7 @@ func TestCreateSandboxRequiresExistingTenant(t *testing.T) {
 		t.Fatalf("Create: got %v, want ErrTenantNotFound", err)
 	}
 
-	if err := s.Create(&SandboxRecord{
+	if err := sqlite.Create(&SandboxRecord{
 		ID: "s-admin", Status: "running", CreatedAt: now, LastActiveAt: now,
 		TenantID: AdminTenantID,
 		Kind:     KindGeneral,
@@ -302,25 +302,25 @@ func TestCreateSandboxRequiresExistingTenant(t *testing.T) {
 }
 
 func TestDeleteTenantSerializesWithCreate(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	now := time.Now().Unix()
 	tenantID := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
-	if err := s.CreateTenant(&Tenant{ID: tenantID, Name: "t", MaxSandboxes: 5, CreatedAt: now}); err != nil {
+	if err := sqlite.CreateTenant(&Tenant{ID: tenantID, Name: "t", MaxSandboxes: 5, CreatedAt: now}); err != nil {
 		t.Fatalf("create tenant: %v", err)
 	}
 
 	// Hold the create transaction open (BEGIN IMMEDIATE) while delete runs on
 	// another goroutine — delete must wait, then see the inserted sandbox and refuse.
-	conn, err := s.beginImmediate()
+	conn, err := sqlite.beginImmediate()
 	if err != nil {
 		t.Fatalf("beginImmediate: %v", err)
 	}
-	if err := s.insertSandbox(conn, &SandboxRecord{
+	if err := sqlite.insertSandbox(conn, &SandboxRecord{
 		ID: "s-racing", Status: "running", CreatedAt: now, LastActiveAt: now, TenantID: tenantID,
 		Kind: KindGeneral,
 	}); err != nil {
@@ -330,7 +330,7 @@ func TestDeleteTenantSerializesWithCreate(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- s.DeleteTenant(tenantID)
+		done <- sqlite.DeleteTenant(tenantID)
 	}()
 
 	select {
@@ -350,11 +350,11 @@ func TestDeleteTenantSerializesWithCreate(t *testing.T) {
 }
 
 func TestCreateTenantWithAPIKeyAtomic(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	now := time.Now().Unix()
 	tenant := &Tenant{
@@ -364,14 +364,14 @@ func TestCreateTenantWithAPIKeyAtomic(t *testing.T) {
 		ID: "dddddddd-dddd-dddd-dddd-dddddddddddd", TenantID: tenant.ID,
 		KeyHash: "hash", Prefix: "feedface", CreatedAt: now,
 	}
-	if err := s.CreateTenantWithAPIKey(tenant, key); err != nil {
+	if err := sqlite.CreateTenantWithAPIKey(tenant, key); err != nil {
 		t.Fatalf("CreateTenantWithAPIKey: %v", err)
 	}
-	got, err := s.GetTenant(tenant.ID)
+	got, err := sqlite.GetTenant(tenant.ID)
 	if err != nil || got == nil {
 		t.Fatalf("GetTenant: got=%v err=%v", got, err)
 	}
-	keys, err := s.ListAPIKeysByTenant(tenant.ID)
+	keys, err := sqlite.ListAPIKeysByTenant(tenant.ID)
 	if err != nil || len(keys) != 1 {
 		t.Fatalf("ListAPIKeysByTenant: len=%d err=%v", len(keys), err)
 	}
@@ -384,10 +384,10 @@ func TestCreateTenantWithAPIKeyAtomic(t *testing.T) {
 		TenantID: "00000000-0000-0000-0000-000000000000",
 		KeyHash:  "x", Prefix: "badbad00", CreatedAt: now,
 	}
-	if err := s.CreateTenantWithAPIKey(mismatchTenant, mismatchKey); !errors.Is(err, ErrAPIKeyTenantMismatch) {
+	if err := sqlite.CreateTenantWithAPIKey(mismatchTenant, mismatchKey); !errors.Is(err, ErrAPIKeyTenantMismatch) {
 		t.Fatalf("CreateTenantWithAPIKey mismatch: got %v, want ErrAPIKeyTenantMismatch", err)
 	}
-	got, err = s.GetTenant(mismatchTenant.ID)
+	got, err = sqlite.GetTenant(mismatchTenant.ID)
 	if err != nil {
 		t.Fatalf("GetTenant after mismatch: %v", err)
 	}
@@ -403,10 +403,10 @@ func TestCreateTenantWithAPIKeyAtomic(t *testing.T) {
 		ID: key.ID, TenantID: orphanTenant.ID,
 		KeyHash: "x", Prefix: "badbad00", CreatedAt: now,
 	}
-	if err := s.CreateTenantWithAPIKey(orphanTenant, badKey); err == nil {
+	if err := sqlite.CreateTenantWithAPIKey(orphanTenant, badKey); err == nil {
 		t.Fatal("expected CreateTenantWithAPIKey to fail on duplicate key id")
 	}
-	got, err = s.GetTenant(orphanTenant.ID)
+	got, err = sqlite.GetTenant(orphanTenant.ID)
 	if err != nil {
 		t.Fatalf("GetTenant after failed create: %v", err)
 	}

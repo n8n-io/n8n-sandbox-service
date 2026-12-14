@@ -147,7 +147,7 @@ fi
 echo "==> Packaging golden-build bundle..."
 bundle_tar="${work}/bundle.tar.gz"
 FIRECRACKER_ROOTFS_SIZE_MB="$FIRECRACKER_ROOTFS_SIZE_MB" \
-	bash "${ROOT}/scripts/package-firecracker-golden-build.sh" \
+	bash "${ROOT}/scripts/firecracker.ee/package-golden-build.sh" \
 	--version "ci-self-test" \
 	--output "$bundle_tar"
 
@@ -203,7 +203,7 @@ code_base_repository=ghcr.io/n8n-io/n8n-sandbox-service-code-base-dev
 FIRECRACKER_ROOTFS_SIZE_MB="$FIRECRACKER_ROOTFS_SIZE_MB" \
 	SANDBOX_IMAGE_REF="${sandbox_repository}@${digest}" \
 	CODE_BASE_IMAGE_REF="${code_base_repository}@${digest}" \
-	bash "${ROOT}/scripts/package-firecracker-golden-build.sh" \
+	bash "${ROOT}/scripts/firecracker.ee/package-golden-build.sh" \
 	--version "ci-self-test-digest" \
 	--output "${work}/bundle-digest.tar.gz"
 digest_manifest="$(tar -xzOf "${work}/bundle-digest.tar.gz" firecracker-golden-build/MANIFEST.json)"
@@ -212,7 +212,7 @@ expect_image_pin "$digest_manifest" code_base_image "$code_base_repository" "" "
 
 # An empty digest from a failed lookup must not be packaged.
 if bad_digest_error="$(CODE_BASE_IMAGE_REF="${code_base_repository}@" \
-	bash "${ROOT}/scripts/package-firecracker-golden-build.sh" \
+	bash "${ROOT}/scripts/firecracker.ee/package-golden-build.sh" \
 	--version "ci-self-test-bad-digest" \
 	--output "${work}/bundle-bad-digest.tar.gz" 2>&1)"; then
 	echo "ERROR: packaging accepted a code base image ref without a digest" >&2

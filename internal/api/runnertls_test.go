@@ -42,8 +42,8 @@ var pkiDir string
 // TestMain deletes the package PKI once the whole run is over. It cannot go any
 // earlier: these files back the certificate paths in the API config, so they
 // have to outlive every test that builds a gateway.
-func TestMain(m *testing.M) {
-	code := m.Run()
+func TestMain(testMain *testing.M) {
+	code := testMain.Run()
 	if pkiDir != "" {
 		_ = os.RemoveAll(pkiDir)
 	}
@@ -194,8 +194,8 @@ func TestRunnerTransportVerifiesEachRunnerHostname(t *testing.T) {
 		t.Fatalf("write client key: %v", err)
 	}
 
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusOK)
 	}))
 	srv.TLS = &tls.Config{Certificates: []tls.Certificate{srvCert}, MinVersion: tls.VersionTLS12}
 	srv.StartTLS()

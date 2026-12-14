@@ -376,7 +376,7 @@ curl -X DELETE http://localhost:8080/sandboxes/550e8400-e29b-41d4-a716-446655440
 Execute a command in a sandbox. The command runs in a **daemon-side execution** whose
 lifetime is independent of the HTTP stream — disconnecting only stops the event stream,
 it does not kill the process; cancel with `DELETE /sandboxes/{id}/executions/{exec_id}`
-(the SDK does this when `abortSignal` fires). Response is streamed as newline-delimited JSON.
+(the SDK does this when `signal` fires). Response is streamed as newline-delimited JSON.
 
 **Path Parameters:**
 - `id` — Sandbox UUID
@@ -919,7 +919,7 @@ The service attaches the [runtime volume](code-runtime-volume.md) of `runtime` a
 
 Unknown fields return `400`. The service applies `runtime`, `runtimeVersion` and `memoryMb`. It checks and stores `maxConcurrency`, `idleTimeoutMs` and `maxAgeMs`, but does not apply them yet. The CPU limit comes from the runner configuration. Every code sandbox has egress `none` and is ephemeral (see `POST /sandboxes`).
 
-Runners create code sandboxes only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code` ([configuration](configuration.md#shared-runner-config)).
+The API serves the `/code/sandboxes` routes only when `SANDBOX_API_SANDBOX_KINDS` has `code`, and the `/sandboxes` routes only when it has `general`; the other routes answer `404`. Runners create code sandboxes only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code` ([configuration](configuration.md#shared-runner-config)).
 
 A create for a name that already has a current sandbox returns that sandbox with `200` if the settings are equal. If any setting differs, it returns `409` with reason `sandbox_settings_mismatch`. Concurrent creates of one name with equal settings get the same sandbox. A concurrent create with other settings gets `409` if the first create succeeds. If the first create fails, it runs with its own settings. If two API replicas create it at the same time, the one saved second is deleted from its runner. A sandbox past its idle window is deleted, and the name gets a new sandbox.
 

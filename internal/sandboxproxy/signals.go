@@ -9,8 +9,8 @@ import "net/http"
 const SandboxGoneHeader = "X-Sandbox-Gone"
 
 // MarkSandboxGone sets the response header that tells the API to drop its store row.
-func MarkSandboxGone(h http.Header) {
-	h.Set(SandboxGoneHeader, "1")
+func MarkSandboxGone(header http.Header) {
+	header.Set(SandboxGoneHeader, "1")
 }
 
 // SandboxRestartedHeader is set by the runner on the request it refuses because
@@ -22,15 +22,15 @@ const SandboxRestartedHeader = "X-Sandbox-Restarted"
 
 // MarkSandboxRestarted sets the response header that tells the client its sandbox
 // came back without the state it had.
-func MarkSandboxRestarted(h http.Header) {
-	h.Set(SandboxRestartedHeader, "1")
+func MarkSandboxRestarted(header http.Header) {
+	header.Set(SandboxRestartedHeader, "1")
 }
 
-// StripSignals removes every signal header from h. The runner applies it to
+// StripSignals removes every signal header from header. The runner applies it to
 // daemon responses, which the guest controls.
-func StripSignals(h http.Header) {
-	h.Del(SandboxGoneHeader)
-	h.Del(SandboxRestartedHeader)
+func StripSignals(header http.Header) {
+	header.Del(SandboxGoneHeader)
+	header.Del(SandboxRestartedHeader)
 }
 
 // RunnerReportsSandboxGone reports whether a runner HTTP response means the sandbox

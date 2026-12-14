@@ -22,22 +22,22 @@ func init() {
 
 var mainThreadFuncs = make(chan func())
 
-func TestMain(m *testing.M) {
+func TestMain(testMain *testing.M) {
 	done := make(chan int)
-	go func() { done <- m.Run() }()
+	go func() { done <- testMain.Run() }()
 	for {
 		select {
-		case f := <-mainThreadFuncs:
-			f()
+		case mainThreadFunc := <-mainThreadFuncs:
+			mainThreadFunc()
 		case code := <-done:
 			os.Exit(code)
 		}
 	}
 }
 
-func onMainThread(f func()) {
+func onMainThread(mainThreadFunc func()) {
 	done := make(chan struct{})
-	mainThreadFuncs <- func() { defer close(done); f() }
+	mainThreadFuncs <- func() { defer close(done); mainThreadFunc() }
 	<-done
 }
 

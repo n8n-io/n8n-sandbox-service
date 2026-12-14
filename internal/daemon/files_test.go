@@ -74,13 +74,13 @@ func buildTar(tb testing.TB, entries ...tarEntry) []byte {
 	tb.Helper()
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	for _, e := range entries {
-		hdr := e.hdr
-		hdr.Size = int64(len(e.body))
+	for _, entry := range entries {
+		hdr := entry.hdr
+		hdr.Size = int64(len(entry.body))
 		if err := tw.WriteHeader(&hdr); err != nil {
 			tb.Fatalf("write tar header %q: %v", hdr.Name, err)
 		}
-		if _, err := tw.Write([]byte(e.body)); err != nil {
+		if _, err := tw.Write([]byte(entry.body)); err != nil {
 			tb.Fatalf("write tar body %q: %v", hdr.Name, err)
 		}
 	}
@@ -387,11 +387,11 @@ func sparseTar(t *testing.T, name string, realSize int64) []byte {
 	t.Helper()
 	record := func(key, value string) string {
 		rest := " " + key + "=" + value + "\n"
-		n := len(rest) + len(strconv.Itoa(len(rest)))
-		if len(strconv.Itoa(n)) > len(strconv.Itoa(len(rest))) {
-			n = len(rest) + len(strconv.Itoa(n))
+		recordLength := len(rest) + len(strconv.Itoa(len(rest)))
+		if len(strconv.Itoa(recordLength)) > len(strconv.Itoa(len(rest))) {
+			recordLength = len(rest) + len(strconv.Itoa(recordLength))
 		}
-		return strconv.Itoa(n) + rest
+		return strconv.Itoa(recordLength) + rest
 	}
 	pax := record("GNU.sparse.major", "1") + record("GNU.sparse.minor", "0") +
 		record("GNU.sparse.name", name) + record("GNU.sparse.realsize", strconv.FormatInt(realSize, 10))
@@ -400,15 +400,15 @@ func sparseTar(t *testing.T, name string, realSize int64) []byte {
 
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	for _, e := range []struct {
+	for _, entry := range []struct {
 		name string
 		data []byte
 	}{{"PaxHeaders/" + name, []byte(pax)}, {"GNUSparseFile/" + name, sparseMap}} {
-		hdr := &tar.Header{Name: e.name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(e.data)), Format: tar.FormatUSTAR}
+		hdr := &tar.Header{Name: entry.name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(entry.data)), Format: tar.FormatUSTAR}
 		if err := tw.WriteHeader(hdr); err != nil {
 			t.Fatalf("write header: %v", err)
 		}
-		if _, err := tw.Write(e.data); err != nil {
+		if _, err := tw.Write(entry.data); err != nil {
 			t.Fatalf("write data: %v", err)
 		}
 	}
@@ -421,8 +421,8 @@ func sparseTar(t *testing.T, name string, realSize int64) []byte {
 	header[156] = tar.TypeXHeader
 	copy(header[148:156], "        ")
 	var sum int64
-	for _, b := range header {
-		sum += int64(b)
+	for _, headerByte := range header {
+		sum += int64(headerByte)
 	}
 	copy(header[148:156], fmt.Sprintf("%06o\x00 ", sum))
 	return data

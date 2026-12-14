@@ -99,25 +99,25 @@ func parseTraceparent(tp string) (traceID, spanID, flags string, ok bool) {
 	return traceID, spanID, flags, true
 }
 
-// isHex reports whether s is exactly n lowercase hex digits, which is what the
+// isHex reports whether text is exactly length lowercase hex digits, which is what the
 // traceparent spec allows.
-func isHex(s string, n int) bool {
-	if len(s) != n {
+func isHex(text string, length int) bool {
+	if len(text) != length {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+	for index := 0; index < len(text); index++ {
+		character := text[index]
+		if (character < '0' || character > '9') && (character < 'a' || character > 'f') {
 			return false
 		}
 	}
 	return true
 }
 
-func randomHex(n int) string {
-	b := make([]byte, n)
+func randomHex(byteCount int) string {
+	randomBytes := make([]byte, byteCount)
 	// crypto/rand.Read cannot fail: it crashes the program if the system
 	// source is unavailable.
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+	_, _ = rand.Read(randomBytes)
+	return hex.EncodeToString(randomBytes)
 }

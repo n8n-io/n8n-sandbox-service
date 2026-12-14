@@ -125,8 +125,8 @@ func LoadConfig() (Config, error) {
 		return Config{}, err
 	}
 
-	if v := envvar.Get("SANDBOX_RUNNER_DOCKER_DNS_SERVERS"); v != "" {
-		servers, err := parseDNSServers(v)
+	if value := envvar.Get("SANDBOX_RUNNER_DOCKER_DNS_SERVERS"); value != "" {
+		servers, err := parseDNSServers(value)
 		if err != nil {
 			return Config{}, fmt.Errorf("SANDBOX_RUNNER_DOCKER_DNS_SERVERS: %w", err)
 		}
@@ -139,17 +139,17 @@ func LoadConfig() (Config, error) {
 // parseDNSServers rejects a server inside the egress denylist: queries to an
 // explicit server leave from the sandbox, so one there would leave every
 // sandbox without DNS.
-func parseDNSServers(v string) ([]string, error) {
+func parseDNSServers(value string) ([]string, error) {
 	var servers []string
-	for s := range strings.SplitSeq(v, ",") {
-		s = strings.TrimSpace(s)
-		ip := net.ParseIP(s)
+	for server := range strings.SplitSeq(value, ",") {
+		server = strings.TrimSpace(server)
+		ip := net.ParseIP(server)
 		if ip == nil || ip.To4() == nil || ip.IsUnspecified() {
-			return nil, fmt.Errorf("%q is not a usable IPv4 address", s)
+			return nil, fmt.Errorf("%q is not a usable IPv4 address", server)
 		}
 		for _, cidr := range netpolicy.PrivateRangesV4 {
 			if _, blocked, err := net.ParseCIDR(cidr); err == nil && blocked.Contains(ip) {
-				return nil, fmt.Errorf("%s is in the blocked range %s, so sandboxes could not reach it", s, cidr)
+				return nil, fmt.Errorf("%s is in the blocked range %s, so sandboxes could not reach it", server, cidr)
 			}
 		}
 		servers = append(servers, ip.To4().String())

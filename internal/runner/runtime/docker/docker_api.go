@@ -68,11 +68,11 @@ func newDockerAPI(host string) (*dockerAPI, error) {
 // only dockerd's error message, never the body: inspect bodies carry the
 // container's environment.
 func (a *dockerAPI) get(ctx context.Context, path string, query url.Values, out any) error {
-	u := dockerAPIBaseURL + path
+	requestURL := dockerAPIBaseURL + path
 	if len(query) > 0 {
-		u += "?" + query.Encode()
+		requestURL += "?" + query.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
 		return fmt.Errorf("docker GET %s: %w", path, err)
 	}
@@ -143,9 +143,9 @@ func (a *dockerAPI) listContainerIDs(ctx context.Context, filterArgs ...string) 
 		return nil, err
 	}
 	ids := make([]string, 0, len(containers))
-	for _, c := range containers {
-		if c.ID != "" {
-			ids = append(ids, c.ID)
+	for _, container := range containers {
+		if container.ID != "" {
+			ids = append(ids, container.ID)
 		}
 	}
 	return ids, nil
@@ -158,16 +158,16 @@ func dockerAPIFilters(filterArgs []string) (string, error) {
 		return "", nil
 	}
 	filters := make(map[string][]string)
-	for _, f := range filterArgs {
-		key, value, ok := strings.Cut(f, "=")
+	for _, filter := range filterArgs {
+		key, value, ok := strings.Cut(filter, "=")
 		if !ok || key == "" {
-			return "", fmt.Errorf("invalid docker filter %q", f)
+			return "", fmt.Errorf("invalid docker filter %q", filter)
 		}
 		filters[key] = append(filters[key], value)
 	}
-	b, err := json.Marshal(filters)
+	encoded, err := json.Marshal(filters)
 	if err != nil {
 		return "", fmt.Errorf("encode docker filters: %w", err)
 	}
-	return string(b), nil
+	return string(encoded), nil
 }

@@ -31,7 +31,7 @@ Binaries are written to `bin/`.
 
 `make proto-volumestore` regenerates the volume store helper's gRPC code in `internal/api/volumestore/storepb` (protoc 35.1, protoc-gen-go v1.36.11, protoc-gen-go-grpc v1.6.2 on `PATH`).
 
-The Go version is the `go` line in `go.mod`. GitHub workflows and the e2e VM setup scripts install exactly that version, so it also builds the golden-build `sandbox-daemon`; an older local Go fetches it automatically. The Dockerfiles use the same minor (`golang:1.27-bookworm`), so a minor bump changes them too.
+The Go version is the `go` line in `go.mod`. GitHub workflows and the e2e VM setup scripts install exactly that version, so it also builds the golden-build `sandbox-daemon`; an older local Go fetches it automatically. The Dockerfiles pin the same patch version (`golang:1.27.5-bookworm`), so any bump of that line changes them too.
 
 ## Building Docker images
 
@@ -58,13 +58,23 @@ Start the full stack (API + two runners) with Docker Compose. This bootstraps lo
 make up
 ```
 
+The stack also serves [code sandboxes](API.md#code-sandboxes). The runners use the code base image, and `make up` publishes the e2e-only runtime volume (`e2e/code-runtime`) as the runtime of `n8n-js` version `0.0.0-e2e`. This runtime runs the `code` of `task.json` as an async function. It is not the n8n runtime:
+
+```bash
+curl -X POST http://localhost:8080/code/sandboxes -H "X-Api-Key: test" -H "Content-Type: application/json" \
+  -d '{"name":"local-1","runtime":"n8n-js","runtimeVersion":"0.0.0-e2e","maxConcurrency":1,"memoryMb":512}'
+echo '{"code":"return 1 + 1"}' > task.json
+curl -N -X POST http://localhost:8080/code/sandboxes/SANDBOX_ID/tasks -H "X-Api-Key: test" \
+  -F 'spec={"taskId":"t_1","timeoutMs":30000};type=application/json' -F 'input=@task.json;filename=task.json'
+```
+
 Stop all services:
 
 ```bash
 make down
 ```
 
-Quick smoke test (create, exec, guest clock, resolv.conf, DNS, HTTPS, file write/read, bulk upload, delete, then a sandbox with `egress: public` and one with `egress: none` whose outbound traffic must be blocked, then a shared volume: publish with the admin key, attach twice, read, a write must fail, delete; and a second sandbox). The volume part is skipped against a service without a volume store, which includes `make smoke`; `SMOKE_REQUIRE_VOLUMES=1` makes that a failure. The output has six sections and ends with the result and time of each:
+Quick smoke test (create, exec, guest clock, resolv.conf, DNS, HTTPS, file write/read, bulk upload, delete, then a sandbox with `egress: public` and one with `egress: none` whose outbound traffic must be blocked, then a shared volume: publish with the admin key, attach twice, read, a write must fail, delete; and a second sandbox). The volume part is skipped against a service without a volume store; `SMOKE_REQUIRE_VOLUMES=1` makes that a failure. The output has six sections and ends with the result and time of each:
 
 ```bash
 make smoke

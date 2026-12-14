@@ -6,6 +6,7 @@ import type {
   CreateSandboxOptions,
   LeftOutSandboxVolume,
   SandboxRecord,
+  RequestOptions,
   SandboxVolume,
   SandboxVolumeWire,
   SandboxWireResponse,
@@ -35,10 +36,13 @@ export async function createSandbox(
       // Only a caller-supplied id makes a repeated POST idempotent; retrying an
       // anonymous create would provision a second sandbox.
       retry: options.id !== undefined ? "always" : "idempotent",
+      signal: options.signal,
     });
   // The client already retries a create with an id on any 503.
   const response =
-    options.id === undefined ? await retryAnonymousCreate(http, post, hasVolumes) : await post();
+    options.id === undefined
+      ? await retryAnonymousCreate(http, post, hasVolumes, options.signal)
+      : await post();
   const record = mapSandboxRecord(response);
   // An API from before egress modes ignores the field and reports none, read as
   // public; a current one refuses a reconnect in another mode itself (409).
@@ -48,15 +52,25 @@ export async function createSandbox(
   return record;
 }
 
-export async function getSandbox(http: HttpClient, id: string): Promise<SandboxRecord> {
-  const response = await http.requestJson<SandboxWireResponse>("GET", `/sandboxes/${id}`);
+export async function getSandbox(
+  http: HttpClient,
+  id: string,
+  options: RequestOptions = {},
+): Promise<SandboxRecord> {
+  const response = await http.requestJson<SandboxWireResponse>("GET", `/sandboxes/${id}`, {
+    signal: options.signal,
+  });
   return mapSandboxRecord(response);
 }
 
 /** Deletes a sandbox. Treats 404 as success so retries after a dropped 204 stay idempotent. */
-export async function deleteSandbox(http: HttpClient, id: string): Promise<void> {
+export async function deleteSandbox(
+  http: HttpClient,
+  id: string,
+  options: RequestOptions = {},
+): Promise<void> {
   try {
-    await http.requestVoid("DELETE", `/sandboxes/${id}`);
+    await http.requestVoid("DELETE", `/sandboxes/${id}`, { signal: options.signal });
   } catch (err) {
     if (err instanceof SandboxServiceError && err.status === 404) return;
     throw err;
@@ -72,6 +86,7 @@ async function retryAnonymousCreate<T>(
   http: HttpClient,
   post: () => Promise<T>,
   hasVolumes: boolean,
+  signal: AbortSignal | undefined,
 ): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -80,7 +95,7 @@ async function retryAnonymousCreate<T>(
       if (!isRetryableCreateError(error, hasVolumes)) throw error;
       const wait = http.retryDelayFor(error, attempt);
       if (wait === undefined) throw error;
-      await delay(wait);
+      await delay(wait, signal);
     }
   }
 }

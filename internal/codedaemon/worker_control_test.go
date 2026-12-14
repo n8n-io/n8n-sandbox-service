@@ -17,10 +17,10 @@ type syncBuffer struct {
 	buf bytes.Buffer
 }
 
-func (b *syncBuffer) Write(p []byte) (int, error) {
+func (b *syncBuffer) Write(data []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.buf.Write(p)
+	return b.buf.Write(data)
 }
 
 func (b *syncBuffer) String() string {
@@ -34,16 +34,16 @@ func TestControlMessageLimit(t *testing.T) {
 	defaultLogger := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(defaultLogger) })
-	d := testDaemon(t, Config{})
+	daemon := testDaemon(t, Config{})
 	result := func(id string) (workerMessage, bool) {
 		t.Helper()
-		x, err := d.supervisor.dispatch(t.Context(), id, d.cfg.WorkDir, d.cfg.taskTimeout(0), d.markDispatched)
+		taskExecution, err := dispatchTask(t.Context(), daemon, id, daemon.cfg.WorkDir, daemon.cfg.taskTimeout(0))
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer x.close()
+		defer taskExecution.close()
 		select {
-		case msg, ok := <-x.result:
+		case msg, ok := <-taskExecution.result:
 			return msg, ok
 		case <-time.After(5 * time.Second):
 			t.Fatal("missing runtime result")
@@ -60,7 +60,7 @@ func TestControlMessageLimit(t *testing.T) {
 		t.Fatalf("log does not say why the runtime stopped: %q", logs.String())
 	}
 	probe := httptest.NewRecorder()
-	d.Handler().ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	daemon.Handler().ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if probe.Code != http.StatusServiceUnavailable {
 		t.Fatalf("runtime stopped but health probe returned %d", probe.Code)
 	}

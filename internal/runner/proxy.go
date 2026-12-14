@@ -46,9 +46,9 @@ func UploadProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metri
 // client is still uploading.
 func TaskProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.RunnerRecorder) http.HandlerFunc {
 	proxy := proxyHandler(rt, cfg, rec, codetask.MaxBodyBytes(cfg.MaxTaskInputBytes), nil)
-	return func(w http.ResponseWriter, r *http.Request) {
-		early := sandboxproxy.StartEarlyReply(w, r)
-		proxy(w, r.WithContext(sandboxproxy.WithEarlyReply(r.Context(), early)))
+	return func(writer http.ResponseWriter, request *http.Request) {
+		early := sandboxproxy.StartEarlyReply(writer, request)
+		proxy(writer, request.WithContext(sandboxproxy.WithEarlyReply(request.Context(), early)))
 	}
 }
 
@@ -74,10 +74,10 @@ func DeleteTaskHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metric
 
 func deleteHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.RunnerRecorder, notRunning func(http.ResponseWriter)) http.HandlerFunc {
 	proxy := proxyHandler(rt, cfg, rec, noBodyCap, notRunning)
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), deleteExecutionTimeout)
+	return func(writer http.ResponseWriter, request *http.Request) {
+		ctx, cancel := context.WithTimeout(request.Context(), deleteExecutionTimeout)
 		defer cancel()
-		proxy(w, r.WithContext(ctx))
+		proxy(writer, request.WithContext(ctx))
 	}
 }
 
@@ -125,57 +125,57 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 			return nil
 		},
 		FlushInterval: -1,
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if early := sandboxproxy.EarlyReplyFrom(r.Context()); early != nil {
+		ErrorHandler: func(writer http.ResponseWriter, request *http.Request, err error) {
+			if early := sandboxproxy.EarlyReplyFrom(request.Context()); early != nil {
 				early.Refuse()
 				defer early.StopReading()
 			}
 			if errors.Is(err, errDaemonRedirect) {
-				writeError(w, http.StatusBadGateway, err.Error())
+				writeError(writer, http.StatusBadGateway, err.Error())
 				return
 			}
 			if maxBytesErr, ok := errors.AsType[*http.MaxBytesError](err); ok {
-				writeError(w, http.StatusBadRequest, "failed to read request body: "+maxBytesErr.Error())
+				writeError(writer, http.StatusBadRequest, "failed to read request body: "+maxBytesErr.Error())
 				return
 			}
 			if strings.Contains(err.Error(), "request body too large") {
-				writeError(w, http.StatusBadRequest, "failed to read request body: http: request body too large")
+				writeError(writer, http.StatusBadRequest, "failed to read request body: http: request body too large")
 				return
 			}
-			logDaemonUnreachable(r, "proxy", err)
-			writeError(w, http.StatusServiceUnavailable, "daemon temporarily unavailable")
+			logDaemonUnreachable(request, "proxy", err)
+			writeError(writer, http.StatusServiceUnavailable, "daemon temporarily unavailable")
 		},
 	}
 
-	return func(w http.ResponseWriter, r *http.Request) {
-		daemonBaseURL, ok := resolveDaemonURL(w, r, rt, rec, notRunning)
+	return func(writer http.ResponseWriter, request *http.Request) {
+		daemonBaseURL, ok := resolveDaemonURL(writer, request, rt, rec, notRunning)
 		if !ok {
 			return
 		}
 
 		target, err := url.Parse(daemonBaseURL)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, fmt.Sprintf("invalid daemon url: %v", err))
+			writeError(writer, http.StatusInternalServerError, fmt.Sprintf("invalid daemon url: %v", err))
 			return
 		}
 
 		if maxBody != noBodyCap {
-			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+			request.Body = http.MaxBytesReader(writer, request.Body, maxBody)
 		}
 
 		// Strip /sandboxes/{id} prefix to get the daemon path.
-		id := r.PathValue("id")
+		id := request.PathValue("id")
 		prefix := "/sandboxes/" + id
-		daemonPath := strings.TrimPrefix(r.URL.Path, prefix)
+		daemonPath := strings.TrimPrefix(request.URL.Path, prefix)
 		if daemonPath == "" {
 			daemonPath = "/"
 		}
 
-		ctx := context.WithValue(r.Context(), proxyContextKey{}, &proxyTarget{
+		ctx := context.WithValue(request.Context(), proxyContextKey{}, &proxyTarget{
 			url:  target,
 			path: daemonPath,
 		})
-		proxy.ServeHTTP(w, r.WithContext(ctx))
+		proxy.ServeHTTP(writer, request.WithContext(ctx))
 	}
 }
 
@@ -185,16 +185,16 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 // request event on trace id, and with the sandbox id, which the runtime's own
 // diagnostics key on. A client that has already gone is not a daemon that could
 // not be reached, so that case is left out rather than counted as an incident.
-func logDaemonUnreachable(r *http.Request, component string, err error) {
-	if r.Context().Err() != nil {
+func logDaemonUnreachable(request *http.Request, component string, err error) {
+	if request.Context().Err() != nil {
 		return
 	}
-	slog.WarnContext(r.Context(), component+": daemon request failed", "sandbox_id", r.PathValue("id"), "err", err)
+	slog.WarnContext(request.Context(), component+": daemon request failed", "sandbox_id", request.PathValue("id"), "err", err)
 }
 
-// daemonRedirected reports whether the daemon answered r with a 3xx, and logs
+// daemonRedirected reports whether the daemon answered request with a 3xx, and logs
 // it when it did. The daemon chooses the Location, so only a prefix is logged.
-func daemonRedirected(r *http.Request, resp *http.Response, component string) bool {
+func daemonRedirected(request *http.Request, resp *http.Response, component string) bool {
 	if resp.StatusCode < 300 || resp.StatusCode >= 400 {
 		return false
 	}
@@ -202,7 +202,7 @@ func daemonRedirected(r *http.Request, resp *http.Response, component string) bo
 	if len(loc) > 200 {
 		loc = loc[:200]
 	}
-	slog.WarnContext(r.Context(), component+": daemon returned a redirect", "sandbox_id", r.PathValue("id"), "status", resp.StatusCode, "location", loc)
+	slog.WarnContext(request.Context(), component+": daemon returned a redirect", "sandbox_id", request.PathValue("id"), "status", resp.StatusCode, "location", loc)
 	return true
 }
 
@@ -215,21 +215,21 @@ func daemonRedirected(r *http.Request, resp *http.Response, component string) bo
 // lookup below is a docker ps and inspect, so a caller that decided on its own
 // lookup and then reached a handler that repeats it leaves a window a crash fits
 // inside — one wide enough to have failed in CI. One lookup, one decision.
-func resolveDaemonURL(w http.ResponseWriter, r *http.Request, rt runnerruntime.Runtime, rec *metrics.RunnerRecorder, notRunning func(http.ResponseWriter)) (string, bool) {
-	id := r.PathValue("id")
+func resolveDaemonURL(writer http.ResponseWriter, request *http.Request, rt runnerruntime.Runtime, rec *metrics.RunnerRecorder, notRunning func(http.ResponseWriter)) (string, bool) {
+	id := request.PathValue("id")
 	if !isValidID(id) {
-		writeError(w, http.StatusBadRequest, "invalid sandbox id")
+		writeError(writer, http.StatusBadRequest, "invalid sandbox id")
 		return "", false
 	}
 
-	daemonBaseURL, err := rt.DaemonURL(r.Context(), id)
+	daemonBaseURL, err := rt.DaemonURL(request.Context(), id)
 	if err != nil && errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
 		if notRunning != nil {
-			notRunning(w)
+			notRunning(writer)
 			return "", false
 		}
 		wakeStart := time.Now()
-		wake, wakeErr := rt.EnsureSandboxRunning(r.Context(), id)
+		wake, wakeErr := rt.EnsureSandboxRunning(request.Context(), id)
 		if rec != nil {
 			// Under the operation the wake actually was, so a cold boot's latency does
 			// not land in the wake percentiles and the totals agree with the per-step
@@ -242,9 +242,9 @@ func resolveDaemonURL(w http.ResponseWriter, r *http.Request, rt runnerruntime.R
 		}
 		if wakeErr != nil {
 			if errors.Is(wakeErr, runnerruntime.ErrSandboxNotFound) {
-				writeSandboxNotFound(w)
+				writeSandboxNotFound(writer)
 			} else {
-				writeError(w, http.StatusServiceUnavailable, "sandbox start: "+wakeErr.Error())
+				writeError(writer, http.StatusServiceUnavailable, "sandbox start: "+wakeErr.Error())
 			}
 			return "", false
 		}
@@ -254,20 +254,20 @@ func resolveDaemonURL(w http.ResponseWriter, r *http.Request, rt runnerruntime.R
 		// discover that as a bug in its own code. Every request coalesced into this one
 		// recovery lands here, so a burst after a crash tells all of them, once.
 		if wake.Recovered {
-			writeSandboxRestarted(w)
+			writeSandboxRestarted(writer)
 			return "", false
 		}
-		daemonBaseURL, err = rt.DaemonURL(r.Context(), id)
+		daemonBaseURL, err = rt.DaemonURL(request.Context(), id)
 	}
 	if err != nil {
 		if errors.Is(err, runnerruntime.ErrSandboxNotFound) {
-			writeSandboxNotFound(w)
+			writeSandboxNotFound(writer)
 		} else if errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
-			writeError(w, http.StatusBadGateway, runnerruntime.ErrSandboxNotRunning.Error())
+			writeError(writer, http.StatusBadGateway, runnerruntime.ErrSandboxNotRunning.Error())
 		} else if errors.Is(err, runnerruntime.ErrSandboxNetworkUnavailable) {
-			writeError(w, http.StatusServiceUnavailable, "sandbox temporarily unavailable")
+			writeError(writer, http.StatusServiceUnavailable, "sandbox temporarily unavailable")
 		} else {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 		}
 		return "", false
 	}

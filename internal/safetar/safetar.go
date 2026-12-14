@@ -96,15 +96,15 @@ type Stats struct {
 // unpack and leaves earlier entries in place.
 //
 // Errors reading the archive wrap ErrInvalid; file-system errors do not.
-func Extract(r io.Reader, root *os.Root, p Policy) (Stats, error) {
-	return unpack(r, p, extractor{root})
+func Extract(reader io.Reader, root *os.Root, policy Policy) (Stats, error) {
+	return unpack(reader, policy, extractor{root})
 }
 
 // Validate reads an archive to its end and refuses what Extract would refuse,
 // except file-system conflicts, such as a file and a directory with the same
 // name.
-func Validate(r io.Reader, p Policy) (Stats, error) {
-	return unpack(r, p, validator{})
+func Validate(reader io.Reader, policy Policy) (Stats, error) {
+	return unpack(reader, policy, validator{})
 }
 
 type sink interface {
@@ -113,22 +113,22 @@ type sink interface {
 	symlink(target, name string) error
 }
 
-func unpack(r io.Reader, p Policy, s sink) (Stats, error) {
+func unpack(reader io.Reader, policy Policy, entrySink sink) (Stats, error) {
 	var stats Stats
-	if p.MaxEntries < 0 || p.MaxBytes < 0 || p.MaxDecompressedBytes < 0 || p.MaxPathBytes < 0 {
+	if policy.MaxEntries < 0 || policy.MaxBytes < 0 || policy.MaxDecompressedBytes < 0 || policy.MaxPathBytes < 0 {
 		return stats, fmt.Errorf("%w: negative cap", ErrTooLarge)
 	}
-	if p.AllowSymlinks && p.MaxEntries == 0 {
+	if policy.AllowSymlinks && policy.MaxEntries == 0 {
 		return stats, errSymlinksNeedMaxEntries
 	}
-	if p.CountParentDirectories && p.MaxEntries == 0 {
+	if policy.CountParentDirectories && policy.MaxEntries == 0 {
 		return stats, errParentDirsNeedMaxEntries
 	}
-	src, err := gunzipIfCompressed(r)
+	src, err := gunzipIfCompressed(reader)
 	if err != nil {
 		return stats, invalid(err)
 	}
-	src = &cappedReader{r: src, max: p.MaxDecompressedBytes, read: &stats.DecompressedBytes}
+	src = &cappedReader{reader: src, max: policy.MaxDecompressedBytes, read: &stats.DecompressedBytes}
 	tr := tar.NewReader(src)
 	links := symlinks{}
 	dirs := newDirectories()
@@ -145,8 +145,8 @@ func unpack(r io.Reader, p Policy, s sink) (Stats, error) {
 		if err != nil {
 			return stats, invalid(err)
 		}
-		if p.MaxEntries > 0 && stats.Entries >= p.MaxEntries {
-			return stats, fmt.Errorf("%w: more than %d entries", ErrTooLarge, p.MaxEntries)
+		if policy.MaxEntries > 0 && stats.Entries >= policy.MaxEntries {
+			return stats, fmt.Errorf("%w: more than %d entries", ErrTooLarge, policy.MaxEntries)
 		}
 
 		// A pax global header holds metadata for the whole archive, not a file.
@@ -157,36 +157,36 @@ func unpack(r io.Reader, p Policy, s sink) (Stats, error) {
 		}
 
 		name := hdr.Name
-		if err := check(hdr, p, links); err != nil {
+		if err := check(hdr, policy, links); err != nil {
 			return stats, &EntryError{Name: name, Err: err}
 		}
-		if p.CountParentDirectories {
+		if policy.CountParentDirectories {
 			cleaned := filepath.Clean(name)
 			missing := dirs.missingParents(cleaned)
-			if stats.Entries+missing >= p.MaxEntries {
-				return stats, fmt.Errorf("%w: more than %d entries", ErrTooLarge, p.MaxEntries)
+			if stats.Entries+missing >= policy.MaxEntries {
+				return stats, fmt.Errorf("%w: more than %d entries", ErrTooLarge, policy.MaxEntries)
 			}
 			dirs.add(cleaned, hdr.Typeflag == tar.TypeDir)
 			stats.Entries += missing
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := s.mkdir(name); err != nil {
+			if err := entrySink.mkdir(name); err != nil {
 				return stats, &EntryError{Name: name, Err: err}
 			}
 		case tar.TypeReg:
 			// Subtracting keeps the sum from overflowing.
-			if p.MaxBytes > 0 && hdr.Size > p.MaxBytes-stats.Bytes {
-				return stats, &EntryError{Name: name, Err: fmt.Errorf("%w: files exceed %d bytes", ErrTooLarge, p.MaxBytes)}
+			if policy.MaxBytes > 0 && hdr.Size > policy.MaxBytes-stats.Bytes {
+				return stats, &EntryError{Name: name, Err: fmt.Errorf("%w: files exceed %d bytes", ErrTooLarge, policy.MaxBytes)}
 			}
-			n, err := s.file(name, filePerm(hdr, p), entryReader{tr})
+			bytesWritten, err := entrySink.file(name, filePerm(hdr, policy), entryReader{tr})
 			if err != nil {
 				return stats, &EntryError{Name: name, Err: err}
 			}
 			stats.Files++
-			stats.Bytes += n
+			stats.Bytes += bytesWritten
 		case tar.TypeSymlink:
-			if err := s.symlink(hdr.Linkname, name); err != nil {
+			if err := entrySink.symlink(hdr.Linkname, name); err != nil {
 				return stats, &EntryError{Name: name, Err: err}
 			}
 			links.add(filepath.Clean(name))
@@ -195,13 +195,13 @@ func unpack(r io.Reader, p Policy, s sink) (Stats, error) {
 	}
 }
 
-func check(hdr *tar.Header, p Policy, links symlinks) error {
+func check(hdr *tar.Header, policy Policy, links symlinks) error {
 	name := hdr.Name
 	if !filepath.IsLocal(name) || hasDotDot(name) {
 		return fmt.Errorf("%w: path must be relative and must not contain a .. element", ErrInvalid)
 	}
-	if p.MaxPathBytes > 0 && (len(name) > p.MaxPathBytes || hdr.Typeflag == tar.TypeSymlink && len(hdr.Linkname) > p.MaxPathBytes) {
-		return fmt.Errorf("%w: path and link target must not be longer than %d bytes", ErrInvalid, p.MaxPathBytes)
+	if policy.MaxPathBytes > 0 && (len(name) > policy.MaxPathBytes || hdr.Typeflag == tar.TypeSymlink && len(hdr.Linkname) > policy.MaxPathBytes) {
+		return fmt.Errorf("%w: path and link target must not be longer than %d bytes", ErrInvalid, policy.MaxPathBytes)
 	}
 	// The reader hands pax sparse files over as regular ones and fills their
 	// holes with zeros the archive does not carry. Refusing them keeps what is
@@ -214,14 +214,14 @@ func check(hdr *tar.Header, p Policy, links symlinks) error {
 
 	switch {
 	case hdr.Typeflag == tar.TypeDir, hdr.Typeflag == tar.TypeReg:
-	case hdr.Typeflag == tar.TypeSymlink && p.AllowSymlinks:
+	case hdr.Typeflag == tar.TypeSymlink && policy.AllowSymlinks:
 		if hdr.Linkname == "" {
 			return fmt.Errorf("%w: symbolic link target must not be empty", ErrInvalid)
 		}
-		if p.LocalSymlinks && (!filepath.IsLocal(hdr.Linkname) || hasDotDot(hdr.Linkname)) {
+		if policy.LocalSymlinks && (!filepath.IsLocal(hdr.Linkname) || hasDotDot(hdr.Linkname)) {
 			return fmt.Errorf("%w: symbolic link target must be relative and must not contain a .. element", ErrInvalid)
 		}
-	case p.AllowSymlinks:
+	case policy.AllowSymlinks:
 		return fmt.Errorf("%w: only regular files, directories and symbolic links are allowed", ErrInvalid)
 	default:
 		return fmt.Errorf("%w: only regular files and directories are allowed", ErrInvalid)
@@ -243,8 +243,8 @@ func hasDotDot(name string) bool {
 	return false
 }
 
-func filePerm(hdr *tar.Header, p Policy) os.FileMode {
-	if p.KeepExecBit && hdr.Mode&0o111 != 0 {
+func filePerm(hdr *tar.Header, policy Policy) os.FileMode {
+	if policy.KeepExecBit && hdr.Mode&0o111 != 0 {
 		return 0o755
 	}
 	return 0o644
@@ -266,26 +266,26 @@ func (s symlinks) crosses(name string) bool {
 	if len(s) == 0 {
 		return false
 	}
-	h := uint64(fnvOffset)
-	for i := range len(name) {
-		// h is the hash of name[:i].
-		if name[i] == filepath.Separator {
-			if _, ok := s[h]; ok {
+	hash := uint64(fnvOffset)
+	for index := range len(name) {
+		// hash is the hash of name[:index].
+		if name[index] == filepath.Separator {
+			if _, ok := s[hash]; ok {
 				return true
 			}
 		}
-		h = (h ^ uint64(name[i])) * fnvPrime
+		hash = (hash ^ uint64(name[index])) * fnvPrime
 	}
-	_, ok := s[h]
+	_, ok := s[hash]
 	return ok
 }
 
 func (s symlinks) add(name string) {
-	h := uint64(fnvOffset)
-	for i := range len(name) {
-		h = (h ^ uint64(name[i])) * fnvPrime
+	hash := uint64(fnvOffset)
+	for index := range len(name) {
+		hash = (hash ^ uint64(name[index])) * fnvPrime
 	}
-	s[h] = struct{}{}
+	s[hash] = struct{}{}
 }
 
 // directories holds hashes of the cleaned paths of the directories an archive
@@ -338,10 +338,10 @@ func (d directories) add(name string, isDir bool) {
 	}
 }
 
-// gunzipIfCompressed returns a reader that decompresses r when it starts with
-// the gzip magic bytes, and r's bytes unchanged otherwise.
-func gunzipIfCompressed(r io.Reader) (io.Reader, error) {
-	br := bufio.NewReader(r)
+// gunzipIfCompressed returns a reader that decompresses reader when it starts with
+// the gzip magic bytes, and reader's bytes unchanged otherwise.
+func gunzipIfCompressed(reader io.Reader) (io.Reader, error) {
+	br := bufio.NewReader(reader)
 	if magic, err := br.Peek(2); err == nil && magic[0] == 0x1f && magic[1] == 0x8b {
 		return gzip.NewReader(br)
 	}
@@ -354,12 +354,12 @@ type entryReader struct {
 	tr *tar.Reader
 }
 
-func (e entryReader) Read(p []byte) (int, error) {
-	n, err := e.tr.Read(p)
+func (e entryReader) Read(policy []byte) (int, error) {
+	bytesRead, err := e.tr.Read(policy)
 	if err != nil && !errors.Is(err, io.EOF) {
 		err = invalid(err)
 	}
-	return n, err
+	return bytesRead, err
 }
 
 // invalid marks a read error as an invalid archive, unless
@@ -374,29 +374,29 @@ func invalid(err error) error {
 // cappedReader counts what it hands out into read, and fails past max unless
 // max is 0.
 type cappedReader struct {
-	r    io.Reader
-	max  int64
-	read *int64
-	err  error
+	reader io.Reader
+	max    int64
+	read   *int64
+	err    error
 }
 
-func (c *cappedReader) Read(p []byte) (int, error) {
+func (c *cappedReader) Read(policy []byte) (int, error) {
 	if c.err != nil {
 		return 0, c.err
 	}
 	// One byte past the cap tells a stream of exactly max bytes from a longer
 	// one.
-	if left := c.max - *c.read; c.max > 0 && left < int64(len(p)) {
-		p = p[:left+1]
+	if left := c.max - *c.read; c.max > 0 && left < int64(len(policy)) {
+		policy = policy[:left+1]
 	}
-	n, err := c.r.Read(p)
-	if left := c.max - *c.read; c.max > 0 && int64(n) > left {
+	bytesRead, err := c.reader.Read(policy)
+	if left := c.max - *c.read; c.max > 0 && int64(bytesRead) > left {
 		*c.read = c.max
 		c.err = fmt.Errorf("%w: more than %d bytes decompressed", ErrTooLarge, c.max)
 		return int(left), c.err
 	}
-	*c.read += int64(n)
-	return n, err
+	*c.read += int64(bytesRead)
+	return bytesRead, err
 }
 
 // extractor uses names as the archive gives them: cleaning them would change
@@ -413,15 +413,15 @@ func (x extractor) file(name string, perm os.FileMode, content io.Reader) (int64
 	if err := x.mkdirParent(name); err != nil {
 		return 0, err
 	}
-	f, err := x.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	file, err := x.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
 		return 0, err
 	}
-	n, err := io.Copy(f, content)
-	if closeErr := f.Close(); err == nil {
+	bytesCopied, err := io.Copy(file, content)
+	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
-	return n, err
+	return bytesCopied, err
 }
 
 func (x extractor) symlink(target, name string) error {

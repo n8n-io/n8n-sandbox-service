@@ -17,7 +17,8 @@ code (see `AGENTS.md`).
 | `create-golden-snapshot.sh` | Host-local golden snapshot (injects daemon as PID 1) |
 | `setup-firecracker-e2e-vm.sh` | Full e2e VM bootstrap (uses the scripts above) |
 
-Packaging: `scripts/package-firecracker-golden-build.sh` copies these into the
-release tarball under `scripts/`. Contract: [BUNDLE.md](../../BUNDLE.md).
+Packaging: `package-golden-build.sh` copies these into the
+release tarball under `scripts/`, and `golden-build-README.md` into it as its
+`README.md`. Contract: [BUNDLE.md](../../BUNDLE.md).
 
 Azure VM provision/cleanup for e2e stays under `e2e/infra/scripts/`.

@@ -21,18 +21,18 @@ type ContainerResponse struct {
 
 // GetSandbox handles GET /sandboxes/{id}
 func GetSandbox(rt runnerruntime.Runtime) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		sandboxID := r.PathValue("id")
+	return func(writer http.ResponseWriter, request *http.Request) {
+		sandboxID := request.PathValue("id")
 		if !isValidID(sandboxID) {
-			writeError(w, http.StatusBadRequest, "invalid sandbox id")
+			writeError(writer, http.StatusBadRequest, "invalid sandbox id")
 			return
 		}
 
-		if _, err := rt.GetSandboxInfo(r.Context(), sandboxID); err != nil {
+		if _, err := rt.GetSandboxInfo(request.Context(), sandboxID); err != nil {
 			if errors.Is(err, runnerruntime.ErrSandboxNotFound) {
-				writeSandboxNotFound(w)
+				writeSandboxNotFound(writer)
 			} else {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeError(writer, http.StatusInternalServerError, err.Error())
 			}
 			return
 		}
@@ -41,7 +41,7 @@ func GetSandbox(rt runnerruntime.Runtime) http.HandlerFunc {
 			ID:     sandboxID,
 			Status: "running",
 		}
-		writeJSON(w, http.StatusOK, resp)
+		writeJSON(writer, http.StatusOK, resp)
 	}
 }
 

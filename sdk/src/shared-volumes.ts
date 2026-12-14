@@ -10,6 +10,7 @@ import type {
   PublishedSharedVolume,
   SharedVolume,
   SharedVolumeWireResponse,
+  RequestOptions,
 } from "./types";
 
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
@@ -50,9 +51,17 @@ export async function publishSharedVolume(
   return uploadSharedVolume(http, digest, name, signal, payload, options.tarPath);
 }
 
-export async function getSharedVolume(http: HttpClient, digest: string): Promise<SharedVolume> {
+export async function getSharedVolume(
+  http: HttpClient,
+  digest: string,
+  options: RequestOptions = {},
+): Promise<SharedVolume> {
   checkDigest(digest);
-  const wire = await http.requestJson<SharedVolumeWireResponse>("GET", `/shared-volumes/${digest}`);
+  const wire = await http.requestJson<SharedVolumeWireResponse>(
+    "GET",
+    `/shared-volumes/${digest}`,
+    { signal: options.signal },
+  );
   return mapSharedVolume(wire);
 }
 
@@ -69,10 +78,14 @@ export async function listSharedVolumes(
 }
 
 /** Deletes a shared volume. Treats 404 as success so retries after a dropped 204 stay idempotent. */
-export async function deleteSharedVolume(http: HttpClient, digest: string): Promise<void> {
+export async function deleteSharedVolume(
+  http: HttpClient,
+  digest: string,
+  options: RequestOptions = {},
+): Promise<void> {
   checkDigest(digest);
   try {
-    await http.requestVoid("DELETE", `/shared-volumes/${digest}`);
+    await http.requestVoid("DELETE", `/shared-volumes/${digest}`, { signal: options.signal });
   } catch (error) {
     if (error instanceof SandboxServiceError && error.status === 404) return;
     throw error;

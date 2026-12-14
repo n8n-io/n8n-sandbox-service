@@ -579,8 +579,8 @@ func TestRuntimeWakeFailureCleansHostAfterBudgetExpires(t *testing.T) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		for _, a := range args {
-			if strings.Contains(a, "umount") {
+		for _, arg := range args {
+			if strings.Contains(arg, "umount") {
 				mu.Lock()
 				cleanupRan = true
 				mu.Unlock()

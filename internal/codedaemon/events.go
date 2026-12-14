@@ -92,18 +92,18 @@ type taskStream struct {
 }
 
 // newTaskStream sets streaming headers without committing the HTTP response.
-func newTaskStream(w http.ResponseWriter) taskStream {
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Header().Set("Cache-Control", "no-store")
-	return taskStream{enc: json.NewEncoder(w), rc: http.NewResponseController(w)}
+func newTaskStream(writer http.ResponseWriter) taskStream {
+	writer.Header().Set("Content-Type", "application/x-ndjson")
+	writer.Header().Set("Cache-Control", "no-store")
+	return taskStream{enc: json.NewEncoder(writer), rc: http.NewResponseController(writer)}
 }
 
 // emit writes and flushes one event. Only the request goroutine writes events,
 // so heartbeats and completion cannot race on the stream.
-func (s taskStream) emit(e taskEvent) error {
+func (s taskStream) emit(event taskEvent) error {
 	_ = s.rc.SetWriteDeadline(time.Now().Add(eventWriteTimeout))
 	defer s.rc.SetWriteDeadline(time.Time{})
-	if err := s.enc.Encode(e); err != nil {
+	if err := s.enc.Encode(event); err != nil {
 		return err
 	}
 	return s.rc.Flush()

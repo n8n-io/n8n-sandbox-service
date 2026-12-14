@@ -21,35 +21,35 @@ const scalerMaxBodyBytes = 1 << 20
 // body and Content-Type; any other outcome is reported as 503.
 func handleGetScaler(cfg *config.APIConfig) http.HandlerFunc {
 	client := &http.Client{Timeout: scalerForwardTimeout, CheckRedirect: runnerruntime.RefuseRedirect}
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !requireAdmin(w, r) {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		if !requireAdmin(writer, request) {
 			return
 		}
 		if cfg.ScalerURL == "" {
-			writeError(w, http.StatusServiceUnavailable, "scaler not configured")
+			writeError(writer, http.StatusServiceUnavailable, "scaler not configured")
 			return
 		}
 
-		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, cfg.ScalerURL+"/policy", nil)
+		req, err := http.NewRequestWithContext(request.Context(), http.MethodGet, cfg.ScalerURL+"/policy", nil)
 		if err != nil {
-			slog.ErrorContext(r.Context(), "scaler proxy: build request", "error", err)
-			writeError(w, http.StatusServiceUnavailable, "scaler unavailable")
+			slog.ErrorContext(request.Context(), "scaler proxy: build request", "error", err)
+			writeError(writer, http.StatusServiceUnavailable, "scaler unavailable")
 			return
 		}
 		// The scaler authenticates its own callers. The admin's X-Api-Key stays here.
-		if auth := r.Header.Get("Authorization"); auth != "" {
+		if auth := request.Header.Get("Authorization"); auth != "" {
 			req.Header.Set("Authorization", auth)
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			slog.WarnContext(r.Context(), "scaler proxy: request failed", "error", err)
-			writeError(w, http.StatusServiceUnavailable, "scaler unavailable")
+			slog.WarnContext(request.Context(), "scaler proxy: request failed", "error", err)
+			writeError(writer, http.StatusServiceUnavailable, "scaler unavailable")
 			return
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			slog.WarnContext(r.Context(), "scaler proxy: unexpected status", "status", resp.StatusCode)
-			writeError(w, http.StatusServiceUnavailable, "scaler unavailable")
+			slog.WarnContext(request.Context(), "scaler proxy: unexpected status", "status", resp.StatusCode)
+			writeError(writer, http.StatusServiceUnavailable, "scaler unavailable")
 			return
 		}
 
@@ -57,15 +57,15 @@ func handleGetScaler(cfg *config.APIConfig) http.HandlerFunc {
 		// body, so a slow scaler must fail as a 503, not as a truncated 200.
 		body, err := io.ReadAll(io.LimitReader(resp.Body, scalerMaxBodyBytes+1))
 		if err != nil || len(body) > scalerMaxBodyBytes {
-			slog.WarnContext(r.Context(), "scaler proxy: read body", "error", err, "bytes", len(body))
-			writeError(w, http.StatusServiceUnavailable, "scaler unavailable")
+			slog.WarnContext(request.Context(), "scaler proxy: read body", "error", err, "bytes", len(body))
+			writeError(writer, http.StatusServiceUnavailable, "scaler unavailable")
 			return
 		}
 
 		if ct := resp.Header.Get("Content-Type"); ct != "" {
-			w.Header().Set("Content-Type", ct)
+			writer.Header().Set("Content-Type", ct)
 		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(body)
+		writer.WriteHeader(http.StatusOK)
+		_, _ = writer.Write(body)
 	}
 }

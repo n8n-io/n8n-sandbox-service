@@ -4,6 +4,7 @@ package config
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -19,6 +20,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/codetask"
 	"github.com/n8n-io/sandbox-service/internal/envvar"
 	"github.com/n8n-io/sandbox-service/internal/logging"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
@@ -37,6 +39,8 @@ const (
 	defaultMaxSandboxes     = 50
 
 	defaultMaxInflightPerTenant = 512
+
+	defaultSandboxKinds = string(runnerruntime.KindGeneral)
 
 	// The runner's default maximum, SANDBOX_RUNNER_CODE_MAX_MEMORY_MB.
 	defaultCodeMaxMemoryMB    = 1024
@@ -162,9 +166,10 @@ type APIConfig struct {
 	// EnableCORS enables CORS headers (allow all origins). Default false.
 	EnableCORS bool
 
-	// CodeSandboxesEnabled serves the /code/sandboxes routes. Parsed from
-	// SANDBOX_API_CODE_SANDBOXES_ENABLED (default false).
-	CodeSandboxesEnabled bool
+	// SandboxKinds are the kinds of sandbox whose routes the API serves.
+	// Parsed from SANDBOX_API_SANDBOX_KINDS (comma-separated, default
+	// general). Nil means the default. Use ServesSandboxKind to read it.
+	SandboxKinds runnerruntime.Kinds
 
 	// CodeMaxConcurrency is the largest maxConcurrency a code sandbox can ask
 	// for. Parsed from SANDBOX_API_CODE_MAX_CONCURRENCY (default 32).
@@ -277,6 +282,31 @@ type APIConfig struct {
 	RunnerVolumeKind volume.Kind
 }
 
+// ServesSandboxKind reports whether the API serves the routes of kind.
+func (c *APIConfig) ServesSandboxKind(kind runnerruntime.Kind) bool {
+	if c.SandboxKinds == nil {
+		return kind == runnerruntime.KindGeneral
+	}
+	return c.SandboxKinds.Has(kind)
+}
+
+func loadSandboxKinds(cfg *APIConfig) error {
+	// Refuse the old variable, so a deployment that sets it does not lose
+	// its code sandboxes without notice.
+	if envvar.Get("SANDBOX_API_CODE_SANDBOXES_ENABLED") != "" {
+		return errors.New("SANDBOX_API_CODE_SANDBOXES_ENABLED is no longer read: set SANDBOX_API_SANDBOX_KINDS instead, for example general,code")
+	}
+	kinds, err := runnerruntime.ParseKinds(defaultSandboxKinds)
+	if value := envvar.Get("SANDBOX_API_SANDBOX_KINDS"); value != "" {
+		kinds, err = runnerruntime.ParseKinds(value)
+	}
+	if err != nil {
+		return fmt.Errorf("SANDBOX_API_SANDBOX_KINDS: %w", err)
+	}
+	cfg.SandboxKinds = kinds
+	return nil
+}
+
 // loadCodeSandboxLimits reads the largest limits a code sandbox can ask for.
 func loadCodeSandboxLimits(cfg *APIConfig) error {
 	if err := envvar.IntBetween("SANDBOX_API_CODE_MAX_CONCURRENCY", &cfg.CodeMaxConcurrency, 1, codetask.MaxSandboxConcurrency); err != nil {
@@ -316,8 +346,8 @@ func LoadAPI() (*APIConfig, error) {
 	}
 
 	// SANDBOX_API_LOG_LEVEL (optional)
-	if v := envvar.Get("SANDBOX_API_LOG_LEVEL"); v != "" {
-		lvl, err := logging.ParseLevel(v)
+	if value := envvar.Get("SANDBOX_API_LOG_LEVEL"); value != "" {
+		lvl, err := logging.ParseLevel(value)
 		if err != nil {
 			return nil, fmt.Errorf("SANDBOX_API_LOG_LEVEL: %w", err)
 		}
@@ -336,17 +366,17 @@ func LoadAPI() (*APIConfig, error) {
 	// A key in two sets would silently get the role checked first: admin,
 	// then provisioner, then scaler, then volume publisher.
 	cfg.ProvisionerKeys = parseKeySet(envvar.Get("SANDBOX_API_PROVISIONER_KEYS"))
-	for k := range cfg.ProvisionerKeys {
-		if _, isAdmin := cfg.APIKeys[k]; isAdmin {
+	for key := range cfg.ProvisionerKeys {
+		if _, isAdmin := cfg.APIKeys[key]; isAdmin {
 			return nil, fmt.Errorf("SANDBOX_API_PROVISIONER_KEYS must not share a key with SANDBOX_API_KEYS")
 		}
 	}
 	cfg.ScalerKeys = parseKeySet(envvar.Get("SANDBOX_API_SCALER_KEYS"))
-	for k := range cfg.ScalerKeys {
-		if _, isAdmin := cfg.APIKeys[k]; isAdmin {
+	for key := range cfg.ScalerKeys {
+		if _, isAdmin := cfg.APIKeys[key]; isAdmin {
 			return nil, fmt.Errorf("SANDBOX_API_SCALER_KEYS must not share a key with SANDBOX_API_KEYS")
 		}
-		if _, isProvisioner := cfg.ProvisionerKeys[k]; isProvisioner {
+		if _, isProvisioner := cfg.ProvisionerKeys[key]; isProvisioner {
 			return nil, fmt.Errorf("SANDBOX_API_SCALER_KEYS must not share a key with SANDBOX_API_PROVISIONER_KEYS")
 		}
 	}
@@ -369,11 +399,11 @@ func LoadAPI() (*APIConfig, error) {
 	envvar.String("SANDBOX_API_LISTEN_ADDR", &cfg.ListenAddr)
 	envvar.String("SANDBOX_API_GRPC_LISTEN_ADDR", &cfg.GRPCListenAddr)
 
-	if v := envvar.Get("SANDBOX_API_METRICS_LISTEN_ADDR"); v != "" {
-		if err := validateListenAddr(v); err != nil {
-			return nil, fmt.Errorf("SANDBOX_API_METRICS_LISTEN_ADDR must be host:port (e.g. :9100), got %q: %w", v, err)
+	if value := envvar.Get("SANDBOX_API_METRICS_LISTEN_ADDR"); value != "" {
+		if err := validateListenAddr(value); err != nil {
+			return nil, fmt.Errorf("SANDBOX_API_METRICS_LISTEN_ADDR must be host:port (e.g. :9100), got %q: %w", value, err)
 		}
-		cfg.MetricsListenAddr = v
+		cfg.MetricsListenAddr = value
 	}
 	if cfg.MetricsListenAddr != "" {
 		// Caught here rather than as an EADDRINUSE crash loop that names neither var.
@@ -429,7 +459,7 @@ func LoadAPI() (*APIConfig, error) {
 	if err := envvar.Bool("SANDBOX_API_ENABLE_CORS", &cfg.EnableCORS); err != nil {
 		return nil, err
 	}
-	if err := envvar.Bool("SANDBOX_API_CODE_SANDBOXES_ENABLED", &cfg.CodeSandboxesEnabled); err != nil {
+	if err := loadSandboxKinds(cfg); err != nil {
 		return nil, err
 	}
 	if err := loadCodeSandboxLimits(cfg); err != nil {
@@ -509,24 +539,24 @@ func LoadAPI() (*APIConfig, error) {
 		return nil, err
 	}
 
-	if v := envvar.Get("SANDBOX_API_MAX_RESPONSE_ACTIVITY"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d < minMaxResponseActivity {
-			return nil, fmt.Errorf("SANDBOX_API_MAX_RESPONSE_ACTIVITY must be a duration of at least %s, got %q", minMaxResponseActivity, v)
+	if value := envvar.Get("SANDBOX_API_MAX_RESPONSE_ACTIVITY"); value != "" {
+		duration, err := time.ParseDuration(value)
+		if err != nil || duration < minMaxResponseActivity {
+			return nil, fmt.Errorf("SANDBOX_API_MAX_RESPONSE_ACTIVITY must be a duration of at least %s, got %q", minMaxResponseActivity, value)
 		}
-		cfg.MaxResponseActivity = d
+		cfg.MaxResponseActivity = duration
 	}
 
 	if err := envvar.DurationBetween("SANDBOX_API_KEY_CACHE_TTL", &cfg.APIKeyCacheTTL, 0, maxAPIKeyCacheTTL); err != nil {
 		return nil, err
 	}
 
-	if v := envvar.Get("SANDBOX_API_STORE"); v != "" {
-		switch StoreBackend(strings.ToLower(v)) {
+	if value := envvar.Get("SANDBOX_API_STORE"); value != "" {
+		switch StoreBackend(strings.ToLower(value)) {
 		case StoreSQLite, StorePostgres:
-			cfg.Store = StoreBackend(strings.ToLower(v))
+			cfg.Store = StoreBackend(strings.ToLower(value))
 		default:
-			return nil, fmt.Errorf("SANDBOX_API_STORE must be sqlite or postgres, got %q", v)
+			return nil, fmt.Errorf("SANDBOX_API_STORE must be sqlite or postgres, got %q", value)
 		}
 	}
 
@@ -686,8 +716,8 @@ func parseSigningKey(name string) ([]byte, error) {
 func parseVolumeLocalListenAddr(cfg *APIConfig) (string, error) {
 	const name = "SANDBOX_API_VOLUME_LOCAL_LISTEN_ADDR"
 	addr := defaultVolumeLocalAddr
-	if v := envvar.Get(name); v != "" {
-		addr = v
+	if value := envvar.Get(name); value != "" {
+		addr = value
 	}
 	if err := validateListenAddr(addr); err != nil {
 		return "", fmt.Errorf("%s must be host:port (e.g. %s), got %q: %w", name, defaultVolumeLocalAddr, addr, err)
@@ -724,13 +754,13 @@ func (c *APIConfig) ResolvedMetricsListenAddr() string {
 
 // validateListenAddr leaves the host unconstrained: empty (":9100"), loopback
 // and an explicit interface are all bindable.
-func validateListenAddr(v string) error {
-	_, port, err := net.SplitHostPort(strings.TrimSpace(v))
+func validateListenAddr(value string) error {
+	_, port, err := net.SplitHostPort(strings.TrimSpace(value))
 	if err != nil {
 		return err
 	}
-	p, err := strconv.Atoi(port)
-	if err != nil || p <= 0 || p > 65535 {
+	portNumber, err := strconv.Atoi(port)
+	if err != nil || portNumber <= 0 || portNumber > 65535 {
 		return fmt.Errorf("invalid port %q", port)
 	}
 	return nil
@@ -747,17 +777,17 @@ func listenPort(addr string) string {
 	if err != nil {
 		return ""
 	}
-	if n, err := net.LookupPort("tcp", port); err == nil {
-		return strconv.Itoa(n)
+	if portNumber, err := net.LookupPort("tcp", port); err == nil {
+		return strconv.Itoa(portNumber)
 	}
 	return port
 }
 
 // sameListenHost treats every spelling of "all interfaces" as one host, so
 // ":8080" and "[::]:8080" are not a conflict.
-func sameListenHost(a, b string) bool {
-	hostA, _, errA := net.SplitHostPort(strings.TrimSpace(a))
-	hostB, _, errB := net.SplitHostPort(strings.TrimSpace(b))
+func sameListenHost(firstAddress, secondAddress string) bool {
+	hostA, _, errA := net.SplitHostPort(strings.TrimSpace(firstAddress))
+	hostB, _, errB := net.SplitHostPort(strings.TrimSpace(secondAddress))
 	if errA != nil || errB != nil {
 		return false
 	}
@@ -778,9 +808,9 @@ func isWildcardHost(host string) bool {
 // parseKeySet splits a comma-separated list of API keys, dropping blanks.
 func parseKeySet(raw string) map[string]struct{} {
 	keys := make(map[string]struct{})
-	for k := range strings.SplitSeq(raw, ",") {
-		if k = strings.TrimSpace(k); k != "" {
-			keys[k] = struct{}{}
+	for key := range strings.SplitSeq(raw, ",") {
+		if key = strings.TrimSpace(key); key != "" {
+			keys[key] = struct{}{}
 		}
 	}
 	return keys

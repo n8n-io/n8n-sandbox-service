@@ -2,6 +2,8 @@
 //
 // Invariants that the code does not make obvious:
 //
+//   - The registry releases unused IDs. After dispatch it keeps the ID
+//     even after the handler ends, so no other task can reuse it.
 //   - All tasks share one worker. The supervisor starts it on first use and
 //     never restarts it. Once it stops, the daemon is unhealthy.
 //   - A deadline, a cancel request, or a closed task stream stops a task. The

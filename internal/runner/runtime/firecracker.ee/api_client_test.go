@@ -27,16 +27,16 @@ type trackingReadCloser struct {
 	eof    bool
 }
 
-func newTrackingReadCloser(s string) *trackingReadCloser {
-	return &trackingReadCloser{reader: strings.NewReader(s)}
+func newTrackingReadCloser(content string) *trackingReadCloser {
+	return &trackingReadCloser{reader: strings.NewReader(content)}
 }
 
-func (b *trackingReadCloser) Read(p []byte) (int, error) {
-	n, err := b.reader.Read(p)
+func (b *trackingReadCloser) Read(buffer []byte) (int, error) {
+	bytesRead, err := b.reader.Read(buffer)
 	if errors.Is(err, io.EOF) {
 		b.eof = true
 	}
-	return n, err
+	return bytesRead, err
 }
 
 func (b *trackingReadCloser) Close() error {

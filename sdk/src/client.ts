@@ -52,6 +52,7 @@ import type {
   SandboxClientOptions,
   SandboxRecord,
   SharedVolume,
+  RequestOptions,
 } from "./types";
 
 /**
@@ -84,15 +85,15 @@ export class SandboxClient {
   /**
    * Fetches a sandbox by ID.
    */
-  async getSandbox(id: string): Promise<SandboxRecord> {
-    return getSandbox(this.http, id);
+  async getSandbox(id: string, options?: RequestOptions): Promise<SandboxRecord> {
+    return getSandbox(this.http, id, options);
   }
 
   /**
    * Deletes a sandbox by ID. A 404 (already gone) is treated as success.
    */
-  async deleteSandbox(id: string): Promise<void> {
-    return deleteSandbox(this.http, id);
+  async deleteSandbox(id: string, options?: RequestOptions): Promise<void> {
+    return deleteSandbox(this.http, id, options);
   }
 
   // #endregion
@@ -120,16 +121,16 @@ export class SandboxClient {
    * Deletes a code sandbox by ID and stops all its tasks. A 404 (already gone) is
    * treated as success.
    */
-  async deleteCodeSandbox(id: string): Promise<void> {
-    return deleteCodeSandbox(this.http, id);
+  async deleteCodeSandbox(id: string, options?: RequestOptions): Promise<void> {
+    return deleteCodeSandbox(this.http, id, options);
   }
 
   /**
    * Deletes all code sandboxes of a name, draining ones too, and stops all their
    * tasks. A 404 (none left) is treated as success.
    */
-  async deleteCodeSandboxByName(name: string): Promise<void> {
-    return deleteCodeSandboxByName(this.http, name);
+  async deleteCodeSandboxByName(name: string, options?: RequestOptions): Promise<void> {
+    return deleteCodeSandboxByName(this.http, name, options);
   }
 
   /**
@@ -138,8 +139,8 @@ export class SandboxClient {
    * task's output files. Fails with status 404 when the sandbox has no task
    * with this ID.
    */
-  async cancelCodeTask(sandboxId: string, taskId: string): Promise<void> {
-    return cancelCodeTask(this.http, sandboxId, taskId);
+  async cancelCodeTask(sandboxId: string, taskId: string, options?: RequestOptions): Promise<void> {
+    return cancelCodeTask(this.http, sandboxId, taskId, options);
   }
 
   /**
@@ -151,7 +152,7 @@ export class SandboxClient {
     sandboxId: string,
     taskId: string,
     path: string,
-    options?: { signal?: AbortSignal },
+    options?: RequestOptions,
   ): Promise<Readable> {
     return downloadCodeTaskOutput(this.http, sandboxId, taskId, path, options);
   }
@@ -160,8 +161,12 @@ export class SandboxClient {
    * Deletes the output files of a task in a code sandbox, and cancels the task
    * if it still runs. A 404 (no such task) is treated as success.
    */
-  async deleteCodeTaskOutputs(sandboxId: string, taskId: string): Promise<void> {
-    return deleteCodeTaskOutputs(this.http, sandboxId, taskId);
+  async deleteCodeTaskOutputs(
+    sandboxId: string,
+    taskId: string,
+    options?: RequestOptions,
+  ): Promise<void> {
+    return deleteCodeTaskOutputs(this.http, sandboxId, taskId, options);
   }
 
   // #endregion
@@ -179,8 +184,8 @@ export class SandboxClient {
    * Fetches a ready shared volume by its `sha256:` digest. Requires an admin
    * or volume publisher key.
    */
-  async getSharedVolume(digest: string): Promise<SharedVolume> {
-    return getSharedVolume(this.http, digest);
+  async getSharedVolume(digest: string, options?: RequestOptions): Promise<SharedVolume> {
+    return getSharedVolume(this.http, digest, options);
   }
 
   /**
@@ -196,8 +201,8 @@ export class SandboxClient {
    * Deletes a shared volume by its `sha256:` digest. Requires an admin or
    * volume publisher key. A 404 (already gone) is treated as success.
    */
-  async deleteSharedVolume(digest: string): Promise<void> {
-    return deleteSharedVolume(this.http, digest);
+  async deleteSharedVolume(digest: string, options?: RequestOptions): Promise<void> {
+    return deleteSharedVolume(this.http, digest, options);
   }
 
   // #endregion
@@ -213,15 +218,24 @@ export class SandboxClient {
   /**
    * Resumes or replays an execution, returning the aggregated result.
    */
-  async resumeExecution(sandboxId: string, execId: string, afterSeq?: number): Promise<ExecResult> {
-    return resumeExecution(this.http, sandboxId, execId, afterSeq);
+  async resumeExecution(
+    sandboxId: string,
+    execId: string,
+    afterSeq?: number,
+    options?: RequestOptions,
+  ): Promise<ExecResult> {
+    return resumeExecution(this.http, sandboxId, execId, afterSeq, options);
   }
 
   /**
    * Cancels and deletes an execution.
    */
-  async deleteExecution(sandboxId: string, execId: string): Promise<void> {
-    return deleteExecution(this.http, sandboxId, execId);
+  async deleteExecution(
+    sandboxId: string,
+    execId: string,
+    options?: RequestOptions,
+  ): Promise<void> {
+    return deleteExecution(this.http, sandboxId, execId, options);
   }
 
   // #endregion
@@ -230,8 +244,8 @@ export class SandboxClient {
   /**
    * Reads a file from a sandbox.
    */
-  async readFile(id: string, path: string): Promise<Buffer> {
-    return readFile(this.http, id, path);
+  async readFile(id: string, path: string, options?: RequestOptions): Promise<Buffer> {
+    return readFile(this.http, id, path, options);
   }
 
   /**
@@ -242,8 +256,9 @@ export class SandboxClient {
     path: string,
     content: FileContent,
     overwrite?: boolean,
+    options?: RequestOptions,
   ): Promise<void> {
-    return writeFile(this.http, id, path, content, overwrite);
+    return writeFile(this.http, id, path, content, overwrite, options);
   }
 
   /**
@@ -254,15 +269,21 @@ export class SandboxClient {
   async writeFiles(
     id: string,
     files: Array<{ path: string; content: FileContent }>,
+    options?: RequestOptions,
   ): Promise<void> {
-    return writeFiles(this.http, id, files);
+    return writeFiles(this.http, id, files, options);
   }
 
   /**
    * Appends content to a file in a sandbox.
    */
-  async appendFile(id: string, path: string, content: FileContent): Promise<void> {
-    return appendFile(this.http, id, path, content);
+  async appendFile(
+    id: string,
+    path: string,
+    content: FileContent,
+    options?: RequestOptions,
+  ): Promise<void> {
+    return appendFile(this.http, id, path, content, options);
   }
 
   /**
@@ -275,22 +296,27 @@ export class SandboxClient {
   /**
    * Copies a file or directory inside a sandbox.
    */
-  async copyFile(id: string, request: CopyFileRequest): Promise<void> {
-    return copyFile(this.http, id, request);
+  async copyFile(id: string, request: CopyFileRequest, options?: RequestOptions): Promise<void> {
+    return copyFile(this.http, id, request, options);
   }
 
   /**
    * Moves or renames a file or directory inside a sandbox.
    */
-  async moveFile(id: string, request: MoveFileRequest): Promise<void> {
-    return moveFile(this.http, id, request);
+  async moveFile(id: string, request: MoveFileRequest, options?: RequestOptions): Promise<void> {
+    return moveFile(this.http, id, request, options);
   }
 
   /**
    * Creates a directory inside a sandbox.
    */
-  async mkdir(id: string, path: string, recursive?: boolean): Promise<void> {
-    return mkdir(this.http, id, path, recursive);
+  async mkdir(
+    id: string,
+    path: string,
+    recursive?: boolean,
+    options?: RequestOptions,
+  ): Promise<void> {
+    return mkdir(this.http, id, path, recursive, options);
   }
 
   /**
@@ -303,8 +329,8 @@ export class SandboxClient {
   /**
    * Returns metadata for a sandbox file or directory.
    */
-  async stat(id: string, path: string): Promise<FileStat> {
-    return stat(this.http, id, path);
+  async stat(id: string, path: string, options?: RequestOptions): Promise<FileStat> {
+    return stat(this.http, id, path, options);
   }
 
   // #endregion

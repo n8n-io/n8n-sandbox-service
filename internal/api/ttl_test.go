@@ -158,9 +158,9 @@ func (f *fakeSandboxControl) calls() (stopped, deleted []string) {
 	return append([]string(nil), f.stopped...), append([]string(nil), f.deleted...)
 }
 
-// startFakeRunnerControl serves f over mTLS from the package PKI, the way a
+// startFakeRunnerControl serves fake over mTLS from the package PKI, the way a
 // runner's control listener does, and returns its host:port.
-func startFakeRunnerControl(t *testing.T, f *fakeSandboxControl) string {
+func startFakeRunnerControl(t *testing.T, fake *fakeSandboxControl) string {
 	t.Helper()
 	pki := testRunnerPKI()
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
@@ -173,7 +173,7 @@ func startFakeRunnerControl(t *testing.T, f *fakeSandboxControl) string {
 		ClientCAs:    pki.caPool,
 		MinVersion:   tls.VersionTLS12,
 	})))
-	pb.RegisterSandboxControlServer(srv, f)
+	pb.RegisterSandboxControlServer(srv, fake)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 	return lis.Addr().String()
@@ -185,7 +185,7 @@ func idleSweepConfig() *config.APIConfig {
 		IdleStopAfter:          time.Hour,
 		IdleDeleteAfter:        24 * time.Hour,
 		IdleDeleteSafetyBuffer: time.Minute,
-		CodeSandboxesEnabled:   true,
+		SandboxKinds:           generalAndCodeKinds,
 		CodeMaxConcurrency:     codetask.MaxSandboxConcurrency,
 		CodeMaxMemoryMB:        1024,
 		CodeMaxIdleTimeout:     time.Hour,
@@ -194,17 +194,17 @@ func idleSweepConfig() *config.APIConfig {
 
 func newSweepStore(t *testing.T) store.SandboxStore {
 	t.Helper()
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
+	t.Cleanup(func() { _ = sqlite.Close() })
+	return sqlite
 }
 
-func seedRunningSandbox(t *testing.T, s store.SandboxStore, id, controlAddr string, lastActiveAt int64, ephemeral bool) {
+func seedRunningSandbox(t *testing.T, sandboxStore store.SandboxStore, id, controlAddr string, lastActiveAt int64, ephemeral bool) {
 	t.Helper()
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID:                    id,
 		Status:                "running",
 		CreatedAt:             lastActiveAt,
@@ -219,9 +219,9 @@ func seedRunningSandbox(t *testing.T, s store.SandboxStore, id, controlAddr stri
 	}
 }
 
-func mustGet(t *testing.T, s store.SandboxStore, id string) *store.SandboxRecord {
+func mustGet(t *testing.T, sandboxStore store.SandboxStore, id string) *store.SandboxRecord {
 	t.Helper()
-	rec, err := s.GetAnyKind(id)
+	rec, err := sandboxStore.GetAnyKind(id)
 	if err != nil {
 		t.Fatalf("get %s: %v", id, err)
 	}
@@ -230,9 +230,9 @@ func mustGet(t *testing.T, s store.SandboxStore, id string) *store.SandboxRecord
 
 // runSweep runs one full sweep pass exactly as StartIdleSweeper would, so the
 // tests cover the config gating as well as each sweep's own logic.
-func runSweep(t *testing.T, s store.SandboxStore, cfg *config.APIConfig, now time.Time) {
+func runSweep(t *testing.T, sandboxStore store.SandboxStore, cfg *config.APIConfig, now time.Time) {
 	t.Helper()
-	if err := sweepIdleSandboxes(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now); err != nil {
+	if err := sweepIdleSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 }
@@ -242,7 +242,7 @@ func runSweep(t *testing.T, s store.SandboxStore, cfg *config.APIConfig, now tim
 func TestIdleStopSweepDeletesEphemeralInsteadOfStopping(t *testing.T) {
 	fake := &fakeSandboxControl{}
 	addr := startFakeRunnerControl(t, fake)
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg := idleSweepConfig()
 
 	now := time.Now()
@@ -250,10 +250,10 @@ func TestIdleStopSweepDeletesEphemeralInsteadOfStopping(t *testing.T) {
 	stale := now.Add(-cfg.IdleStopAfter - 2*activityLag(cfg) - cfg.IdleDeleteSafetyBuffer - time.Second).Unix()
 	const ephemeralID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	const regularID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-	seedRunningSandbox(t, s, ephemeralID, addr, stale, true)
-	seedRunningSandbox(t, s, regularID, addr, stale, false)
+	seedRunningSandbox(t, sandboxStore, ephemeralID, addr, stale, true)
+	seedRunningSandbox(t, sandboxStore, regularID, addr, stale, false)
 
-	runSweep(t, s, cfg, now)
+	runSweep(t, sandboxStore, cfg, now)
 
 	stopped, deleted := fake.calls()
 	if len(deleted) != 1 || deleted[0] != ephemeralID {
@@ -262,10 +262,10 @@ func TestIdleStopSweepDeletesEphemeralInsteadOfStopping(t *testing.T) {
 	if len(stopped) != 1 || stopped[0] != regularID {
 		t.Fatalf("runner stops = %v, want [%s]", stopped, regularID)
 	}
-	if rec := mustGet(t, s, ephemeralID); rec != nil {
+	if rec := mustGet(t, sandboxStore, ephemeralID); rec != nil {
 		t.Fatalf("ephemeral row still present after sweep: %+v", rec)
 	}
-	if rec := mustGet(t, s, regularID); rec == nil || rec.Status != "stopped" {
+	if rec := mustGet(t, sandboxStore, regularID); rec == nil || rec.Status != "stopped" {
 		t.Fatalf("regular row = %+v, want status stopped", rec)
 	}
 }
@@ -275,7 +275,7 @@ func TestIdleStopSweepDeletesEphemeralInsteadOfStopping(t *testing.T) {
 func TestIdleSweepDeletesEphemeralWhenIdleStopDisabled(t *testing.T) {
 	fake := &fakeSandboxControl{}
 	addr := startFakeRunnerControl(t, fake)
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg := idleSweepConfig()
 	cfg.IdleStopAfter = 0
 
@@ -283,14 +283,14 @@ func TestIdleSweepDeletesEphemeralWhenIdleStopDisabled(t *testing.T) {
 	stale := now.Add(-cfg.IdleDeleteAfter - 2*activityLag(cfg) - cfg.IdleDeleteSafetyBuffer - time.Second).Unix()
 	const ephemeralID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 	const regularID = "abababab-abab-4bab-8bab-abababababab"
-	seedRunningSandbox(t, s, ephemeralID, addr, stale, true)
-	seedRunningSandbox(t, s, regularID, addr, stale, false)
+	seedRunningSandbox(t, sandboxStore, ephemeralID, addr, stale, true)
+	seedRunningSandbox(t, sandboxStore, regularID, addr, stale, false)
 
-	if !isPastIdleDeleteWindow(mustGet(t, s, ephemeralID), cfg, now.Unix()) {
+	if !isPastIdleDeleteWindow(mustGet(t, sandboxStore, ephemeralID), cfg, now.Unix()) {
 		t.Fatal("request path should refuse the ephemeral sandbox past the delete window")
 	}
 
-	runSweep(t, s, cfg, now)
+	runSweep(t, sandboxStore, cfg, now)
 
 	stopped, deleted := fake.calls()
 	if len(deleted) != 1 || deleted[0] != ephemeralID {
@@ -299,10 +299,10 @@ func TestIdleSweepDeletesEphemeralWhenIdleStopDisabled(t *testing.T) {
 	if len(stopped) != 0 {
 		t.Fatalf("runner stops = %v, want none with idle stop disabled", stopped)
 	}
-	if rec := mustGet(t, s, ephemeralID); rec != nil {
+	if rec := mustGet(t, sandboxStore, ephemeralID); rec != nil {
 		t.Fatalf("ephemeral row still present after sweep: %+v", rec)
 	}
-	if rec := mustGet(t, s, regularID); rec == nil || rec.Status != "running" {
+	if rec := mustGet(t, sandboxStore, regularID); rec == nil || rec.Status != "running" {
 		t.Fatalf("regular row = %+v, want untouched running row", rec)
 	}
 }
@@ -313,25 +313,25 @@ func TestIdleSweepDeletesEphemeralWhenIdleStopDisabled(t *testing.T) {
 func TestIdleStopSweepHoldsEphemeralInsideSafetyBuffer(t *testing.T) {
 	fake := &fakeSandboxControl{}
 	addr := startFakeRunnerControl(t, fake)
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg := idleSweepConfig()
 
 	now := time.Now()
 	// Past the fence, short of the delete cutoff.
 	lastActive := now.Add(-cfg.IdleStopAfter - activityLag(cfg) - time.Second).Unix()
 	const id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
-	seedRunningSandbox(t, s, id, addr, lastActive, true)
+	seedRunningSandbox(t, sandboxStore, id, addr, lastActive, true)
 
-	if !isPastIdleDeleteWindow(mustGet(t, s, id), cfg, now.Unix()) {
+	if !isPastIdleDeleteWindow(mustGet(t, sandboxStore, id), cfg, now.Unix()) {
 		t.Fatal("request path should already refuse the sandbox")
 	}
 
-	runSweep(t, s, cfg, now)
+	runSweep(t, sandboxStore, cfg, now)
 
 	if stopped, deleted := fake.calls(); len(stopped) != 0 || len(deleted) != 0 {
 		t.Fatalf("runner calls inside buffer: stops=%v deletes=%v, want none", stopped, deleted)
 	}
-	if rec := mustGet(t, s, id); rec == nil || rec.Status != "running" {
+	if rec := mustGet(t, sandboxStore, id); rec == nil || rec.Status != "running" {
 		t.Fatalf("row = %+v, want untouched running row", rec)
 	}
 }
@@ -340,7 +340,7 @@ func TestIdleStopSweepHoldsEphemeralInsideSafetyBuffer(t *testing.T) {
 func TestIdleStopSweepRoundsSubSecondBufferUp(t *testing.T) {
 	fake := &fakeSandboxControl{}
 	addr := startFakeRunnerControl(t, fake)
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg := idleSweepConfig()
 	cfg.IdleDeleteSafetyBuffer = 500 * time.Millisecond
 
@@ -349,18 +349,18 @@ func TestIdleStopSweepRoundsSubSecondBufferUp(t *testing.T) {
 	// (now > lastActive + stop) is not up yet.
 	lastActive := now.Add(-cfg.IdleStopAfter - activityLag(cfg)).Unix()
 	const id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
-	seedRunningSandbox(t, s, id, addr, lastActive, true)
+	seedRunningSandbox(t, sandboxStore, id, addr, lastActive, true)
 
-	if isPastIdleDeleteWindow(mustGet(t, s, id), cfg, now.Unix()) {
+	if isPastIdleDeleteWindow(mustGet(t, sandboxStore, id), cfg, now.Unix()) {
 		t.Fatal("precondition: request path should still serve the sandbox")
 	}
 
-	runSweep(t, s, cfg, now)
+	runSweep(t, sandboxStore, cfg, now)
 
 	if _, deleted := fake.calls(); len(deleted) != 0 {
 		t.Fatalf("runner deletes = %v, want none while the sandbox is still reachable", deleted)
 	}
-	if rec := mustGet(t, s, id); rec == nil {
+	if rec := mustGet(t, sandboxStore, id); rec == nil {
 		t.Fatal("row deleted while the request path still served it")
 	}
 }
@@ -393,31 +393,31 @@ func TestIdleSeconds(t *testing.T) {
 func TestIdleStopSweepRetriesEphemeralDeleteAfterRunnerFailure(t *testing.T) {
 	fake := &fakeSandboxControl{}
 	addr := startFakeRunnerControl(t, fake)
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg := idleSweepConfig()
 
 	now := time.Now()
 	stale := now.Add(-cfg.IdleStopAfter - 2*activityLag(cfg) - cfg.IdleDeleteSafetyBuffer - time.Second).Unix()
 	const id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
-	seedRunningSandbox(t, s, id, addr, stale, true)
+	seedRunningSandbox(t, sandboxStore, id, addr, stale, true)
 
 	fake.failDeletes(status.Error(codes.Unavailable, "runner busy"))
-	runSweep(t, s, cfg, now)
+	runSweep(t, sandboxStore, cfg, now)
 
 	if stopped, _ := fake.calls(); len(stopped) != 0 {
 		t.Fatalf("runner stops after failed delete = %v, want none", stopped)
 	}
-	if rec := mustGet(t, s, id); rec == nil || rec.Status != "running" || !rec.Ephemeral {
+	if rec := mustGet(t, sandboxStore, id); rec == nil || rec.Status != "running" || !rec.Ephemeral {
 		t.Fatalf("row after failed delete = %+v, want unchanged running ephemeral row", rec)
 	}
 
 	fake.failDeletes(nil)
-	runSweep(t, s, cfg, now.Add(cfg.IdleSweepInterval))
+	runSweep(t, sandboxStore, cfg, now.Add(cfg.IdleSweepInterval))
 
 	if _, deleted := fake.calls(); len(deleted) != 1 || deleted[0] != id {
 		t.Fatalf("runner deletes on retry = %v, want [%s]", deleted, id)
 	}
-	if rec := mustGet(t, s, id); rec != nil {
+	if rec := mustGet(t, sandboxStore, id); rec != nil {
 		t.Fatalf("row still present after retry: %+v", rec)
 	}
 }
@@ -443,11 +443,11 @@ func TestIdleSweepsWaitOutTheActivityLag(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeSandboxControl{}
 			addr := startFakeRunnerControl(t, fake)
-			s := newSweepStore(t)
+			sandboxStore := newSweepStore(t)
 			now := time.Now()
 			const id = "9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a"
 			lastActive := now.Add(-tc.idleFor-tc.lags*activityLag(cfg)).Unix() + 1
-			if err := s.Create(&store.SandboxRecord{
+			if err := sandboxStore.Create(&store.SandboxRecord{
 				ID: id, Status: tc.status, CreatedAt: lastActive, LastActiveAt: lastActive,
 				RunnerHTTPBase: "https://127.0.0.1:9", RunnerControlGRPCAddr: addr,
 				TenantID: store.AdminTenantID, Ephemeral: tc.ephemeral,
@@ -456,12 +456,12 @@ func TestIdleSweepsWaitOutTheActivityLag(t *testing.T) {
 				t.Fatalf("seed sandbox: %v", err)
 			}
 
-			runSweep(t, s, cfg, now)
+			runSweep(t, sandboxStore, cfg, now)
 			if stopped, deleted := fake.calls(); len(stopped) != 0 || len(deleted) != 0 {
 				t.Fatalf("inside the lag: stops=%v deletes=%v, want none", stopped, deleted)
 			}
 
-			runSweep(t, s, cfg, now.Add(2*time.Second))
+			runSweep(t, sandboxStore, cfg, now.Add(2*time.Second))
 			stopped, deleted := fake.calls()
 			if len(stopped)+len(deleted) != 1 {
 				t.Fatalf("past the lag: stops=%v deletes=%v, want one call", stopped, deleted)
@@ -517,10 +517,10 @@ func TestIsPastIdleDeleteWindow(t *testing.T) {
 	}
 }
 
-func shrinkRunnerLifecycleBudget(t *testing.T, d time.Duration) {
+func shrinkRunnerLifecycleBudget(t *testing.T, duration time.Duration) {
 	t.Helper()
 	prev := runnerLifecycleBudget
-	runnerLifecycleBudget = d
+	runnerLifecycleBudget = duration
 	t.Cleanup(func() { runnerLifecycleBudget = prev })
 }
 
@@ -536,10 +536,10 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-func staleID(n int) string {
+func staleID(index int) string {
 	const hex = "0123456789abcdef"
-	c := hex[n%len(hex)]
-	return strings.Repeat(string(c), 8) + "-" + strings.Repeat(string(c), 4) + "-4" + strings.Repeat(string(c), 3) + "-8" + strings.Repeat(string(c), 3) + "-" + strings.Repeat(string(c), 12)
+	character := hex[index%len(hex)]
+	return strings.Repeat(string(character), 8) + "-" + strings.Repeat(string(character), 4) + "-4" + strings.Repeat(string(character), 3) + "-8" + strings.Repeat(string(character), 3) + "-" + strings.Repeat(string(character), 12)
 }
 
 // Exactly the configured number of runner calls are in flight: no fewer, no more.
@@ -549,11 +549,11 @@ func TestIdleStopSweepBoundsConcurrency(t *testing.T) {
 	var inFlight, peak atomic.Int32
 	release := make(chan struct{})
 	fake := &fakeSandboxControl{stopHook: func(ctx context.Context) {
-		n := inFlight.Add(1)
+		inFlightCount := inFlight.Add(1)
 		defer inFlight.Add(-1)
 		for {
-			p := peak.Load()
-			if n <= p || peak.CompareAndSwap(p, n) {
+			currentPeak := peak.Load()
+			if inFlightCount <= currentPeak || peak.CompareAndSwap(currentPeak, inFlightCount) {
 				break
 			}
 		}
@@ -567,19 +567,19 @@ func TestIdleStopSweepBoundsConcurrency(t *testing.T) {
 	for range runners {
 		addrs = append(addrs, startFakeRunnerControl(t, fake))
 	}
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg := idleSweepConfig()
 	cfg.IdleSweepConcurrency = limit
 
 	now := time.Now()
 	stale := now.Add(-cfg.IdleStopAfter - activityLag(cfg) - time.Second).Unix()
-	for i := range candidates {
-		seedRunningSandbox(t, s, staleID(i), addrs[i%runners], stale, false)
+	for index := range candidates {
+		seedRunningSandbox(t, sandboxStore, staleID(index), addrs[index%runners], stale, false)
 	}
 
 	done := make(chan sweepStats, 1)
 	go func() {
-		done <- sweepIdleStopSandboxes(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
+		done <- sweepIdleStopSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
 	}()
 
 	waitFor(t, "the pool to fill", func() bool { return inFlight.Load() == limit })
@@ -596,9 +596,9 @@ func TestIdleStopSweepBoundsConcurrency(t *testing.T) {
 	if got := peak.Load(); got != limit {
 		t.Fatalf("peak in-flight stops after drain = %d, want %d", got, limit)
 	}
-	for i := range candidates {
-		if rec := mustGet(t, s, staleID(i)); rec == nil || rec.Status != "stopped" {
-			t.Fatalf("row %d = %+v, want stopped", i, rec)
+	for index := range candidates {
+		if rec := mustGet(t, sandboxStore, staleID(index)); rec == nil || rec.Status != "stopped" {
+			t.Fatalf("row %d = %+v, want stopped", index, rec)
 		}
 	}
 }
@@ -627,7 +627,7 @@ func TestIdleStopSweepIsolatesHangingRunner(t *testing.T) {
 	hangingAddr := startFakeRunnerControl(t, hanging)
 	t.Cleanup(releaseAll) // before the server stops
 
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg := idleSweepConfig()
 	cfg.IdleSweepConcurrency = 4
 
@@ -636,14 +636,14 @@ func TestIdleStopSweepIsolatesHangingRunner(t *testing.T) {
 	healthyIDs := []string{staleID(0), staleID(1)}
 	hangingIDs := []string{staleID(2), staleID(3)}
 	for _, id := range healthyIDs {
-		seedRunningSandbox(t, s, id, healthyAddr, stale, false)
+		seedRunningSandbox(t, sandboxStore, id, healthyAddr, stale, false)
 	}
 	for _, id := range hangingIDs {
-		seedRunningSandbox(t, s, id, hangingAddr, stale, false)
+		seedRunningSandbox(t, sandboxStore, id, hangingAddr, stale, false)
 	}
 
 	start := time.Now()
-	stats := sweepIdleStopSandboxes(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
+	stats := sweepIdleStopSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
 	if elapsed := time.Since(start); elapsed > 10*runnerLifecycleBudget {
 		t.Fatalf("sweep took %s with a %s per-call budget: the hanging runner held the sweep", elapsed, runnerLifecycleBudget)
 	}
@@ -651,24 +651,24 @@ func TestIdleStopSweepIsolatesHangingRunner(t *testing.T) {
 		t.Fatalf("stats = %+v, want 2 acted, 2 failed (deadline), 0 skipped", stats)
 	}
 	for _, id := range healthyIDs {
-		if rec := mustGet(t, s, id); rec == nil || rec.Status != "stopped" {
+		if rec := mustGet(t, sandboxStore, id); rec == nil || rec.Status != "stopped" {
 			t.Fatalf("healthy runner row %s = %+v, want stopped in the same sweep", id, rec)
 		}
 	}
 	for _, id := range hangingIDs {
-		if rec := mustGet(t, s, id); rec == nil || rec.Status != "running" {
+		if rec := mustGet(t, sandboxStore, id); rec == nil || rec.Status != "running" {
 			t.Fatalf("hanging runner row %s = %+v, want left running for retry", id, rec)
 		}
 	}
 
 	hang.Store(false)
 	releaseAll()
-	stats = sweepIdleStopSandboxes(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now.Add(cfg.IdleSweepInterval))
+	stats = sweepIdleStopSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now.Add(cfg.IdleSweepInterval))
 	if stats.acted != 2 || stats.failed != 0 {
 		t.Fatalf("retry stats = %+v, want the 2 abandoned stops to succeed", stats)
 	}
 	for _, id := range hangingIDs {
-		if rec := mustGet(t, s, id); rec == nil || rec.Status != "stopped" {
+		if rec := mustGet(t, sandboxStore, id); rec == nil || rec.Status != "stopped" {
 			t.Fatalf("row %s after retry = %+v, want stopped", id, rec)
 		}
 	}
@@ -687,7 +687,7 @@ func TestIdleStopSweepSkipsUnreachableRunnerAfterFirstFailure(t *testing.T) {
 	deadAddr := lis.Addr().String()
 	_ = lis.Close()
 
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg := idleSweepConfig()
 	cfg.IdleSweepConcurrency = 4
 
@@ -695,20 +695,20 @@ func TestIdleStopSweepSkipsUnreachableRunnerAfterFirstFailure(t *testing.T) {
 	stale := now.Add(-cfg.IdleStopAfter - activityLag(cfg) - time.Second).Unix()
 	deadIDs := []string{staleID(0), staleID(1), staleID(2)}
 	for _, id := range deadIDs {
-		seedRunningSandbox(t, s, id, deadAddr, stale, false)
+		seedRunningSandbox(t, sandboxStore, id, deadAddr, stale, false)
 	}
 	healthyID := staleID(3)
-	seedRunningSandbox(t, s, healthyID, healthyAddr, stale, false)
+	seedRunningSandbox(t, sandboxStore, healthyID, healthyAddr, stale, false)
 
-	stats := sweepIdleStopSandboxes(context.Background(), s, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
+	stats := sweepIdleStopSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
 	if stats.failed != 1 || stats.skippedUnreachable != 2 || stats.acted != 1 {
 		t.Fatalf("stats = %+v, want 1 failed (the probe), 2 skipped, 1 acted", stats)
 	}
-	if rec := mustGet(t, s, healthyID); rec == nil || rec.Status != "stopped" {
+	if rec := mustGet(t, sandboxStore, healthyID); rec == nil || rec.Status != "stopped" {
 		t.Fatalf("healthy row = %+v, want stopped", rec)
 	}
 	for _, id := range deadIDs {
-		if rec := mustGet(t, s, id); rec == nil || rec.Status != "running" {
+		if rec := mustGet(t, sandboxStore, id); rec == nil || rec.Status != "running" {
 			t.Fatalf("dead runner row %s = %+v, want left running for retry", id, rec)
 		}
 	}

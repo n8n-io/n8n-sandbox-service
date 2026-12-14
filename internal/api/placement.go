@@ -36,9 +36,9 @@ const capacityRetryAfter = "1"
 var errRunnersAtCapacity = errors.New("sandbox runners are at capacity")
 
 // writeNoCapacity answers a create no runner took.
-func writeNoCapacity(w http.ResponseWriter, err error) {
-	w.Header().Set("Retry-After", capacityRetryAfter)
-	writeErrorReason(w, http.StatusServiceUnavailable, err.Error(), reasonNoCapacity)
+func writeNoCapacity(writer http.ResponseWriter, err error) {
+	writer.Header().Set("Retry-After", capacityRetryAfter)
+	writeErrorReason(writer, http.StatusServiceUnavailable, err.Error(), reasonNoCapacity)
 }
 
 // placement is a runner that took a create.
@@ -57,8 +57,8 @@ type placement struct {
 // Returns registry.ErrNoRunners when no runner was eligible and
 // errRunnersAtCapacity when every runner tried refused; in both cases nothing
 // was created. logAttrs are added to each runner-selected event.
-func placeSandbox(r *http.Request, reg registry.RunnerRegistry, cfg *config.APIConfig, rec *metrics.APIRecorder, sandboxID, createOptionsJSON string, logAttrs ...any) (*placement, error) {
-	ctx := r.Context()
+func placeSandbox(request *http.Request, reg registry.RunnerRegistry, cfg *config.APIConfig, rec *metrics.APIRecorder, sandboxID, createOptionsJSON string, logAttrs ...any) (*placement, error) {
+	ctx := request.Context()
 	tlsCfg := runnerControlTLS(cfg)
 	start := time.Now()
 	var refusedBy []string

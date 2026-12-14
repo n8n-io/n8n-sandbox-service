@@ -10,30 +10,30 @@ type Paths map[string]struct{}
 
 // New returns a Paths holding paths.
 func New(paths ...string) Paths {
-	p := make(Paths, len(paths))
+	pathSet := make(Paths, len(paths))
 	for _, path := range paths {
-		p[path] = struct{}{}
+		pathSet[path] = struct{}{}
 	}
-	return p
+	return pathSet
 }
 
-// Public reports whether r skips auth and the access log.
-func (p Paths) Public(r *http.Request) bool {
-	_, ok := p[r.URL.Path]
-	return ok && isGetOrHead(r.Method)
+// Public reports whether request skips auth and the access log.
+func (p Paths) Public(request *http.Request) bool {
+	_, ok := p[request.URL.Path]
+	return ok && isGetOrHead(request.Method)
 }
 
 // RejectOtherMethods answers any other method on p with the same 405 ServeMux
 // sends. Placed between the logging and auth middleware, the 405 is logged and
 // never reaches the metrics middleware, so the method cannot add a series.
 func (p Paths) RejectOtherMethods(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := p[r.URL.Path]; ok && !isGetOrHead(r.Method) {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if _, ok := p[request.URL.Path]; ok && !isGetOrHead(request.Method) {
+			writer.Header().Set("Allow", "GET, HEAD")
+			http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(writer, request)
 	})
 }
 

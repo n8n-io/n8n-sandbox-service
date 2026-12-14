@@ -24,15 +24,27 @@ type execution struct {
 	cancelSent      bool               // set before the cancel command is sent; protected by worker.mu
 }
 
-func newExecution(w *worker, id string, deadline time.Time) *execution {
+func newExecution(runtimeWorker *worker, id string, deadline time.Time) *execution {
 	return &execution{
-		worker:          w,
+		worker:          runtimeWorker,
 		id:              id,
 		result:          make(chan workerMessage, 1),
 		deadline:        deadline,
 		cancelRequested: make(chan struct{}),
 		cancelAck:       make(chan struct{}, 1),
 	}
+}
+
+// start sends the start command to the runtime. On failure it unregisters
+// the execution.
+func (x *execution) start(dir string) error {
+	runtimeWorker := x.worker
+	if err := runtimeWorker.send(workerMessage{Type: messageTypeStart, TaskID: x.id, Dir: dir, Deadline: x.deadline.UnixMilli()}, time.Now().Add(time.Second)); err != nil {
+		runtimeWorker.kill() // a partial command leaves the shared protocol unusable
+		x.close()
+		return err
+	}
+	return nil
 }
 
 type executionOutcome struct {
@@ -83,10 +95,10 @@ func resultOutcome(msg workerMessage, ok bool) executionOutcome {
 // worker. It returns the task's terminal message when the task finished during
 // the grace period.
 func (x *execution) sendCancel() (workerMessage, bool) {
-	w := x.worker
-	w.markCancelSent(x)
+	runtimeWorker := x.worker
+	runtimeWorker.markCancelSent(x)
 	deadline := time.Now().Add(cancelGrace)
-	if w.send(workerMessage{Type: messageTypeCancel, TaskID: x.id}, deadline) == nil {
+	if runtimeWorker.send(workerMessage{Type: messageTypeCancel, TaskID: x.id}, deadline) == nil {
 		timer := time.NewTimer(time.Until(deadline))
 		defer timer.Stop()
 		select {
@@ -96,13 +108,13 @@ func (x *execution) sendCancel() (workerMessage, bool) {
 			return x.bufferedResult()
 		case msg, ok := <-x.result:
 			return msg, ok
-		case <-w.done:
+		case <-runtimeWorker.done:
 			return x.bufferedResult()
 		case <-timer.C:
 		}
 	}
-	w.kill()
-	<-w.done
+	runtimeWorker.kill()
+	<-runtimeWorker.done
 	return x.bufferedResult()
 }
 

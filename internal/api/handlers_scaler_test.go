@@ -14,18 +14,18 @@ import (
 
 func newTestGatewayWithScalerURL(t *testing.T, adminKey, scalerURL string) http.Handler {
 	t.Helper()
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() { _ = sqlite.Close() })
 
-	router, err := NewGatewayRouter(s, withRunnerTLS(&config.APIConfig{
+	router, err := NewGatewayRouter(sqlite, withRunnerTLS(&config.APIConfig{
 		APIKeys:      map[string]struct{}{adminKey: {}},
 		RunnerAPIKey: "runner-key",
 		MaxFileBytes: 1024,
 		ScalerURL:    scalerURL,
-	}), registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	}), registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
@@ -47,12 +47,12 @@ func TestGetScalerReturns503WhenNotConfigured(t *testing.T) {
 
 func TestGetScalerRelaysSuccessResponse(t *testing.T) {
 	const body = `{"policy":{"min_nodes":2,"max_nodes":10},"vmss":{"vmss_name":"vmss-1"},"last_decision":null}`
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/policy" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
+	backend := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/policy" {
+			t.Errorf("unexpected path: %s", request.URL.Path)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(body))
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(body))
 	}))
 	defer backend.Close()
 
@@ -72,7 +72,7 @@ func TestGetScalerRelaysSuccessResponse(t *testing.T) {
 }
 
 func TestGetScalerReturns503WhenUnreachable(t *testing.T) {
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	backend := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {}))
 	addr := backend.URL
 	backend.Close() // nothing listens on addr anymore
 
@@ -90,13 +90,13 @@ func TestGetScalerReturns503WhenUnreachable(t *testing.T) {
 
 func TestGetScalerReturns503OnRedirect(t *testing.T) {
 	followed := false
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/login" {
+	backend := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/login" {
 			followed = true
-			_, _ = w.Write([]byte("login page"))
+			_, _ = writer.Write([]byte("login page"))
 			return
 		}
-		http.Redirect(w, r, "/login", http.StatusFound)
+		http.Redirect(writer, request, "/login", http.StatusFound)
 	}))
 	defer backend.Close()
 
@@ -117,10 +117,10 @@ func TestGetScalerReturns503OnRedirect(t *testing.T) {
 
 func TestGetScalerForwardsAuthorizationButNotAPIKey(t *testing.T) {
 	var gotAuth, gotAPIKey string
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth = r.Header.Get("Authorization")
-		gotAPIKey = r.Header.Get("X-Api-Key")
-		_, _ = w.Write([]byte(`{}`))
+	backend := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		gotAuth = request.Header.Get("Authorization")
+		gotAPIKey = request.Header.Get("X-Api-Key")
+		_, _ = writer.Write([]byte(`{}`))
 	}))
 	defer backend.Close()
 
@@ -144,8 +144,8 @@ func TestGetScalerForwardsAuthorizationButNotAPIKey(t *testing.T) {
 }
 
 func TestGetScalerReturns503WhenBodyTooLarge(t *testing.T) {
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(make([]byte, scalerMaxBodyBytes+1))
+	backend := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_, _ = writer.Write(make([]byte, scalerMaxBodyBytes+1))
 	}))
 	defer backend.Close()
 

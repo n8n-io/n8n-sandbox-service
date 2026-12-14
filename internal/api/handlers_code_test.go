@@ -78,7 +78,7 @@ func decodeCodeSandbox(t *testing.T, rr *httptest.ResponseRecorder) codeSandboxR
 
 func TestCreateCodeSandboxIsIdempotentOnName(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 
 	rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody)
@@ -91,7 +91,7 @@ func TestCreateCodeSandboxIsIdempotentOnName(t *testing.T) {
 		t.Fatalf("first create response = %+v", first)
 	}
 
-	rec := mustGet(t, s, first.ID)
+	rec := mustGet(t, sandboxStore, first.ID)
 	if rec.Kind != store.KindCode || rec.Name != "scope-1" || rec.TenantID != tenant.Tenant.ID ||
 		!rec.Ephemeral || rec.Egress != "none" || rec.OptionsHash == "" ||
 		rec.IdleTimeoutMs != 30000 || rec.MaxAgeMs != 60000 || rec.DrainingSince != 0 {
@@ -109,8 +109,8 @@ func TestCreateCodeSandboxIsIdempotentOnName(t *testing.T) {
 	if again := decodeCodeSandbox(t, rr); again.ID != first.ID || again.Created || again.Limits != wantLimits {
 		t.Fatalf("repeated create response = %+v, want id %s and created false", again, first.ID)
 	}
-	if n := fake.creates(); n != 1 {
-		t.Fatalf("runner creates = %d, want 1", n)
+	if createCount := fake.creates(); createCount != 1 {
+		t.Fatalf("runner creates = %d, want 1", createCount)
 	}
 }
 
@@ -138,11 +138,11 @@ func TestCreateCodeSandboxOtherSettingsConflict(t *testing.T) {
 
 func TestCreateCodeSandboxNamesArePerTenant(t *testing.T) {
 	router, _, _ := newIdleTestGateway(t, "admin-key", &fakeSandboxControl{})
-	a := mintTenantKey(t, router, `{"name":"a"}`)
-	b := mintTenantKey(t, router, `{"name":"b"}`)
+	tenantA := mintTenantKey(t, router, `{"name":"a"}`)
+	tenantB := mintTenantKey(t, router, `{"name":"b"}`)
 
-	rrA := postCreateCodeSandbox(t, router, a.Key.APIKey, codeCreateBody)
-	rrB := postCreateCodeSandbox(t, router, b.Key.APIKey, codeCreateBody)
+	rrA := postCreateCodeSandbox(t, router, tenantA.Key.APIKey, codeCreateBody)
+	rrB := postCreateCodeSandbox(t, router, tenantB.Key.APIKey, codeCreateBody)
 	if rrA.Code != http.StatusCreated || rrB.Code != http.StatusCreated {
 		t.Fatalf("creates: got %d and %d, want %d for both", rrA.Code, rrB.Code, http.StatusCreated)
 	}
@@ -183,14 +183,14 @@ func TestCreateCodeSandboxRejectsInvalidRequests(t *testing.T) {
 			t.Errorf("%s: got %d body=%s, want %d", name, rr.Code, rr.Body.String(), http.StatusBadRequest)
 		}
 	}
-	if n := fake.creates(); n != 0 {
-		t.Fatalf("runner creates = %d, want 0", n)
+	if createCount := fake.creates(); createCount != 0 {
+		t.Fatalf("runner creates = %d, want 0", createCount)
 	}
 }
 
 // Admin keys share the admin pseudo-tenant, whose names are its own.
 func TestCreateCodeSandboxWithAdminKey(t *testing.T) {
-	router, s, _ := newIdleTestGateway(t, "admin-key", &fakeSandboxControl{})
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", &fakeSandboxControl{})
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 
 	rr := postCreateCodeSandbox(t, router, "admin-key", codeCreateBody)
@@ -198,7 +198,7 @@ func TestCreateCodeSandboxWithAdminKey(t *testing.T) {
 		t.Fatalf("admin create: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusCreated)
 	}
 	adminID := decodeCodeSandbox(t, rr).ID
-	if rec := mustGet(t, s, adminID); rec.TenantID != store.AdminTenantID || rec.Kind != store.KindCode {
+	if rec := mustGet(t, sandboxStore, adminID); rec.TenantID != store.AdminTenantID || rec.Kind != store.KindCode {
 		t.Fatalf("stored record = %+v, want an admin-owned code sandbox", rec)
 	}
 	if rr := postCreateCodeSandbox(t, router, "admin-key", codeCreateBody); rr.Code != http.StatusOK || decodeCodeSandbox(t, rr).ID != adminID {
@@ -218,7 +218,7 @@ func TestCreateCodeSandboxRejectsUnknownKey(t *testing.T) {
 }
 
 func TestCreateCodeSandboxNoRunners(t *testing.T) {
-	router, _ := newCodeTestGatewayOn(t, registry.New(45*time.Second), func(s store.SandboxStore) store.SandboxStore { return s }, func(*config.APIConfig) {})
+	router, _ := newCodeTestGatewayOn(t, registry.New(45*time.Second), func(sandboxStore store.SandboxStore) store.SandboxStore { return sandboxStore }, func(*config.APIConfig) {})
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 	rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody)
 	if rr.Code != http.StatusServiceUnavailable || !strings.Contains(rr.Body.String(), reasonNoCapacity) || rr.Header().Get("Retry-After") == "" {
@@ -245,7 +245,7 @@ func TestCreateCodeSandboxCountsAgainstQuota(t *testing.T) {
 
 func TestCreateCodeSandboxRunnerDidNotApplyEgress(t *testing.T) {
 	fake := &fakeSandboxControl{applied: func(string) string { return `{"egress":"public"}` }}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 
 	if rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody); rr.Code != http.StatusBadGateway {
@@ -254,7 +254,7 @@ func TestCreateCodeSandboxRunnerDidNotApplyEgress(t *testing.T) {
 	if _, deleted := fake.calls(); len(deleted) != 1 {
 		t.Fatalf("runner deletes = %v, want the rolled back create", deleted)
 	}
-	if stored, _ := s.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID}); len(stored) != 0 {
+	if stored, _ := sandboxStore.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID}); len(stored) != 0 {
 		t.Fatalf("stored %d sandboxes, want none", len(stored))
 	}
 }
@@ -263,7 +263,7 @@ func TestCreateCodeSandboxRunnerDidNotApplyEgress(t *testing.T) {
 // general sandbox. Its echo has no code, so the sandbox is rolled back.
 func TestCreateCodeSandboxRunnerDidNotApplyCode(t *testing.T) {
 	fake := &fakeSandboxControl{applied: func(string) string { return `{"egress":"none"}` }}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 
 	rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody)
@@ -273,7 +273,7 @@ func TestCreateCodeSandboxRunnerDidNotApplyCode(t *testing.T) {
 	if _, deleted := fake.calls(); len(deleted) != 1 {
 		t.Fatalf("runner deletes = %v, want the rolled back create", deleted)
 	}
-	if stored, _ := s.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID}); len(stored) != 0 {
+	if stored, _ := sandboxStore.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID}); len(stored) != 0 {
 		t.Fatalf("stored %d sandboxes, want none", len(stored))
 	}
 }
@@ -292,7 +292,7 @@ func TestCreateCodeSandboxRunnerRefusals(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeSandboxControl{createErr: tc.err}
-			router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+			router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 			tenant := mintTenantKey(t, router, `{"name":"code"}`)
 
 			rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody)
@@ -302,7 +302,7 @@ func TestCreateCodeSandboxRunnerRefusals(t *testing.T) {
 			if _, deleted := fake.calls(); len(deleted) != 0 {
 				t.Fatalf("runner deletes = %v, want none", deleted)
 			}
-			if stored, _ := s.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID}); len(stored) != 0 {
+			if stored, _ := sandboxStore.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID}); len(stored) != 0 {
 				t.Fatalf("stored %d sandboxes, want none", len(stored))
 			}
 		})
@@ -354,8 +354,8 @@ func TestCreateCodeSandboxReconcilesUnclearSave(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeSandboxControl{}
-			router, s := newCodeTestGateway(t, fake, func(s store.SandboxStore) store.SandboxStore {
-				return createErrStore{SandboxStore: s, save: tc.save, err: errors.New("connection reset")}
+			router, sandboxStore := newCodeTestGateway(t, fake, func(wrappedStore store.SandboxStore) store.SandboxStore {
+				return createErrStore{SandboxStore: wrappedStore, save: tc.save, err: errors.New("connection reset")}
 			})
 			tenant := mintTenantKey(t, router, `{"name":"code"}`)
 
@@ -366,7 +366,7 @@ func TestCreateCodeSandboxReconcilesUnclearSave(t *testing.T) {
 			if _, deleted := fake.calls(); len(deleted) != tc.wantDeletes {
 				t.Fatalf("runner deletes = %v, want %d", deleted, tc.wantDeletes)
 			}
-			stored, err := s.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID})
+			stored, err := sandboxStore.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID})
 			if err != nil {
 				t.Fatalf("list: %v", err)
 			}
@@ -381,19 +381,19 @@ func TestCreateCodeSandboxReconcilesUnclearSave(t *testing.T) {
 // one is deleted.
 func TestCreateCodeSandboxReplacesIdleSandbox(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, s, cfg := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, cfg := newIdleTestGateway(t, "admin-key", fake)
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 
 	rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody)
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("create: got %d body=%s", rr.Code, rr.Body.String())
 	}
-	old := mustGet(t, s, decodeCodeSandbox(t, rr).ID)
-	if err := s.Delete(old.ID); err != nil {
+	old := mustGet(t, sandboxStore, decodeCodeSandbox(t, rr).ID)
+	if err := sandboxStore.Delete(old.ID); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	old.LastActiveAt = time.Now().Add(-2 * cfg.IdleStopAfter).Unix()
-	if err := s.Create(old); err != nil {
+	if err := sandboxStore.Create(old); err != nil {
 		t.Fatalf("re-create: %v", err)
 	}
 
@@ -407,7 +407,7 @@ func TestCreateCodeSandboxReplacesIdleSandbox(t *testing.T) {
 	if _, deleted := fake.calls(); len(deleted) != 1 || deleted[0] != old.ID {
 		t.Fatalf("runner deletes = %v, want [%s]", deleted, old.ID)
 	}
-	if mustGet(t, s, old.ID) != nil {
+	if mustGet(t, sandboxStore, old.ID) != nil {
 		t.Fatal("idle sandbox still stored")
 	}
 }
@@ -421,7 +421,7 @@ func newCodeTestGateway(t *testing.T, fake *fakeSandboxControl, wrap func(store.
 // newCodeTestGatewayWith is newIdleTestGateway with its config changed by configure.
 func newCodeTestGatewayWith(t *testing.T, fake *fakeSandboxControl, configure func(*config.APIConfig)) (http.Handler, store.SandboxStore) {
 	t.Helper()
-	return newCodeTestGatewayOn(t, newRegistryWithRunner(t, fake), func(s store.SandboxStore) store.SandboxStore { return s }, configure)
+	return newCodeTestGatewayOn(t, newRegistryWithRunner(t, fake), func(sandboxStore store.SandboxStore) store.SandboxStore { return sandboxStore }, configure)
 }
 
 // newRegistryWithRunner returns a registry with one runner serving fake.
@@ -436,18 +436,18 @@ func newRegistryWithRunner(t *testing.T, fake *fakeSandboxControl) registry.Runn
 // config changed by configure.
 func newCodeTestGatewayOn(t *testing.T, reg registry.RunnerRegistry, wrap func(store.SandboxStore) store.SandboxStore, configure func(*config.APIConfig)) (http.Handler, store.SandboxStore) {
 	t.Helper()
-	s := newSweepStore(t)
+	sandboxStore := newSweepStore(t)
 	cfg := idleSweepConfig()
 	cfg.APIKeys = map[string]struct{}{"admin-key": {}}
 	cfg.MaxFileBytes = 1024
 	cfg.DefaultMaxSandboxes = 50
 	configure(cfg)
-	router, err := NewGatewayRouter(wrap(s), cfg, reg, metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil), WithSharedVolumes(newTestSharedVolumes(t, s.(store.SharedVolumes))))
+	router, err := NewGatewayRouter(wrap(sandboxStore), cfg, reg, metrics.NewAPIRecorder(false), NewActivityRecorder(sandboxStore, nil), WithSharedVolumes(newTestSharedVolumes(t, sandboxStore.(store.SharedVolumes))))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
 	publishCodeRuntimeVolume(t, router, "admin-key", codeTestRuntimeVolume)
-	return router, s
+	return router, sandboxStore
 }
 
 // getTenantCountingStore counts GetTenant calls, which a tenant's create makes
@@ -476,24 +476,24 @@ func TestCreateCodeSandboxConcurrentCreatesShareOneSandbox(t *testing.T) {
 		case <-time.After(10 * time.Second):
 		}
 	}}
-	router, _ := newCodeTestGateway(t, fake, func(s store.SandboxStore) store.SandboxStore {
-		return getTenantCountingStore{SandboxStore: s, calls: &calls}
+	router, _ := newCodeTestGateway(t, fake, func(sandboxStore store.SandboxStore) store.SandboxStore {
+		return getTenantCountingStore{SandboxStore: sandboxStore, calls: &calls}
 	})
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 	calls.Store(0)
 
 	responses := make([]*httptest.ResponseRecorder, creates)
 	var wg sync.WaitGroup
-	for i := range creates {
-		wg.Go(func() { responses[i] = postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody) })
+	for index := range creates {
+		wg.Go(func() { responses[index] = postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody) })
 	}
 	waitFor(t, "every create to look up its tenant", func() bool { return calls.Load() >= creates })
 	close(allStarted)
 	wg.Wait()
 
 	assertOneSandboxForName(t, responses)
-	if n := fake.creates(); n != 1 {
-		t.Fatalf("runner creates = %d, want 1", n)
+	if createCount := fake.creates(); createCount != 1 {
+		t.Fatalf("runner creates = %d, want 1", createCount)
 	}
 }
 
@@ -511,25 +511,25 @@ func TestCreateCodeSandboxConcurrentCreatesAcrossPods(t *testing.T) {
 		case <-time.After(10 * time.Second):
 		}
 	}}
-	routers, s, _ := newIdleTestGatewayPods(t, "admin-key", fake, 2)
+	routers, sandboxStore, _ := newIdleTestGatewayPods(t, "admin-key", fake, 2)
 	tenant := mintTenantKey(t, routers[0], `{"name":"code"}`)
 
 	responses := make([]*httptest.ResponseRecorder, 2)
 	var wg sync.WaitGroup
-	for i := range responses {
-		wg.Go(func() { responses[i] = postCreateCodeSandbox(t, routers[i], tenant.Key.APIKey, codeCreateBody) })
+	for index := range responses {
+		wg.Go(func() { responses[index] = postCreateCodeSandbox(t, routers[index], tenant.Key.APIKey, codeCreateBody) })
 	}
 	wg.Wait()
 
 	id := assertOneSandboxForName(t, responses)
-	if n := fake.creates(); n != 2 {
-		t.Fatalf("runner creates = %d, want 2", n)
+	if createCount := fake.creates(); createCount != 2 {
+		t.Fatalf("runner creates = %d, want 2", createCount)
 	}
 	_, deleted := fake.calls()
 	if len(deleted) != 1 || deleted[0] == id {
 		t.Fatalf("runner deletes = %v, want the losing create, not %s", deleted, id)
 	}
-	if stored, _ := s.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID}); len(stored) != 1 || stored[0].ID != id {
+	if stored, _ := sandboxStore.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID}); len(stored) != 1 || stored[0].ID != id {
 		t.Fatalf("stored = %v, want only %s", stored, id)
 	}
 }
@@ -582,8 +582,8 @@ func TestCreateCodeSandboxDoesNotShareAFailureWithOtherSettings(t *testing.T) {
 		case <-time.After(10 * time.Second):
 		}
 	}
-	router, _ := newCodeTestGateway(t, fake, func(s store.SandboxStore) store.SandboxStore {
-		return getTenantCountingStore{SandboxStore: s, calls: &tenantLookups}
+	router, _ := newCodeTestGateway(t, fake, func(sandboxStore store.SandboxStore) store.SandboxStore {
+		return getTenantCountingStore{SandboxStore: sandboxStore, calls: &tenantLookups}
 	})
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 	tenantLookups.Store(0)
@@ -619,8 +619,8 @@ func TestCreateCodeSandboxAtQuotaWaitsForACreateWithOtherSettings(t *testing.T) 
 		case <-time.After(10 * time.Second):
 		}
 	}}
-	router, _ := newCodeTestGateway(t, fake, func(s store.SandboxStore) store.SandboxStore {
-		return getTenantCountingStore{SandboxStore: s, calls: &tenantLookups}
+	router, _ := newCodeTestGateway(t, fake, func(sandboxStore store.SandboxStore) store.SandboxStore {
+		return getTenantCountingStore{SandboxStore: sandboxStore, calls: &tenantLookups}
 	})
 	tenant := mintTenantKey(t, router, `{"name":"capped","max_sandboxes":1}`)
 	tenantLookups.Store(0)
@@ -669,8 +669,8 @@ func TestCreateCodeSandboxLimits(t *testing.T) {
 		if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), test.want) {
 			t.Errorf("%s: got %d body=%s, want %d %q", name, rr.Code, rr.Body.String(), http.StatusBadRequest, test.want)
 		}
-		if n := fake.creates(); n != 0 {
-			t.Errorf("%s: runner creates = %d, want 0", name, n)
+		if createCount := fake.creates(); createCount != 0 {
+			t.Errorf("%s: runner creates = %d, want 0", name, createCount)
 		}
 	}
 
@@ -713,7 +713,7 @@ func TestCreateCodeSandboxKeepsSandboxAboveALoweredMaximum(t *testing.T) {
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("create of another name: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusBadRequest)
 	}
-	if n := fake.creates(); n != 1 {
-		t.Fatalf("runner creates = %d, want 1", n)
+	if createCount := fake.creates(); createCount != 1 {
+		t.Fatalf("runner creates = %d, want 1", createCount)
 	}
 }

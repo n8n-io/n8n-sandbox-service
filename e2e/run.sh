@@ -54,23 +54,23 @@ cleanup() {
 
 	echo "Stopping e2e resources..."
 	docker stop "$API_CONTAINER_NAME" >/dev/null 2>&1 || true
-	docker rm "$API_CONTAINER_NAME" >/dev/null 2>&1 || true
+	docker rm -v "$API_CONTAINER_NAME" >/dev/null 2>&1 || true
 	docker stop "$RUNNER_CONTAINER_NAME" >/dev/null 2>&1 || true
-	docker rm "$RUNNER_CONTAINER_NAME" >/dev/null 2>&1 || true
+	docker rm -v "$RUNNER_CONTAINER_NAME" >/dev/null 2>&1 || true
 
+	e2e_stop_postgres_container "$POSTGRES_CONTAINER_NAME"
 	if ! $STARTED_REGISTRY && docker network inspect "$NETWORK_NAME" >/dev/null 2>&1; then
 		docker network disconnect "$NETWORK_NAME" "$REGISTRY_NAME" >/dev/null 2>&1 || true
 	fi
 
-	docker network rm "$NETWORK_NAME" >/dev/null 2>&1 || true
 	if $STARTED_REGISTRY; then
 		docker stop "$REGISTRY_NAME" >/dev/null 2>&1 || true
-		docker rm "$REGISTRY_NAME" >/dev/null 2>&1 || true
+		docker rm -v "$REGISTRY_NAME" >/dev/null 2>&1 || true
 	fi
+	docker network rm "$NETWORK_NAME" >/dev/null 2>&1 || true
 	if [[ "$TLS_DIR_OWNED" == "1" ]]; then
 		rm -rf "$TLS_DIR"
 	fi
-	e2e_stop_postgres_container "$POSTGRES_CONTAINER_NAME"
 }
 trap cleanup EXIT
 
@@ -96,7 +96,7 @@ fi
 
 if ! docker ps --format '{{.Names}}' | grep -qx "${REGISTRY_NAME}"; then
 	echo "Starting local registry..."
-	docker rm -f "${REGISTRY_NAME}" >/dev/null 2>&1 || true
+	docker rm -f -v "${REGISTRY_NAME}" >/dev/null 2>&1 || true
 	docker run -d \
 		--restart unless-stopped \
 		--name "$REGISTRY_NAME" \
@@ -158,7 +158,7 @@ API_DOCKER_RUN+=(
 	-e "SANDBOX_API_VOLUME_PUBLISHER_KEYS=$E2E_VOLUME_PUBLISHER_API_KEY"
 	-e "SANDBOX_API_VOLUME_STORE=local"
 	-e "SANDBOX_API_VOLUME_LOCAL_URL=https://${API_CONTAINER_NAME}:8443"
-	-e "SANDBOX_API_CODE_SANDBOXES_ENABLED=true"
+	-e "SANDBOX_API_SANDBOX_KINDS=general,code"
 	-e "SANDBOX_API_CODE_MAX_MEMORY_MB=$CODE_MAX_MEMORY_MB"
 )
 API_DOCKER_RUN+=(--name "$API_CONTAINER_NAME" "$API_IMAGE")

@@ -33,18 +33,18 @@ func taskRequest(t *testing.T, spec string, files map[string]string) *http.Reque
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest(http.MethodPost, "/tasks", &body)
-	r.Header.Set("Content-Type", mw.FormDataContentType())
-	return r
+	request := httptest.NewRequest(http.MethodPost, "/tasks", &body)
+	request.Header.Set("Content-Type", mw.FormDataContentType())
+	return request
 }
 
 func TestAdmissionAcceptsLongestTaskID(t *testing.T) {
-	d := New(Config{MaxConcurrency: 1})
-	r := taskRequest(t, `{"taskId":"`+strings.Repeat("x", 128)+`","timeoutMs":60000}`, nil)
-	if _, mr := d.admit(httptest.NewRecorder(), r); mr == nil {
+	daemon := New(Config{MaxConcurrency: 1})
+	request := taskRequest(t, `{"taskId":"`+strings.Repeat("x", 128)+`","timeoutMs":60000}`, nil)
+	if _, mr := daemon.admit(httptest.NewRecorder(), request); mr == nil {
 		t.Fatal("spec with the longest task ID was not admitted")
 	}
-	d.releaseLane()
+	daemon.releaseLane()
 }
 
 func TestAdmissionRejectsInvalidSpec(t *testing.T) {
@@ -56,40 +56,40 @@ func TestAdmissionRejectsInvalidSpec(t *testing.T) {
 		"invalid JSON":     `{"taskId":`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			d := New(Config{MaxConcurrency: 1})
-			w := httptest.NewRecorder()
-			if _, mr := d.admit(w, taskRequest(t, spec, nil)); mr != nil || w.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want %d", w.Code, http.StatusBadRequest)
+			daemon := New(Config{MaxConcurrency: 1})
+			recorder := httptest.NewRecorder()
+			if _, mr := daemon.admit(recorder, taskRequest(t, spec, nil)); mr != nil || recorder.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
 			}
-			if len(d.lanes) != 0 || len(d.taskStateByID) != 0 {
-				t.Fatalf("rejected spec reserved %d lanes and %d task IDs", len(d.lanes), len(d.taskStateByID))
+			if len(daemon.lanes) != 0 || len(daemon.tasks.tasksByID) != 0 {
+				t.Fatalf("rejected spec reserved %d lanes and %d task IDs", len(daemon.lanes), len(daemon.tasks.tasksByID))
 			}
 		})
 	}
 }
 
 func TestAdmissionRejectsBeforeReadingInputPart(t *testing.T) {
-	d := New(Config{MaxConcurrency: 1})
-	r := taskRequest(t, `{"taskId":"first","timeoutMs":60000}`, nil)
-	if _, mr := d.admit(httptest.NewRecorder(), r); mr == nil {
+	daemon := New(Config{MaxConcurrency: 1})
+	request := taskRequest(t, `{"taskId":"first","timeoutMs":60000}`, nil)
+	if _, mr := daemon.admit(httptest.NewRecorder(), request); mr == nil {
 		t.Fatal("first request was not admitted")
 	}
 	const boundary = "test-boundary"
 	// Send only enough of the body to finish the first part. An attempt to
 	// advance to the input part would have to read the withheld data.
 	body := io.MultiReader(strings.NewReader("--"+boundary+"\r\nContent-Disposition: form-data; name=\"spec\"\r\n\r\n{\"taskId\":\"second\",\"timeoutMs\":60000}\r\n--"+boundary+"\r\n"), failRead{t})
-	r = httptest.NewRequest(http.MethodPost, "/tasks", body)
-	r.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
-	w := httptest.NewRecorder()
-	if _, mr := d.admit(w, r); mr != nil || w.Code != http.StatusTooManyRequests {
-		t.Fatalf("saturated admission status = %d", w.Code)
+	request = httptest.NewRequest(http.MethodPost, "/tasks", body)
+	request.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
+	recorder := httptest.NewRecorder()
+	if _, mr := daemon.admit(recorder, request); mr != nil || recorder.Code != http.StatusTooManyRequests {
+		t.Fatalf("saturated admission status = %d", recorder.Code)
 	}
-	d.releaseLane()
-	r = taskRequest(t, `{"taskId":"second","timeoutMs":60000}`, nil)
-	if _, mr := d.admit(httptest.NewRecorder(), r); mr == nil {
+	daemon.releaseLane()
+	request = taskRequest(t, `{"taskId":"second","timeoutMs":60000}`, nil)
+	if _, mr := daemon.admit(httptest.NewRecorder(), request); mr == nil {
 		t.Fatal("released lane was not reusable")
 	}
-	d.releaseLane()
+	daemon.releaseLane()
 }
 
 func TestAdmissionClosesHTTP1ConnectionWithUnfinishedUpload(t *testing.T) {
@@ -104,19 +104,19 @@ func TestAdmissionClosesHTTP1ConnectionWithUnfinishedUpload(t *testing.T) {
 		{"local client", "{\"taskId\":\"local\",\"timeoutMs\":60000}\r\n--" + boundary + "\r\n", http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := New(Config{MaxConcurrency: 1})
+			daemon := New(Config{MaxConcurrency: 1})
 			if tc.status == http.StatusTooManyRequests {
-				d.lanes <- struct{}{}
+				daemon.lanes <- struct{}{}
 			}
-			var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if _, mr := d.admit(w, r); mr != nil {
-					d.releaseLane()
-					w.WriteHeader(http.StatusOK)
+			var handler http.Handler = http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if _, mr := daemon.admit(writer, request); mr != nil {
+					daemon.releaseLane()
+					writer.WriteHeader(http.StatusOK)
 				}
 			})
 			if tc.status == http.StatusForbidden {
 				// The test client connects over loopback, so the source guard rejects it.
-				handler = d.Handler()
+				handler = daemon.Handler()
 			}
 			srv := httptest.NewServer(handler)
 			defer srv.Close()

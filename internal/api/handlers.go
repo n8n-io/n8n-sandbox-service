@@ -34,7 +34,7 @@ type generalSandboxStore interface {
 	Create(record *store.SandboxRecord) error
 	GetAnyKind(id string) (*store.SandboxRecord, error)
 	GetGeneralSandbox(id string) (*store.SandboxRecord, error)
-	List(f store.SandboxFilter) ([]*store.SandboxRecord, error)
+	List(filter store.SandboxFilter) ([]*store.SandboxRecord, error)
 	Delete(id string) error
 	LockSandbox(ctx context.Context, id string) (unlock func(), err error)
 }
@@ -102,61 +102,61 @@ type proxyRoute struct {
 }
 
 // sandboxProxyHandler proxies sandbox routes to the sandbox's runner.
-func sandboxProxyHandler(s generalSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, transport http.RoundTripper, activity *ActivityRecorder, mrec *metrics.APIRecorder) func(proxyRoute) http.HandlerFunc {
+func sandboxProxyHandler(sandboxStore generalSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, transport http.RoundTripper, activity *ActivityRecorder, mrec *metrics.APIRecorder) func(proxyRoute) http.HandlerFunc {
 	return func(route proxyRoute) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			id := r.PathValue("id")
+		return func(writer http.ResponseWriter, request *http.Request) {
+			id := request.PathValue("id")
 			if !isValidUUID(id) {
-				writeError(w, http.StatusBadRequest, "invalid sandbox id")
+				writeError(writer, http.StatusBadRequest, "invalid sandbox id")
 				return
 			}
 
-			rec, err := s.GetGeneralSandbox(id)
+			rec, err := sandboxStore.GetGeneralSandbox(id)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeError(writer, http.StatusInternalServerError, err.Error())
 				return
 			}
-			if rec == nil || !canAccessSandbox(r, rec) {
-				writeError(w, http.StatusNotFound, "sandbox not found")
+			if rec == nil || !canAccessSandbox(request, rec) {
+				writeError(writer, http.StatusNotFound, "sandbox not found")
 				return
 			}
 
 			// Fence before routing checks: a sandbox past its delete window is
 			// 404 regardless of whether its row still has routing information.
 			if isPastIdleDeleteWindow(rec, cfg, time.Now().Unix()) {
-				writeError(w, http.StatusNotFound, "sandbox not found")
+				writeError(writer, http.StatusNotFound, "sandbox not found")
 				return
 			}
 
-			fields := obs.FieldsFrom(r.Context())
+			fields := obs.FieldsFrom(request.Context())
 			fields.Add("sandbox_id", id, "runner_id", rec.RunnerID)
 
 			// Before the routing checks: the delete goes over control gRPC, not
 			// the runner's HTTP base. Status first: the registry read is a query
 			// on Postgres.
 			if !route.neverWakes && rec.Status == "stopped" && runnerCordoned(reg, rec.RunnerID) {
-				deleteStoppedOnCordonedRunner(w, r, s, reg, cfg, mrec, id)
+				deleteStoppedOnCordonedRunner(writer, request, sandboxStore, reg, cfg, mrec, id)
 				return
 			}
 
-			u, ok := runnerTarget(w, rec)
+			targetURL, ok := runnerTarget(writer, rec)
 			if !ok {
 				return
 			}
-			proxy := newRunnerReverseProxy(u, cfg.RunnerAPIKey, transport, runnerResponseHook(s, activity, rec, fields))
+			proxy := newRunnerReverseProxy(targetURL, cfg.RunnerAPIKey, transport, runnerResponseHook(sandboxStore, activity, rec, fields))
 			if route.limitBody {
-				r.Body = http.MaxBytesReader(w, r.Body, cfg.MaxFileBytes)
+				request.Body = http.MaxBytesReader(writer, request.Body, cfg.MaxFileBytes)
 			}
-			proxy.ServeHTTP(w, r)
+			proxy.ServeHTTP(writer, request)
 		}
 	}
 }
 
 // runnerTarget returns the base URL of rec's runner. When there is none to
 // proxy to, it answers 502 and returns false.
-func runnerTarget(w http.ResponseWriter, rec *store.SandboxRecord) (*url.URL, bool) {
+func runnerTarget(writer http.ResponseWriter, rec *store.SandboxRecord) (*url.URL, bool) {
 	if rec.RunnerHTTPBase == "" {
-		writeError(w, http.StatusBadGateway, "sandbox has no runner routing information")
+		writeError(writer, http.StatusBadGateway, "sandbox has no runner routing information")
 		return nil, false
 	}
 
@@ -164,24 +164,24 @@ func runnerTarget(w http.ResponseWriter, rec *store.SandboxRecord) (*url.URL, bo
 	// record may predate that rule, and proxying to an http base would send
 	// the runner API key in the clear, because Transport.TLSClientConfig
 	// applies only to https URLs.
-	u, err := url.Parse(strings.TrimRight(rec.RunnerHTTPBase, "/"))
-	if err != nil || !strings.EqualFold(u.Scheme, "https") {
-		writeError(w, http.StatusBadGateway, "sandbox runner is not reachable over https")
+	targetURL, err := url.Parse(strings.TrimRight(rec.RunnerHTTPBase, "/"))
+	if err != nil || !strings.EqualFold(targetURL.Scheme, "https") {
+		writeError(writer, http.StatusBadGateway, "sandbox runner is not reachable over https")
 		return nil, false
 	}
-	return u, true
+	return targetURL, true
 }
 
 // runnerResponseHook returns the onResponse of a proxied sandbox request: it
 // logs the time to first byte, drops the record of a sandbox the runner no
 // longer knows, and otherwise counts the response as activity.
-func runnerResponseHook(s sandboxDeleter, activity *ActivityRecorder, rec *store.SandboxRecord, fields *obs.Fields) func(*http.Response) {
+func runnerResponseHook(deleter sandboxDeleter, activity *ActivityRecorder, rec *store.SandboxRecord, fields *obs.Fields) func(*http.Response) {
 	upstreamStart := time.Now()
 	return func(resp *http.Response) {
 		// Response headers are in, so for a streamed exec this is the time to
 		// first byte rather than the full round trip.
 		fields.Add("ttfb_ms", time.Since(upstreamStart).Milliseconds())
-		if reapSandboxIfRunnerGone(s, rec.ID, resp) {
+		if reapSandboxIfRunnerGone(deleter, rec.ID, resp) {
 			return
 		}
 		trackSandboxActivity(activity, rec, resp)
@@ -237,19 +237,19 @@ func sandboxResponse(rec *store.SandboxRecord) *SandboxResponse {
 
 // listTenantFilter reads the admin-only `tenant_id` query parameter of
 // GET /sandboxes. ok is false when a response has already been written.
-func listTenantFilter(w http.ResponseWriter, r *http.Request, role authRole) (tenantID string, ok bool) {
-	values := r.URL.Query()["tenant_id"]
+func listTenantFilter(writer http.ResponseWriter, request *http.Request, role authRole) (tenantID string, ok bool) {
+	values := request.URL.Query()["tenant_id"]
 	if len(values) == 0 {
 		return "", true
 	}
 	// A tenant key's listing is already scoped to itself; accepting the
 	// parameter from it would only offer a way to probe other tenants' ids.
 	if role != roleAdmin {
-		writeError(w, http.StatusForbidden, "filtering by tenant_id requires an admin API key")
+		writeError(writer, http.StatusForbidden, "filtering by tenant_id requires an admin API key")
 		return "", false
 	}
 	if len(values) != 1 {
-		writeError(w, http.StatusBadRequest, "tenant_id may be given once")
+		writeError(writer, http.StatusBadRequest, "tenant_id may be given once")
 		return "", false
 	}
 	tenantID = values[0]
@@ -257,26 +257,26 @@ func listTenantFilter(w http.ResponseWriter, r *http.Request, role authRole) (te
 		return tenantID, true
 	}
 	if !isValidUUID(tenantID) {
-		writeError(w, http.StatusBadRequest, "invalid tenant_id: expected a tenant UUID or "+store.AdminTenantID)
+		writeError(writer, http.StatusBadRequest, "invalid tenant_id: expected a tenant UUID or "+store.AdminTenantID)
 		return "", false
 	}
 	return tenantID, true
 }
 
-func handleListSandboxes(s generalSandboxStore) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := authFromContext(r.Context())
+func handleListSandboxes(sandboxStore generalSandboxStore) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		id, ok := authFromContext(request.Context())
 		if !ok {
-			writeError(w, http.StatusUnauthorized, "invalid API key")
+			writeError(writer, http.StatusUnauthorized, "invalid API key")
 			return
 		}
 		// Explicit per role: a fallthrough here would hand a new role the
 		// tenant listing (or, in create, the admin pseudo-tenant).
 		if id.Role != roleAdmin && id.Role != roleTenant {
-			writeError(w, http.StatusForbidden, "sandbox access requires an admin or tenant API key")
+			writeError(writer, http.StatusForbidden, "sandbox access requires an admin or tenant API key")
 			return
 		}
-		filter, ok := listTenantFilter(w, r, id.Role)
+		filter, ok := listTenantFilter(writer, request, id.Role)
 		if !ok {
 			return
 		}
@@ -284,51 +284,51 @@ func handleListSandboxes(s generalSandboxStore) http.HandlerFunc {
 			records []*store.SandboxRecord
 			err     error
 		)
-		f := store.KindFilter(store.KindGeneral)
+		sandboxFilter := store.KindFilter(store.KindGeneral)
 		switch {
 		case id.Role == roleTenant:
-			f.TenantID = id.TenantID
+			sandboxFilter.TenantID = id.TenantID
 		case filter != "":
-			f.TenantID = filter
+			sandboxFilter.TenantID = filter
 		}
-		if id.Role == roleTenant && f.TenantID == "" {
-			writeError(w, http.StatusForbidden, "tenant API key without a tenant")
+		if id.Role == roleTenant && sandboxFilter.TenantID == "" {
+			writeError(writer, http.StatusForbidden, "tenant API key without a tenant")
 			return
 		}
-		records, err = s.List(f)
+		records, err = sandboxStore.List(sandboxFilter)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
 		resp := make([]*SandboxResponse, len(records))
-		for i, rec := range records {
-			resp[i] = sandboxResponse(rec)
+		for index, rec := range records {
+			resp[index] = sandboxResponse(rec)
 		}
-		writeJSON(w, http.StatusOK, resp)
+		writeJSON(writer, http.StatusOK, resp)
 	}
 }
 
-func handleGetSandbox(s generalSandboxStore, cfg *config.APIConfig) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
+func handleGetSandbox(sandboxStore generalSandboxStore, cfg *config.APIConfig) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		id := request.PathValue("id")
 		if !isValidUUID(id) {
-			writeError(w, http.StatusBadRequest, "invalid sandbox id")
+			writeError(writer, http.StatusBadRequest, "invalid sandbox id")
 			return
 		}
-		rec, err := s.GetGeneralSandbox(id)
+		rec, err := sandboxStore.GetGeneralSandbox(id)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if rec == nil || !canAccessSandbox(r, rec) {
-			writeError(w, http.StatusNotFound, "sandbox not found")
+		if rec == nil || !canAccessSandbox(request, rec) {
+			writeError(writer, http.StatusNotFound, "sandbox not found")
 			return
 		}
 		if isPastIdleDeleteWindow(rec, cfg, time.Now().Unix()) {
-			writeError(w, http.StatusNotFound, "sandbox not found")
+			writeError(writer, http.StatusNotFound, "sandbox not found")
 			return
 		}
-		writeJSON(w, http.StatusOK, sandboxResponse(rec))
+		writeJSON(writer, http.StatusOK, sandboxResponse(rec))
 	}
 }
 
@@ -362,32 +362,32 @@ func runnerControlTLS(cfg *config.APIConfig) *runnerctl.TLS {
 // see. The runtime's own create budget plus a margin for the round trip.
 const runnerCreateBudget = runnerruntime.CreateBudget + time.Minute
 
-func handleCreateSandbox(s generalSandboxStore, tenants tenantGetter, reg registry.RunnerRegistry, cfg *config.APIConfig, rec *metrics.APIRecorder, quota *tenantQuota, attacher *volumes.Attacher) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter, reg registry.RunnerRegistry, cfg *config.APIConfig, rec *metrics.APIRecorder, quota *tenantQuota, attacher *volumes.Attacher) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
 		success := false
 		defer func() { rec.ObserveSandboxOp(metrics.OpCreate, success) }()
 
-		authID, ok := authFromContext(r.Context())
+		authID, ok := authFromContext(request.Context())
 		if !ok {
-			writeError(w, http.StatusUnauthorized, "invalid API key")
+			writeError(writer, http.StatusUnauthorized, "invalid API key")
 			return
 		}
 		// Before any work: the tenant resolution below defaults to the admin
 		// pseudo-tenant, which must never apply to a role other than admin.
 		if authID.Role != roleAdmin && authID.Role != roleTenant {
-			writeError(w, http.StatusForbidden, "sandbox access requires an admin or tenant API key")
+			writeError(writer, http.StatusForbidden, "sandbox access requires an admin or tenant API key")
 			return
 		}
 
 		var req createSandboxRequest
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCreateBodyBytes))
+		decoder := json.NewDecoder(http.MaxBytesReader(writer, request.Body, maxCreateBodyBytes))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			writeError(writer, http.StatusBadRequest, "invalid request body")
 			return
 		}
 		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			writeError(writer, http.StatusBadRequest, "invalid request body")
 			return
 		}
 		egressField := ""
@@ -396,45 +396,45 @@ func handleCreateSandbox(s generalSandboxStore, tenants tenantGetter, reg regist
 		}
 		egress, err := runnerruntime.ParseEgress(egressField)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			writeError(writer, http.StatusBadRequest, err.Error())
 			return
 		}
 		if err := volumes.ValidateRequests(req.Volumes); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			writeError(writer, http.StatusBadRequest, err.Error())
 			return
 		}
 
 		sandboxID := generateUUID()
 		if req.ID != nil {
 			if !isValidUUID(*req.ID) {
-				writeError(w, http.StatusBadRequest, "invalid sandbox id")
+				writeError(writer, http.StatusBadRequest, "invalid sandbox id")
 				return
 			}
 			sandboxID = *req.ID
 
-			unlock, err := s.LockSandbox(r.Context(), sandboxID)
+			unlock, err := sandboxStore.LockSandbox(request.Context(), sandboxID)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeError(writer, http.StatusInternalServerError, err.Error())
 				return
 			}
 			defer unlock()
 
 			// Any kind: the id of a sandbox of another kind is not free.
-			existing, err := s.GetAnyKind(sandboxID)
+			existing, err := sandboxStore.GetAnyKind(sandboxID)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeError(writer, http.StatusInternalServerError, err.Error())
 				return
 			}
 			if existing != nil {
-				if existing.Kind != store.KindGeneral || !canAccessSandbox(r, existing) {
-					writeError(w, http.StatusConflict, "sandbox id unavailable")
+				if existing.Kind != store.KindGeneral || !canAccessSandbox(request, existing) {
+					writeError(writer, http.StatusConflict, "sandbox id unavailable")
 					return
 				}
 				if !isPastIdleDeleteWindow(existing, cfg, time.Now().Unix()) {
-					success = writeExistingSandbox(w, existing, egress, req.Egress != nil, req.Volumes)
+					success = writeExistingSandbox(writer, existing, egress, req.Egress != nil, req.Volumes)
 					return
 				}
-				if !deleteSandboxRecord(w, r, s, cfg, existing) {
+				if !deleteSandboxRecord(writer, request, sandboxStore, cfg, existing) {
 					return
 				}
 			}
@@ -446,21 +446,21 @@ func handleCreateSandbox(s generalSandboxStore, tenants tenantGetter, reg regist
 			tenantID = authID.TenantID
 			tenant, err := tenants.GetTenant(tenantID)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeError(writer, http.StatusInternalServerError, err.Error())
 				return
 			}
 			if tenant == nil {
-				writeError(w, http.StatusUnauthorized, "invalid API key")
+				writeError(writer, http.StatusUnauthorized, "invalid API key")
 				return
 			}
 			var ok bool
 			releaseQuota, ok, err = quota.reserve(tenantID, tenant.MaxSandboxes)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeError(writer, http.StatusInternalServerError, err.Error())
 				return
 			}
 			if !ok {
-				writeError(w, http.StatusForbidden, "tenant sandbox quota exceeded")
+				writeError(writer, http.StatusForbidden, "tenant sandbox quota exceeded")
 				return
 			}
 		}
@@ -468,28 +468,28 @@ func handleCreateSandbox(s generalSandboxStore, tenants tenantGetter, reg regist
 		// runner rollback; a saved one right after the save, below.
 		defer releaseQuota(false)
 
-		attachment, err := attacher.Prepare(r.Context(), req.Volumes)
+		attachment, err := attacher.Prepare(request.Context(), req.Volumes)
 		if err != nil {
-			writeVolumeError(w, err)
+			writeVolumeError(writer, err)
 			return
 		}
 		requested := runnerruntime.CreateOptions{Egress: egress, Volumes: attachment.RunnerVolumes()}
 		createOptionsJSON, err := json.Marshal(requested)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
 
-		obs.FieldsFrom(r.Context()).Add("sandbox_id", sandboxID)
+		obs.FieldsFrom(request.Context()).Add("sandbox_id", sandboxID)
 		now := time.Now().Unix()
-		placed, err := placeSandbox(r, reg, cfg, rec, sandboxID, string(createOptionsJSON),
+		placed, err := placeSandbox(request, reg, cfg, rec, sandboxID, string(createOptionsJSON),
 			"tenant_id", tenantID, "ephemeral", req.Ephemeral, "egress", egress)
 		if errors.Is(err, registry.ErrNoRunners) || errors.Is(err, errRunnersAtCapacity) {
-			writeNoCapacity(w, err)
+			writeNoCapacity(writer, err)
 			return
 		}
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
 		run, gresp := placed.run, placed.resp
@@ -498,12 +498,12 @@ func handleCreateSandbox(s generalSandboxStore, tenants tenantGetter, reg regist
 		// Undoes the runner create when the sandbox cannot be tracked as asked.
 		// Fresh deadline: the create may have used up most of its own.
 		rollbackRunnerCreate := func() {
-			deleteCtx, cancelDelete := context.WithTimeout(context.WithoutCancel(r.Context()), runnerCreateBudget)
+			deleteCtx, cancelDelete := context.WithTimeout(context.WithoutCancel(request.Context()), runnerCreateBudget)
 			delErr := runnerctl.DeleteSandbox(deleteCtx, controlAddr, cfg.RunnerAPIKey, tlsCfg, sandboxID)
 			cancelDelete()
 			if delErr != nil {
 				slog.ErrorContext(
-					r.Context(),
+					request.Context(),
 					"create sandbox failed: compensating runner delete, sandbox is untracked",
 					"sandbox_id", sandboxID,
 					"runner_id", run.ID,
@@ -521,7 +521,7 @@ func handleCreateSandbox(s generalSandboxStore, tenants tenantGetter, reg regist
 		if err != nil || applied.Egress != requested.Egress {
 			rollbackRunnerCreate()
 			slog.ErrorContext(
-				r.Context(),
+				request.Context(),
 				"create sandbox failed: runner did not apply the requested egress",
 				"sandbox_id", sandboxID,
 				"runner_id", run.ID,
@@ -529,15 +529,15 @@ func handleCreateSandbox(s generalSandboxStore, tenants tenantGetter, reg regist
 				"applied_create_options_json", gresp.GetAppliedCreateOptionsJson(),
 				"error", err,
 			)
-			writeError(w, http.StatusBadGateway, "runner did not apply the requested egress")
+			writeError(writer, http.StatusBadGateway, "runner did not apply the requested egress")
 			return
 		}
 		// A runner from before volumes echoes none, so the create fails.
 		if err := attachment.Apply(applied.Volumes); err != nil {
 			rollbackRunnerCreate()
-			slog.ErrorContext(r.Context(), "create sandbox failed: runner did not apply the requested volumes",
+			slog.ErrorContext(request.Context(), "create sandbox failed: runner did not apply the requested volumes",
 				"sandbox_id", sandboxID, "runner_id", run.ID, "requested_volumes", requested.Volumes, "error", err)
-			writeError(w, http.StatusBadGateway, "runner did not apply the requested volumes")
+			writeError(writer, http.StatusBadGateway, "runner did not apply the requested volumes")
 			return
 		}
 		var volumesJSON []byte
@@ -563,34 +563,34 @@ func handleCreateSandbox(s generalSandboxStore, tenants tenantGetter, reg regist
 			Kind:                  store.KindGeneral,
 			Volumes:               string(volumesJSON),
 		}
-		if err := s.Create(record); err != nil {
+		if err := sandboxStore.Create(record); err != nil {
 			rollbackRunnerCreate()
 			// Unless the store refused the row, it may have been saved anyway,
 			// say when a commit's reply was lost: count it as saved, the safe side.
 			releaseQuota(!errors.Is(err, store.ErrTenantQuotaExceeded) && !errors.Is(err, store.ErrTenantNotFound))
-			if existing, getErr := s.GetAnyKind(sandboxID); getErr == nil && existing != nil {
-				if existing.Kind != store.KindGeneral || !canAccessSandbox(r, existing) {
-					writeError(w, http.StatusConflict, "sandbox id unavailable")
+			if existing, getErr := sandboxStore.GetAnyKind(sandboxID); getErr == nil && existing != nil {
+				if existing.Kind != store.KindGeneral || !canAccessSandbox(request, existing) {
+					writeError(writer, http.StatusConflict, "sandbox id unavailable")
 					return
 				}
-				success = writeExistingSandbox(w, existing, egress, req.Egress != nil, req.Volumes)
+				success = writeExistingSandbox(writer, existing, egress, req.Egress != nil, req.Volumes)
 				return
 			}
 			if errors.Is(err, store.ErrTenantQuotaExceeded) {
 				// Passed the check above, but creates on other API pods
 				// were saved first and filled the quota, or it was lowered.
 				slog.WarnContext(
-					r.Context(),
+					request.Context(),
 					"create sandbox refused: tenant quota filled by concurrent creates",
 					"sandbox_id", sandboxID,
 					"runner_id", run.ID,
 					"tenant_id", tenantID,
 				)
-				writeError(w, http.StatusForbidden, "tenant sandbox quota exceeded")
+				writeError(writer, http.StatusForbidden, "tenant sandbox quota exceeded")
 				return
 			}
 			slog.ErrorContext(
-				r.Context(),
+				request.Context(),
 				"create sandbox failed: store record",
 				"sandbox_id", sandboxID,
 				"runner_id", run.ID,
@@ -598,10 +598,10 @@ func handleCreateSandbox(s generalSandboxStore, tenants tenantGetter, reg regist
 				"error", err,
 			)
 			if errors.Is(err, store.ErrTenantNotFound) {
-				writeError(w, http.StatusConflict, "tenant not found")
+				writeError(writer, http.StatusConflict, "tenant not found")
 				return
 			}
-			writeError(w, http.StatusInternalServerError, "failed to store sandbox: "+err.Error())
+			writeError(writer, http.StatusInternalServerError, "failed to store sandbox: "+err.Error())
 			return
 		}
 		releaseQuota(true)
@@ -611,18 +611,18 @@ func handleCreateSandbox(s generalSandboxStore, tenants tenantGetter, reg regist
 				continue
 			}
 			rec.ObserveCreateVolume(sandboxVolume.Reason)
-			slog.InfoContext(r.Context(), "create sandbox: volume left out", "sandbox_id", sandboxID, "index", index,
+			slog.InfoContext(request.Context(), "create sandbox: volume left out", "sandbox_id", sandboxID, "index", index,
 				"name", sandboxVolume.Name, "digest", sandboxVolume.Digest, "reason", sandboxVolume.Reason)
 		}
 		slog.InfoContext(
-			r.Context(),
+			request.Context(),
 			"create sandbox succeeded",
 			"sandbox_id", sandboxID,
 			"runner_id", run.ID,
 			"container_ip", containerIP,
 		)
 
-		writeJSON(w, http.StatusCreated, sandboxResponse(record))
+		writeJSON(writer, http.StatusCreated, sandboxResponse(record))
 		success = true
 	}
 }
@@ -634,25 +634,25 @@ func handleCreateSandbox(s generalSandboxStore, tenants tenantGetter, reg regist
 // asked for. egress is the request's parsed mode; egressGiven is false when
 // the request left it out, and requestedVolumes nil, in which case whatever
 // the sandbox has is fine.
-func writeExistingSandbox(w http.ResponseWriter, existing *store.SandboxRecord, egress runnerruntime.Egress, egressGiven bool, requestedVolumes []volumes.CreateVolumeRequest) bool {
+func writeExistingSandbox(writer http.ResponseWriter, existing *store.SandboxRecord, egress runnerruntime.Egress, egressGiven bool, requestedVolumes []volumes.CreateVolumeRequest) bool {
 	if egressGiven && string(egress) != existing.Egress {
-		writeError(w, http.StatusConflict, "sandbox exists with egress "+existing.Egress)
+		writeError(writer, http.StatusConflict, "sandbox exists with egress "+existing.Egress)
 		return false
 	}
 	if requestedVolumes != nil {
 		var have []volumes.SandboxVolume
 		if existing.Volumes != "" {
 			if err := json.Unmarshal([]byte(existing.Volumes), &have); err != nil {
-				writeError(w, http.StatusInternalServerError, "read the volumes of the sandbox: "+err.Error())
+				writeError(writer, http.StatusInternalServerError, "read the volumes of the sandbox: "+err.Error())
 				return false
 			}
 		}
 		if !volumes.Matches(have, requestedVolumes) {
-			writeErrorReason(w, http.StatusConflict, "sandbox exists with other volumes", reasonSettingsMismatch)
+			writeErrorReason(writer, http.StatusConflict, "sandbox exists with other volumes", reasonSettingsMismatch)
 			return false
 		}
 	}
-	writeJSON(w, http.StatusOK, sandboxResponse(existing))
+	writeJSON(writer, http.StatusOK, sandboxResponse(existing))
 	return true
 }
 
@@ -678,68 +678,68 @@ func parseAppliedCreateOptions(echo string) (*runnerruntime.AppliedCreateOptions
 }
 
 // writeVolumeError answers a create that failed because of its volumes.
-func writeVolumeError(w http.ResponseWriter, err error) {
+func writeVolumeError(writer http.ResponseWriter, err error) {
 	var requestErr *volumes.RequestError
 	var requiredErr *volumes.RequiredError
 	switch {
 	case errors.As(err, &requestErr):
-		writeError(w, http.StatusBadRequest, requestErr.Error())
+		writeError(writer, http.StatusBadRequest, requestErr.Error())
 	case errors.As(err, &requiredErr) && requiredErr.Reason == volumes.LeftOutStoreUnavailable:
-		writeErrorReason(w, http.StatusServiceUnavailable, requiredErr.Error(), "volume_"+requiredErr.Reason)
+		writeErrorReason(writer, http.StatusServiceUnavailable, requiredErr.Error(), "volume_"+requiredErr.Reason)
 	case errors.As(err, &requiredErr):
-		writeErrorReason(w, http.StatusUnprocessableEntity, requiredErr.Error(), "volume_"+requiredErr.Reason)
+		writeErrorReason(writer, http.StatusUnprocessableEntity, requiredErr.Error(), "volume_"+requiredErr.Reason)
 	default:
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(writer, http.StatusInternalServerError, err.Error())
 	}
 }
 
-func deleteSandboxRecord(w http.ResponseWriter, r *http.Request, s generalSandboxStore, cfg *config.APIConfig, rec *store.SandboxRecord) bool {
-	if err := runnerctl.DeleteSandbox(r.Context(), rec.RunnerControlGRPCAddr, cfg.RunnerAPIKey, runnerControlTLS(cfg), rec.ID); err != nil {
-		writeError(w, http.StatusBadGateway, "failed to delete container: "+err.Error())
+func deleteSandboxRecord(writer http.ResponseWriter, request *http.Request, sandboxStore generalSandboxStore, cfg *config.APIConfig, rec *store.SandboxRecord) bool {
+	if err := runnerctl.DeleteSandbox(request.Context(), rec.RunnerControlGRPCAddr, cfg.RunnerAPIKey, runnerControlTLS(cfg), rec.ID); err != nil {
+		writeError(writer, http.StatusBadGateway, "failed to delete container: "+err.Error())
 		return false
 	}
-	if err := s.Delete(rec.ID); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+	if err := sandboxStore.Delete(rec.ID); err != nil {
+		writeError(writer, http.StatusInternalServerError, err.Error())
 		return false
 	}
 	return true
 }
 
-func handleDeleteSandbox(s generalSandboxStore, cfg *config.APIConfig, mrec *metrics.APIRecorder) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+func handleDeleteSandbox(sandboxStore generalSandboxStore, cfg *config.APIConfig, mrec *metrics.APIRecorder) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
 		success := false
 		defer func() { mrec.ObserveSandboxOp(metrics.OpDelete, success) }()
 
-		id := r.PathValue("id")
+		id := request.PathValue("id")
 		if !isValidUUID(id) {
-			writeError(w, http.StatusBadRequest, "invalid sandbox id")
+			writeError(writer, http.StatusBadRequest, "invalid sandbox id")
 			return
 		}
 
-		unlock, err := s.LockSandbox(r.Context(), id)
+		unlock, err := sandboxStore.LockSandbox(request.Context(), id)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
 		defer unlock()
 
-		rec, err := s.GetGeneralSandbox(id)
+		rec, err := sandboxStore.GetGeneralSandbox(id)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(writer, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if rec == nil || !canAccessSandbox(r, rec) {
+		if rec == nil || !canAccessSandbox(request, rec) {
 			// Same 404 as GET for missing and inaccessible — do not leak
 			// cross-tenant existence via 204 vs 404.
-			writeError(w, http.StatusNotFound, "sandbox not found")
+			writeError(writer, http.StatusNotFound, "sandbox not found")
 			return
 		}
 
-		if !deleteSandboxRecord(w, r, s, cfg, rec) {
+		if !deleteSandboxRecord(writer, request, sandboxStore, cfg, rec) {
 			return
 		}
 
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 		success = true
 	}
 }
@@ -802,20 +802,20 @@ func newRunnerReverseProxy(runnerURL *url.URL, runnerAPIKey string, transport ht
 			return nil
 		},
 		FlushInterval: -1,
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+		ErrorHandler: func(writer http.ResponseWriter, request *http.Request, err error) {
 			if errors.Is(err, errRunnerRedirect) {
-				writeError(w, http.StatusBadGateway, err.Error())
+				writeError(writer, http.StatusBadGateway, err.Error())
 				return
 			}
 			if maxBytesErr, ok := errors.AsType[*http.MaxBytesError](err); ok {
-				writeError(w, http.StatusBadRequest, "failed to read request body: "+maxBytesErr.Error())
+				writeError(writer, http.StatusBadRequest, "failed to read request body: "+maxBytesErr.Error())
 				return
 			}
 			if strings.Contains(err.Error(), "request body too large") {
-				writeError(w, http.StatusBadRequest, "failed to read request body: http: request body too large")
+				writeError(writer, http.StatusBadRequest, "failed to read request body: http: request body too large")
 				return
 			}
-			writeError(w, http.StatusServiceUnavailable, "runner unavailable")
+			writeError(writer, http.StatusServiceUnavailable, "runner unavailable")
 		},
 	}
 }
@@ -829,11 +829,11 @@ func newRunnerReverseProxy(runnerURL *url.URL, runnerAPIKey string, transport ht
 // never evidence of a working sandbox — counting it as activity would let a
 // retrying client refresh last_active_at and keep the idle sweeper from ever
 // reclaiming the row left behind.
-func reapSandboxIfRunnerGone(s sandboxDeleter, sandboxID string, resp *http.Response) bool {
+func reapSandboxIfRunnerGone(deleter sandboxDeleter, sandboxID string, resp *http.Response) bool {
 	if !sandboxproxy.RunnerReportsSandboxGone(resp) {
 		return false
 	}
-	if err := s.Delete(sandboxID); err != nil {
+	if err := deleter.Delete(sandboxID); err != nil {
 		slog.Error("remove sandbox after runner not-found", "sandbox_id", sandboxID, "err", err)
 		return true
 	}
@@ -888,15 +888,15 @@ func runnerCordoned(reg registry.RunnerRegistry, runnerID string) bool {
 // sandbox no longer stopped on a cordoned runner gets a 503, and its retry is
 // proxied as usual. A delete that the runner fails keeps the row and answers
 // 503 too, so the retry tries again.
-func deleteStoppedOnCordonedRunner(writer http.ResponseWriter, req *http.Request, s generalSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, id string) {
-	unlock, err := s.LockSandbox(req.Context(), id)
+func deleteStoppedOnCordonedRunner(writer http.ResponseWriter, req *http.Request, sandboxStore generalSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, id string) {
+	unlock, err := sandboxStore.LockSandbox(req.Context(), id)
 	if err != nil {
 		writeError(writer, http.StatusInternalServerError, err.Error())
 		return
 	}
 	defer unlock()
 
-	rec, err := s.GetGeneralSandbox(id)
+	rec, err := sandboxStore.GetGeneralSandbox(id)
 	if err != nil {
 		writeError(writer, http.StatusInternalServerError, err.Error())
 		return
@@ -932,7 +932,7 @@ func deleteStoppedOnCordonedRunner(writer http.ResponseWriter, req *http.Request
 		reason, err = "cordoned_runner_unreachable", nil
 	}
 	if err == nil {
-		err = s.Delete(id)
+		err = sandboxStore.Delete(id)
 	}
 	mrec.ObserveSandboxOp(metrics.OpCordonDelete, err == nil)
 	if err != nil {

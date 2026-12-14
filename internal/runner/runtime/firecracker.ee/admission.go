@@ -74,9 +74,9 @@ func (r *Runtime) runAdmissionLoop(ctx context.Context) {
 	}
 }
 
-// sleepContext waits for d or until ctx is cancelled. Returns false if cancelled.
-func sleepContext(ctx context.Context, d time.Duration) bool {
-	timer := time.NewTimer(d)
+// sleepContext waits for duration or until ctx is cancelled. Returns false if cancelled.
+func sleepContext(ctx context.Context, duration time.Duration) bool {
+	timer := time.NewTimer(duration)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
@@ -198,16 +198,16 @@ func (r *Runtime) verifyManifestPin() error {
 }
 
 func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
+	file, err := os.Open(path) //nolint:gosec // The only caller passes the operator-set daemon binary path.
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	defer file.Close()
+	digest := sha256.New()
+	if _, err := io.Copy(digest, file); err != nil {
 		return "", err
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
 // ensureGoldenSnapshot creates host-local mem/state/boot.json when any is
@@ -526,10 +526,10 @@ func isSuccessfulExit(body []byte) bool {
 	return bytes.Contains(body, []byte(`"type":"exit"`)) && bytes.Contains(body, []byte(`"exit_code":0`))
 }
 
-func truncateForLog(b []byte, n int) string {
-	s := string(b)
-	if len(s) <= n {
-		return s
+func truncateForLog(output []byte, maxBytes int) string {
+	text := string(output)
+	if len(text) <= maxBytes {
+		return text
 	}
-	return s[:n] + "..."
+	return text[:maxBytes] + "..."
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
@@ -197,16 +198,16 @@ func TestLoadAPIMaxTaskInputBytes(t *testing.T) {
 }
 
 func TestLoadAPIRejectsInvalidDefaultMaxSandboxes(t *testing.T) {
-	for _, v := range []string{"-1", "abc", "2147483648", "1.5"} {
-		t.Run(v, func(t *testing.T) {
+	for _, value := range []string{"-1", "abc", "2147483648", "1.5"} {
+		t.Run(value, func(t *testing.T) {
 			t.Setenv("SANDBOX_API_KEYS", "test-key")
 			t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
 			t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
-			t.Setenv("SANDBOX_API_DEFAULT_MAX_SANDBOXES", v)
+			t.Setenv("SANDBOX_API_DEFAULT_MAX_SANDBOXES", value)
 			setRequiredGRPCMTLS(t)
 
 			if _, err := LoadAPI(); err == nil {
-				t.Fatalf("expected LoadAPI to reject SANDBOX_API_DEFAULT_MAX_SANDBOXES=%q", v)
+				t.Fatalf("expected LoadAPI to reject SANDBOX_API_DEFAULT_MAX_SANDBOXES=%q", value)
 			}
 		})
 	}
@@ -266,9 +267,9 @@ func TestLoadAPIParsesProvisionerKeys(t *testing.T) {
 	if len(cfg.ProvisionerKeys) != 2 {
 		t.Fatalf("expected 2 provisioner keys, got %v", cfg.ProvisionerKeys)
 	}
-	for _, k := range []string{"prov-a", "prov-b"} {
-		if _, ok := cfg.ProvisionerKeys[k]; !ok {
-			t.Errorf("expected %q in ProvisionerKeys", k)
+	for _, key := range []string{"prov-a", "prov-b"} {
+		if _, ok := cfg.ProvisionerKeys[key]; !ok {
+			t.Errorf("expected %q in ProvisionerKeys", key)
 		}
 	}
 }
@@ -334,9 +335,9 @@ func TestLoadAPIParsesScalerKeys(t *testing.T) {
 	if len(cfg.ScalerKeys) != 2 {
 		t.Fatalf("expected 2 scaler keys, got %v", cfg.ScalerKeys)
 	}
-	for _, k := range []string{"scaler-a", "scaler-b"} {
-		if _, ok := cfg.ScalerKeys[k]; !ok {
-			t.Errorf("expected %q in ScalerKeys", k)
+	for _, key := range []string{"scaler-a", "scaler-b"} {
+		if _, ok := cfg.ScalerKeys[key]; !ok {
+			t.Errorf("expected %q in ScalerKeys", key)
 		}
 	}
 }
@@ -563,16 +564,16 @@ func TestLoadAPIIdleSweepConcurrencyKeepsLockPoolAboveIt(t *testing.T) {
 }
 
 func TestLoadAPIRejectsOutOfRangeIdleSweepConcurrency(t *testing.T) {
-	for _, v := range []string{"0", "-1", "two", "17", "9223372036854775807"} {
-		t.Run(v, func(t *testing.T) {
+	for _, value := range []string{"0", "-1", "two", "17", "9223372036854775807"} {
+		t.Run(value, func(t *testing.T) {
 			t.Setenv("SANDBOX_API_KEYS", "test-key")
 			t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
 			t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
-			t.Setenv("SANDBOX_API_IDLE_SWEEP_CONCURRENCY", v)
+			t.Setenv("SANDBOX_API_IDLE_SWEEP_CONCURRENCY", value)
 			setRequiredGRPCMTLS(t)
 
 			if _, err := LoadAPI(); err == nil {
-				t.Fatalf("expected LoadAPI to reject SANDBOX_API_IDLE_SWEEP_CONCURRENCY=%q", v)
+				t.Fatalf("expected LoadAPI to reject SANDBOX_API_IDLE_SWEEP_CONCURRENCY=%q", value)
 			}
 		})
 	}
@@ -625,21 +626,21 @@ func TestLoadAPIActivityWriteIntervalAndMaxResponseActivity(t *testing.T) {
 		}
 	})
 
-	for _, v := range []string{"0", "999ms", "61s", "-1s", "soon"} {
-		t.Run("rejects interval "+v, func(t *testing.T) {
+	for _, value := range []string{"0", "999ms", "61s", "-1s", "soon"} {
+		t.Run("rejects interval "+value, func(t *testing.T) {
 			setBase(t)
-			t.Setenv("SANDBOX_API_ACTIVITY_WRITE_INTERVAL", v)
+			t.Setenv("SANDBOX_API_ACTIVITY_WRITE_INTERVAL", value)
 			if _, err := LoadAPI(); err == nil {
-				t.Fatalf("expected LoadAPI to reject SANDBOX_API_ACTIVITY_WRITE_INTERVAL=%q", v)
+				t.Fatalf("expected LoadAPI to reject SANDBOX_API_ACTIVITY_WRITE_INTERVAL=%q", value)
 			}
 		})
 	}
-	for _, v := range []string{"0", "30s", "-1h", "soon"} {
-		t.Run("rejects max response activity "+v, func(t *testing.T) {
+	for _, value := range []string{"0", "30s", "-1h", "soon"} {
+		t.Run("rejects max response activity "+value, func(t *testing.T) {
 			setBase(t)
-			t.Setenv("SANDBOX_API_MAX_RESPONSE_ACTIVITY", v)
+			t.Setenv("SANDBOX_API_MAX_RESPONSE_ACTIVITY", value)
 			if _, err := LoadAPI(); err == nil {
-				t.Fatalf("expected LoadAPI to reject SANDBOX_API_MAX_RESPONSE_ACTIVITY=%q", v)
+				t.Fatalf("expected LoadAPI to reject SANDBOX_API_MAX_RESPONSE_ACTIVITY=%q", value)
 			}
 		})
 	}
@@ -677,12 +678,12 @@ func TestLoadAPIKeyCacheTTL(t *testing.T) {
 		}
 	})
 
-	for _, v := range []string{"-1s", "61s", "soon"} {
-		t.Run("rejects "+v, func(t *testing.T) {
+	for _, value := range []string{"-1s", "61s", "soon"} {
+		t.Run("rejects "+value, func(t *testing.T) {
 			setBase(t)
-			t.Setenv("SANDBOX_API_KEY_CACHE_TTL", v)
+			t.Setenv("SANDBOX_API_KEY_CACHE_TTL", value)
 			if _, err := LoadAPI(); err == nil {
-				t.Fatalf("expected LoadAPI to reject SANDBOX_API_KEY_CACHE_TTL=%q", v)
+				t.Fatalf("expected LoadAPI to reject SANDBOX_API_KEY_CACHE_TTL=%q", value)
 			}
 		})
 	}
@@ -860,16 +861,16 @@ func TestLoadAPIRejectsMetricsListenAddrOnNamedGRPCPort(t *testing.T) {
 }
 
 func TestLoadAPIRejectsInvalidMetricsListenAddr(t *testing.T) {
-	for _, v := range []string{"9100", ":0", ":99999", "localhost", ":abc"} {
-		t.Run(v, func(t *testing.T) {
+	for _, value := range []string{"9100", ":0", ":99999", "localhost", ":abc"} {
+		t.Run(value, func(t *testing.T) {
 			t.Setenv("SANDBOX_API_KEYS", "test-key")
 			t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
 			t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
-			t.Setenv("SANDBOX_API_METRICS_LISTEN_ADDR", v)
+			t.Setenv("SANDBOX_API_METRICS_LISTEN_ADDR", value)
 			setRequiredGRPCMTLS(t)
 
 			if _, err := LoadAPI(); err == nil {
-				t.Fatalf("expected LoadAPI to reject SANDBOX_API_METRICS_LISTEN_ADDR=%q", v)
+				t.Fatalf("expected LoadAPI to reject SANDBOX_API_METRICS_LISTEN_ADDR=%q", value)
 			}
 		})
 	}
@@ -919,30 +920,59 @@ func TestLoadAPIRejectsInvalidSQLiteWAL(t *testing.T) {
 	}
 }
 
-func TestLoadAPICodeSandboxesEnabled(t *testing.T) {
-	setRequiredAPIEnv(t)
-	t.Setenv("SANDBOX_API_CODE_SANDBOXES_ENABLED", "")
+func TestLoadAPISandboxKinds(t *testing.T) {
+	for _, tc := range []struct {
+		value, want string
+		wantErr     bool
+	}{
+		{value: "", want: "general"},
+		{value: "general", want: "general"},
+		{value: "code", want: "code"},
+		{value: " code , general ", want: "code,general"},
+		{value: "general,,code", want: "code,general"},
+		{value: ",", wantErr: true},
+		{value: "gpu", wantErr: true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			setRequiredAPIEnv(t)
+			t.Setenv("SANDBOX_API_SANDBOX_KINDS", tc.value)
 
-	cfg, err := LoadAPI()
-	if err != nil {
-		t.Fatalf("LoadAPI() failed: %v", err)
+			cfg, err := LoadAPI()
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("LoadAPI() accepted SANDBOX_API_SANDBOX_KINDS=%q", tc.value)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("LoadAPI() failed: %v", err)
+			}
+			if got := cfg.SandboxKinds.String(); got != tc.want {
+				t.Fatalf("SandboxKinds = %q, want %q", got, tc.want)
+			}
+		})
 	}
-	if cfg.CodeSandboxesEnabled {
-		t.Fatal("expected CodeSandboxesEnabled false by default")
-	}
+}
 
-	t.Setenv("SANDBOX_API_CODE_SANDBOXES_ENABLED", "true")
-	cfg, err = LoadAPI()
-	if err != nil {
-		t.Fatalf("LoadAPI() failed: %v", err)
+func TestLoadAPIRefusesCodeSandboxesEnabled(t *testing.T) {
+	for _, value := range []string{"true", "false"} {
+		setRequiredAPIEnv(t)
+		t.Setenv("SANDBOX_API_CODE_SANDBOXES_ENABLED", value)
+		_, err := LoadAPI()
+		if err == nil || !strings.Contains(err.Error(), "SANDBOX_API_SANDBOX_KINDS") {
+			t.Fatalf("LoadAPI() with SANDBOX_API_CODE_SANDBOXES_ENABLED=%s: err = %v, want a pointer to SANDBOX_API_SANDBOX_KINDS", value, err)
+		}
 	}
-	if !cfg.CodeSandboxesEnabled {
-		t.Fatal("expected CodeSandboxesEnabled true")
-	}
+}
 
-	t.Setenv("SANDBOX_API_CODE_SANDBOXES_ENABLED", "maybe")
-	if _, err := LoadAPI(); err == nil {
-		t.Fatal("expected error for invalid SANDBOX_API_CODE_SANDBOXES_ENABLED")
+func TestServesSandboxKind(t *testing.T) {
+	var unset APIConfig
+	if !unset.ServesSandboxKind(runnerruntime.KindGeneral) || unset.ServesSandboxKind(runnerruntime.KindCode) {
+		t.Fatal("a config without SandboxKinds must serve only general sandboxes")
+	}
+	codeOnly := APIConfig{SandboxKinds: runnerruntime.Kinds{runnerruntime.KindCode: {}}}
+	if codeOnly.ServesSandboxKind(runnerruntime.KindGeneral) || !codeOnly.ServesSandboxKind(runnerruntime.KindCode) {
+		t.Fatal("a code-only config must serve only code sandboxes")
 	}
 }
 

@@ -246,7 +246,7 @@ func (r *Runtime) activationAbandonedLocked(state *sandboxState) bool {
 
 // activateSandboxVM prepares jail/netns, starts Firecracker, loads snapshot, and
 // exposes the guest daemon through the host proxy. Each phase is timed through
-// t, which the caller emits once the operation finishes.
+// timer, which the caller emits once the operation finishes.
 //
 // Both handles are published before that ownership is rechecked, and a lost
 // sandbox fails the activation rather than carrying on. Shutdown does not wait for
@@ -257,15 +257,15 @@ func (r *Runtime) activationAbandonedLocked(state *sandboxState) bool {
 // would outlive the runner, holding the netns and jail mounts of a slot already
 // handed to someone else. Failing routes it into the caller's rollback, which is
 // why the handle is published first — a rollback only tears down what it can see.
-func (r *Runtime) activateSandboxVM(ctx context.Context, state *sandboxState, t *stepTimer) error {
-	if err := t.step(stepPrepareJail, func() error { return r.prepareJail(ctx, state) }); err != nil {
+func (r *Runtime) activateSandboxVM(ctx context.Context, state *sandboxState, timer *stepTimer) error {
+	if err := timer.step(stepPrepareJail, func() error { return r.prepareJail(ctx, state) }); err != nil {
 		return fmt.Errorf("prepare firecracker jail: %w", err)
 	}
 	// Still a timed step on a slot the wirer already built, where it only takes the
 	// slot's lock: setup_network_ms then reads near zero, which is how the pre-wire
 	// hit rate shows up in the create and wake events. Egress "none" adds one
 	// iptables insert, on create and on every wake: the slot it wakes on is fresh.
-	if err := t.step(stepSetupNetwork, func() error { return r.setupNetwork(ctx, state.slot, state.blockEgress) }); err != nil {
+	if err := timer.step(stepSetupNetwork, func() error { return r.setupNetwork(ctx, state.slot, state.blockEgress) }); err != nil {
 		return fmt.Errorf("setup firecracker network: %w", err)
 	}
 	r.mu.Lock()
@@ -274,7 +274,7 @@ func (r *Runtime) activateSandboxVM(ctx context.Context, state *sandboxState, t 
 	creating := state.transition == transitionCreating
 	r.mu.Unlock()
 	var process process
-	err := t.step(stepStartJailer, func() error {
+	err := timer.step(stepStartJailer, func() error {
 		var startErr error
 		process, startErr = r.startJailer(ctx, state, func(waitErr error) {
 			r.handleGuestDeath(state, generation, waitErr)
@@ -294,23 +294,23 @@ func (r *Runtime) activateSandboxVM(ctx context.Context, state *sandboxState, t 
 	if abandoned {
 		return errActivationAbandoned
 	}
-	if err := t.step(stepWaitSocket, func() error { return r.waitForSocket(ctx, state.socketPath) }); err != nil {
+	if err := timer.step(stepWaitSocket, func() error { return r.waitForSocket(ctx, state.socketPath) }); err != nil {
 		return fmt.Errorf("wait for firecracker socket: %w", err)
 	}
-	coldBooted, err := r.startGuest(ctx, state, t)
+	coldBooted, err := r.startGuest(ctx, state, timer)
 	if err != nil {
 		return err
 	}
 	// Only a guest restored from the golden snapshot needs the sizes: a cold boot
 	// opens the images as it boots, and a stop snapshot was taken with them.
 	if volumes := r.volumesOf(state); creating && len(volumes) > 0 {
-		if err := t.step(stepPatchVolumes, func() error { return r.patchVolumeDrives(ctx, state, volumes) }); err != nil {
+		if err := timer.step(stepPatchVolumes, func() error { return r.patchVolumeDrives(ctx, state, volumes) }); err != nil {
 			return err
 		}
 	}
 	guestAddr := net.JoinHostPort(r.config.GuestIP, fmt.Sprintf("%d", r.config.DaemonPort))
 	var proxy daemonProxy
-	err = t.step(stepStartProxy, func() error {
+	err = timer.step(stepStartProxy, func() error {
 		var proxyErr error
 		proxy, proxyErr = r.deps.newProxy(ctx, state.id, state.daemonURLAddr(), state.netnsName, guestAddr)
 		return proxyErr
@@ -325,13 +325,13 @@ func (r *Runtime) activateSandboxVM(ctx context.Context, state *sandboxState, t 
 	if abandoned {
 		return errActivationAbandoned
 	}
-	if err := t.step(stepProbeDaemon, func() error { return r.deps.probeDaemon(ctx, state.daemonURL) }); err != nil {
+	if err := timer.step(stepProbeDaemon, func() error { return r.deps.probeDaemon(ctx, state.daemonURL) }); err != nil {
 		return fmt.Errorf("connect to firecracker daemon: %w", err)
 	}
 	// The guest daemon of the golden snapshot and of a cold boot holds root and
 	// serves nothing else until this request. A stop snapshot is taken after it.
 	if creating || coldBooted {
-		return r.mountGuestVolumes(ctx, state, creating, t)
+		return r.mountGuestVolumes(ctx, state, creating, timer)
 	}
 	return nil
 }
@@ -356,7 +356,7 @@ func (r *Runtime) activateSandboxVM(ctx context.Context, state *sandboxState, t 
 // it did not need. Pinning here rather than earlier keeps that cost small: every step
 // before this one fails with no guest having run, so those failures leave the sandbox
 // restorable.
-func (r *Runtime) startGuest(ctx context.Context, state *sandboxState, t *stepTimer) (bool, error) {
+func (r *Runtime) startGuest(ctx context.Context, state *sandboxState, timer *stepTimer) (bool, error) {
 	r.mu.Lock()
 	coldBoot, params, kernel := state.mustColdBoot, state.bootParams, state.kernel
 	state.mustColdBoot = true
@@ -369,14 +369,14 @@ func (r *Runtime) startGuest(ctx context.Context, state *sandboxState, t *stepTi
 		if err := r.verifyKernelPin(kernel); err != nil {
 			return true, err
 		}
-		if err := t.step(stepColdBoot, func() error {
+		if err := timer.step(stepColdBoot, func() error {
 			return r.deps.coldBoot(ctx, state.socketPath, params)
 		}); err != nil {
 			return true, fmt.Errorf("cold boot firecracker vm: %w", err)
 		}
 		return true, nil
 	}
-	if err := t.step(stepLoadSnapshot, func() error {
+	if err := timer.step(stepLoadSnapshot, func() error {
 		return r.deps.loadSnapshot(ctx, state.socketPath, r.config)
 	}); err != nil {
 		return false, fmt.Errorf("load firecracker snapshot: %w", err)

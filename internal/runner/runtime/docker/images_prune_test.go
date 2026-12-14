@@ -50,9 +50,9 @@ func (backend *pruneBackend) run(_ context.Context, args ...string) (string, err
 			return id + "\n", nil
 		}
 	case args[0] == "image" && args[1] == "ls":
-		for i, arg := range args {
+		for index, arg := range args {
 			if arg == "--filter" {
-				return backend.referencesByRepository[strings.TrimPrefix(args[i+1], "reference=")], nil
+				return backend.referencesByRepository[strings.TrimPrefix(args[index+1], "reference=")], nil
 			}
 		}
 	case args[0] == "rmi" && len(args) == 2:

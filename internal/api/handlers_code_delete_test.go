@@ -25,11 +25,11 @@ func deleteCodeSandboxRequest(t *testing.T, router http.Handler, apiKey, path st
 
 // seedCodeSandbox saves a code sandbox of the tenant whose runner control
 // address is controlAddr, and returns its id.
-func seedCodeSandbox(t *testing.T, s store.SandboxStore, tenantID, name, controlAddr string, drainingSince int64) string {
+func seedCodeSandbox(t *testing.T, sandboxStore store.SandboxStore, tenantID, name, controlAddr string, drainingSince int64) string {
 	t.Helper()
 	now := time.Now().Unix()
 	id := uuid.New().String()
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID:                    id,
 		Status:                "running",
 		CreatedAt:             now,
@@ -59,7 +59,7 @@ func createCodeSandboxForTest(t *testing.T, router http.Handler, apiKey string) 
 
 func TestDeleteCodeSandboxByID(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 	id := createCodeSandboxForTest(t, router, tenant.Key.APIKey)
 
@@ -70,7 +70,7 @@ func TestDeleteCodeSandboxByID(t *testing.T) {
 	if _, deleted := fake.calls(); !slices.Equal(deleted, []string{id}) {
 		t.Fatalf("runner deletes = %v, want [%s]", deleted, id)
 	}
-	if mustGet(t, s, id) != nil {
+	if mustGet(t, sandboxStore, id) != nil {
 		t.Fatal("record still stored")
 	}
 
@@ -86,14 +86,14 @@ func TestDeleteCodeSandboxByID(t *testing.T) {
 
 func TestDeleteCodeSandboxByIDDeletesDrainingSandbox(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
-	id := seedCodeSandbox(t, s, store.AdminTenantID, "n", startFakeRunnerControl(t, fake), time.Now().Unix())
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
+	id := seedCodeSandbox(t, sandboxStore, store.AdminTenantID, "n", startFakeRunnerControl(t, fake), time.Now().Unix())
 
 	rr := deleteCodeSandboxRequest(t, router, "admin-key", "/code/sandboxes/"+id)
 	if rr.Code != http.StatusNoContent {
 		t.Fatalf("delete: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusNoContent)
 	}
-	if mustGet(t, s, id) != nil {
+	if mustGet(t, sandboxStore, id) != nil {
 		t.Fatal("record still stored")
 	}
 }
@@ -102,12 +102,12 @@ func TestDeleteCodeSandboxByIDDeletesDrainingSandbox(t *testing.T) {
 // or of another tenant, and nothing is deleted.
 func TestDeleteCodeSandboxByIDRefusesSandboxesTheCallerCannotUse(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	owner := mintTenantKey(t, router, `{"name":"owner"}`)
 	other := mintTenantKey(t, router, `{"name":"other"}`)
 	codeID := createCodeSandboxForTest(t, router, owner.Key.APIKey)
 	generalID := "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"
-	seedRunningSandbox(t, s, generalID, "127.0.0.1:9", time.Now().Unix(), false)
+	seedRunningSandbox(t, sandboxStore, generalID, "127.0.0.1:9", time.Now().Unix(), false)
 
 	for _, tc := range []struct {
 		name, apiKey, id string
@@ -115,7 +115,7 @@ func TestDeleteCodeSandboxByIDRefusesSandboxesTheCallerCannotUse(t *testing.T) {
 		{"missing", "admin-key", uuid.New().String()},
 		{"general sandbox", "admin-key", generalID},
 		{"other tenant", other.Key.APIKey, codeID},
-		{"admin sandbox for a tenant", owner.Key.APIKey, seedCodeSandbox(t, s, store.AdminTenantID, "admin", "127.0.0.1:9", 0)},
+		{"admin sandbox for a tenant", owner.Key.APIKey, seedCodeSandbox(t, sandboxStore, store.AdminTenantID, "admin", "127.0.0.1:9", 0)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rr := deleteCodeSandboxRequest(t, router, tc.apiKey, "/code/sandboxes/"+tc.id)
@@ -130,7 +130,7 @@ func TestDeleteCodeSandboxByIDRefusesSandboxesTheCallerCannotUse(t *testing.T) {
 	if _, deleted := fake.calls(); len(deleted) != 0 {
 		t.Fatalf("runner deletes = %v, want none", deleted)
 	}
-	if mustGet(t, s, codeID) == nil || mustGet(t, s, generalID) == nil {
+	if mustGet(t, sandboxStore, codeID) == nil || mustGet(t, sandboxStore, generalID) == nil {
 		t.Fatal("a sandbox was removed")
 	}
 }
@@ -138,7 +138,7 @@ func TestDeleteCodeSandboxByIDRefusesSandboxesTheCallerCannotUse(t *testing.T) {
 // A failed runner delete keeps the record, so a retry can delete the sandbox.
 func TestDeleteCodeSandboxByIDKeepsRecordWhenRunnerFails(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	id := createCodeSandboxForTest(t, router, "admin-key")
 	fake.failDeletes(errors.New("runner down"))
 
@@ -146,7 +146,7 @@ func TestDeleteCodeSandboxByIDKeepsRecordWhenRunnerFails(t *testing.T) {
 	if rr.Code != http.StatusBadGateway {
 		t.Fatalf("delete: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusBadGateway)
 	}
-	if mustGet(t, s, id) == nil {
+	if mustGet(t, sandboxStore, id) == nil {
 		t.Fatal("record removed although the runner delete failed")
 	}
 
@@ -160,16 +160,16 @@ func TestDeleteCodeSandboxByIDKeepsRecordWhenRunnerFails(t *testing.T) {
 // caller's tenant, and leaves the same name of other tenants alone.
 func TestDeleteCodeSandboxByNameDeletesDrainingSandboxes(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 	other := mintTenantKey(t, router, `{"name":"other"}`)
 	controlAddr := startFakeRunnerControl(t, fake)
 
 	current := createCodeSandboxForTest(t, router, tenant.Key.APIKey)
-	drained := seedCodeSandbox(t, s, tenant.Tenant.ID, "scope-1", controlAddr, time.Now().Unix())
+	drained := seedCodeSandbox(t, sandboxStore, tenant.Tenant.ID, "scope-1", controlAddr, time.Now().Unix())
 	otherTenant := createCodeSandboxForTest(t, router, other.Key.APIKey)
 	adminSandbox := createCodeSandboxForTest(t, router, "admin-key")
-	otherName := seedCodeSandbox(t, s, tenant.Tenant.ID, "scope-2", controlAddr, 0)
+	otherName := seedCodeSandbox(t, sandboxStore, tenant.Tenant.ID, "scope-2", controlAddr, 0)
 
 	rr := deleteCodeSandboxRequest(t, router, tenant.Key.APIKey, "/code/sandboxes/names/scope-1")
 	if rr.Code != http.StatusNoContent {
@@ -183,12 +183,12 @@ func TestDeleteCodeSandboxByNameDeletesDrainingSandboxes(t *testing.T) {
 		t.Fatalf("runner deletes = %v, want %v", deleted, want)
 	}
 	for _, id := range want {
-		if mustGet(t, s, id) != nil {
+		if mustGet(t, sandboxStore, id) != nil {
 			t.Fatalf("sandbox %s still stored", id)
 		}
 	}
 	for _, id := range []string{otherTenant, adminSandbox, otherName} {
-		if mustGet(t, s, id) == nil {
+		if mustGet(t, sandboxStore, id) == nil {
 			t.Fatalf("sandbox %s removed", id)
 		}
 	}
@@ -202,7 +202,7 @@ func TestDeleteCodeSandboxByNameDeletesDrainingSandboxes(t *testing.T) {
 // Admin keys delete by name in the admin pseudo-tenant only.
 func TestDeleteCodeSandboxByNameAsAdmin(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 	tenantSandbox := createCodeSandboxForTest(t, router, tenant.Key.APIKey)
 	adminSandbox := createCodeSandboxForTest(t, router, "admin-key")
@@ -211,10 +211,10 @@ func TestDeleteCodeSandboxByNameAsAdmin(t *testing.T) {
 	if rr.Code != http.StatusNoContent {
 		t.Fatalf("delete: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusNoContent)
 	}
-	if mustGet(t, s, adminSandbox) != nil {
+	if mustGet(t, sandboxStore, adminSandbox) != nil {
 		t.Fatal("admin sandbox still stored")
 	}
-	if mustGet(t, s, tenantSandbox) == nil {
+	if mustGet(t, sandboxStore, tenantSandbox) == nil {
 		t.Fatal("tenant sandbox removed")
 	}
 }
@@ -223,7 +223,7 @@ func TestDeleteCodeSandboxByNameAsAdmin(t *testing.T) {
 // leaves the sandboxes it did not reach.
 func TestDeleteCodeSandboxByNameCancelledIsNotSuccess(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	id := createCodeSandboxForTest(t, router, "admin-key")
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -236,7 +236,7 @@ func TestDeleteCodeSandboxByNameCancelledIsNotSuccess(t *testing.T) {
 	if rr.Code == http.StatusNoContent || rr.Code == http.StatusNotFound {
 		t.Fatalf("delete: got %d body=%s, want an error", rr.Code, rr.Body.String())
 	}
-	if mustGet(t, s, id) == nil {
+	if mustGet(t, sandboxStore, id) == nil {
 		t.Fatal("sandbox removed although the request was cancelled first")
 	}
 }
@@ -265,21 +265,21 @@ func TestDeleteCodeSandboxByNameRefusals(t *testing.T) {
 // the failed record stays for a retry.
 func TestDeleteCodeSandboxByNameTriesEverySandbox(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	failing := &fakeSandboxControl{}
 	failing.failDeletes(errors.New("runner down"))
 
 	current := createCodeSandboxForTest(t, router, "admin-key")
-	stuck := seedCodeSandbox(t, s, store.AdminTenantID, "scope-1", startFakeRunnerControl(t, failing), time.Now().Unix())
+	stuck := seedCodeSandbox(t, sandboxStore, store.AdminTenantID, "scope-1", startFakeRunnerControl(t, failing), time.Now().Unix())
 
 	rr := deleteCodeSandboxRequest(t, router, "admin-key", "/code/sandboxes/names/scope-1")
 	if rr.Code != http.StatusBadGateway {
 		t.Fatalf("delete: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusBadGateway)
 	}
-	if mustGet(t, s, current) != nil {
+	if mustGet(t, sandboxStore, current) != nil {
 		t.Fatal("sandbox on the working runner still stored")
 	}
-	if mustGet(t, s, stuck) == nil {
+	if mustGet(t, sandboxStore, stuck) == nil {
 		t.Fatal("record removed although its runner delete failed")
 	}
 
@@ -288,7 +288,7 @@ func TestDeleteCodeSandboxByNameTriesEverySandbox(t *testing.T) {
 	if rr.Code != http.StatusNoContent {
 		t.Fatalf("retry: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusNoContent)
 	}
-	if mustGet(t, s, stuck) != nil {
+	if mustGet(t, sandboxStore, stuck) != nil {
 		t.Fatal("record still stored after the retry")
 	}
 }

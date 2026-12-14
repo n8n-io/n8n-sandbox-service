@@ -22,12 +22,12 @@ func startedEvent(execID string) string {
 	return fmt.Sprintf(`{"seq":0,"type":"started","exec_id":%s}`, strconv.Quote(execID))
 }
 
-func stdoutEvent(s uint64, data string) string {
-	return fmt.Sprintf(`{"seq":%d,"type":"stdout","data":%s}`, s, strconv.Quote(data))
+func stdoutEvent(sequence uint64, data string) string {
+	return fmt.Sprintf(`{"seq":%d,"type":"stdout","data":%s}`, sequence, strconv.Quote(data))
 }
 
-func exitEvent(s uint64) string {
-	return fmt.Sprintf(`{"seq":%d,"type":"exit","exit_code":0,"success":true,"execution_time_ms":10,"timed_out":false,"killed":false}`, s)
+func exitEvent(sequence uint64) string {
+	return fmt.Sprintf(`{"seq":%d,"type":"exit","exit_code":0,"success":true,"execution_time_ms":10,"timed_out":false,"killed":false}`, sequence)
 }
 
 func parseNDJSON(body []byte) []ndjsonEvent {
@@ -201,10 +201,10 @@ func TestExecProxyHappyPath(t *testing.T) {
 		exitEvent(2),
 	}, "\n") + "\n"
 
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(lines))
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/x-ndjson")
+		writer.WriteHeader(http.StatusOK)
+		_, _ = writer.Write([]byte(lines))
 	}))
 	defer daemon.Close()
 
@@ -248,9 +248,9 @@ func TestExecProxyRejectsOversizedBody(t *testing.T) {
 	t.Parallel()
 
 	var daemonCalls atomic.Int32
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		daemonCalls.Add(1)
-		w.WriteHeader(http.StatusInternalServerError)
+		writer.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer daemon.Close()
 
@@ -273,8 +273,8 @@ func TestExecProxyRejectsOversizedBody(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "request body too large") {
 		t.Fatalf("expected request body too large error, got %s", rec.Body.String())
 	}
-	if n := daemonCalls.Load(); n != 0 {
-		t.Fatalf("expected daemon not to be called, got %d calls", n)
+	if calls := daemonCalls.Load(); calls != 0 {
+		t.Fatalf("expected daemon not to be called, got %d calls", calls)
 	}
 }
 
@@ -288,10 +288,10 @@ func TestExecProxyStreamsLargeEvent(t *testing.T) {
 		exitEvent(2),
 	}, "\n") + "\n"
 
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(lines))
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/x-ndjson")
+		writer.WriteHeader(http.StatusOK)
+		_, _ = writer.Write([]byte(lines))
 	}))
 	defer daemon.Close()
 
@@ -325,16 +325,16 @@ func TestExecProxyOneRetry(t *testing.T) {
 
 	var getCalls atomic.Int32
 
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/executions" {
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(startedEvent(execID) + "\n"))
-			if f, ok := w.(http.Flusher); ok {
-				f.Flush()
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPost && request.URL.Path == "/executions" {
+			writer.Header().Set("Content-Type", "application/x-ndjson")
+			writer.WriteHeader(http.StatusOK)
+			_, _ = writer.Write([]byte(startedEvent(execID) + "\n"))
+			if flusher, ok := writer.(http.Flusher); ok {
+				flusher.Flush()
 			}
 			// Close the connection by hijacking — simulates TCP drop.
-			hj, ok := w.(http.Hijacker)
+			hj, ok := writer.(http.Hijacker)
 			if !ok {
 				t.Error("ResponseWriter does not support Hijack")
 				return
@@ -344,17 +344,17 @@ func TestExecProxyOneRetry(t *testing.T) {
 			return
 		}
 
-		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/executions/") {
+		if request.Method == http.MethodGet && strings.HasPrefix(request.URL.Path, "/executions/") {
 			getCalls.Add(1)
-			after := r.URL.Query().Get("after")
+			after := request.URL.Query().Get("after")
 			if after != "0" {
 				t.Errorf("expected after=0, got %s", after)
 			}
 
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			w.WriteHeader(http.StatusOK)
+			writer.Header().Set("Content-Type", "application/x-ndjson")
+			writer.WriteHeader(http.StatusOK)
 			lines := stdoutEvent(1, "hello\n") + "\n" + exitEvent(2) + "\n"
-			_, _ = w.Write([]byte(lines))
+			_, _ = writer.Write([]byte(lines))
 			return
 		}
 	}))
@@ -391,8 +391,8 @@ func TestExecProxyOneRetry(t *testing.T) {
 		t.Errorf("event[2]: expected exit, got %s", events[2].Type)
 	}
 
-	if n := getCalls.Load(); n != 1 {
-		t.Errorf("expected 1 resume GET call, got %d", n)
+	if calls := getCalls.Load(); calls != 1 {
+		t.Errorf("expected 1 resume GET call, got %d", calls)
 	}
 }
 
@@ -402,14 +402,14 @@ func TestExecProxyResumeWithoutAfterBeforeFirstEvent(t *testing.T) {
 
 	var getCalls atomic.Int32
 
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/executions" {
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			w.WriteHeader(http.StatusOK)
-			if f, ok := w.(http.Flusher); ok {
-				f.Flush()
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPost && request.URL.Path == "/executions" {
+			writer.Header().Set("Content-Type", "application/x-ndjson")
+			writer.WriteHeader(http.StatusOK)
+			if flusher, ok := writer.(http.Flusher); ok {
+				flusher.Flush()
 			}
-			hj, ok := w.(http.Hijacker)
+			hj, ok := writer.(http.Hijacker)
 			if !ok {
 				t.Error("ResponseWriter does not support Hijack")
 				return
@@ -419,20 +419,20 @@ func TestExecProxyResumeWithoutAfterBeforeFirstEvent(t *testing.T) {
 			return
 		}
 
-		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/executions/") {
+		if request.Method == http.MethodGet && strings.HasPrefix(request.URL.Path, "/executions/") {
 			getCalls.Add(1)
-			if _, ok := r.URL.Query()["after"]; ok {
-				t.Errorf("expected resume before first event to omit after, got %s", r.URL.RawQuery)
+			if _, ok := request.URL.Query()["after"]; ok {
+				t.Errorf("expected resume before first event to omit after, got %s", request.URL.RawQuery)
 			}
 
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			w.WriteHeader(http.StatusOK)
+			writer.Header().Set("Content-Type", "application/x-ndjson")
+			writer.WriteHeader(http.StatusOK)
 			lines := strings.Join([]string{
 				startedEvent(execID),
 				stdoutEvent(1, "hello\n"),
 				exitEvent(2),
 			}, "\n") + "\n"
-			_, _ = w.Write([]byte(lines))
+			_, _ = writer.Write([]byte(lines))
 			return
 		}
 	}))
@@ -462,8 +462,8 @@ func TestExecProxyResumeWithoutAfterBeforeFirstEvent(t *testing.T) {
 	if events[0].Type != "started" {
 		t.Fatalf("expected first event to be started, got %s", events[0].Type)
 	}
-	if n := getCalls.Load(); n != 1 {
-		t.Errorf("expected 1 resume GET call, got %d", n)
+	if calls := getCalls.Load(); calls != 1 {
+		t.Errorf("expected 1 resume GET call, got %d", calls)
 	}
 }
 
@@ -474,23 +474,23 @@ func TestExecProxyRetriesExhausted(t *testing.T) {
 	var mu sync.Mutex
 	var postCalls, getCalls int
 
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		mu.Lock()
-		if r.Method == http.MethodPost {
+		if request.Method == http.MethodPost {
 			postCalls++
 		} else {
 			getCalls++
 		}
 		mu.Unlock()
 
-		if r.Method == http.MethodPost && r.URL.Path == "/executions" {
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(startedEvent(execID) + "\n"))
-			if f, ok := w.(http.Flusher); ok {
-				f.Flush()
+		if request.Method == http.MethodPost && request.URL.Path == "/executions" {
+			writer.Header().Set("Content-Type", "application/x-ndjson")
+			writer.WriteHeader(http.StatusOK)
+			_, _ = writer.Write([]byte(startedEvent(execID) + "\n"))
+			if flusher, ok := writer.(http.Flusher); ok {
+				flusher.Flush()
 			}
-			hj, ok := w.(http.Hijacker)
+			hj, ok := writer.(http.Hijacker)
 			if !ok {
 				return
 			}
@@ -500,7 +500,7 @@ func TestExecProxyRetriesExhausted(t *testing.T) {
 		}
 
 		// Resume GET also disconnects immediately.
-		hj, ok := w.(http.Hijacker)
+		hj, ok := writer.(http.Hijacker)
 		if !ok {
 			return
 		}
@@ -547,16 +547,16 @@ func TestExecProxyExecIDPropagation(t *testing.T) {
 	t.Run("generated", func(t *testing.T) {
 		t.Parallel()
 		var receivedExecID string
-		daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			var body execRequestBody
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
 				t.Errorf("decode request: %v", err)
 			}
 			receivedExecID = body.ExecID
 
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(startedEvent(body.ExecID) + "\n" + exitEvent(1) + "\n"))
+			writer.Header().Set("Content-Type", "application/x-ndjson")
+			writer.WriteHeader(http.StatusOK)
+			_, _ = writer.Write([]byte(startedEvent(body.ExecID) + "\n" + exitEvent(1) + "\n"))
 		}))
 		defer daemon.Close()
 
@@ -589,16 +589,16 @@ func TestExecProxyExecIDPropagation(t *testing.T) {
 		const explicitID = "my-explicit-exec-id"
 		var receivedExecID string
 
-		daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			var body execRequestBody
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
 				t.Errorf("decode request: %v", err)
 			}
 			receivedExecID = body.ExecID
 
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(startedEvent(body.ExecID) + "\n" + exitEvent(1) + "\n"))
+			writer.Header().Set("Content-Type", "application/x-ndjson")
+			writer.WriteHeader(http.StatusOK)
+			_, _ = writer.Write([]byte(startedEvent(body.ExecID) + "\n" + exitEvent(1) + "\n"))
 		}))
 		defer daemon.Close()
 
@@ -629,15 +629,15 @@ func TestExecProxyAlreadyCompletedOnResume(t *testing.T) {
 	t.Parallel()
 	const execID = "test-exec-completed"
 
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/executions" {
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(startedEvent(execID) + "\n"))
-			if f, ok := w.(http.Flusher); ok {
-				f.Flush()
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPost && request.URL.Path == "/executions" {
+			writer.Header().Set("Content-Type", "application/x-ndjson")
+			writer.WriteHeader(http.StatusOK)
+			_, _ = writer.Write([]byte(startedEvent(execID) + "\n"))
+			if flusher, ok := writer.(http.Flusher); ok {
+				flusher.Flush()
 			}
-			hj, ok := w.(http.Hijacker)
+			hj, ok := writer.(http.Hijacker)
 			if !ok {
 				return
 			}
@@ -646,10 +646,10 @@ func TestExecProxyAlreadyCompletedOnResume(t *testing.T) {
 			return
 		}
 
-		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/executions/") {
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(exitEvent(1) + "\n"))
+		if request.Method == http.MethodGet && strings.HasPrefix(request.URL.Path, "/executions/") {
+			writer.Header().Set("Content-Type", "application/x-ndjson")
+			writer.WriteHeader(http.StatusOK)
+			_, _ = writer.Write([]byte(exitEvent(1) + "\n"))
 			return
 		}
 	}))

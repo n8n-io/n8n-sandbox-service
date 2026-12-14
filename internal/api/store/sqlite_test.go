@@ -7,14 +7,14 @@ import (
 )
 
 func TestSQLiteDSNEnablesForeignKeys(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	var on int
-	if err := s.db.QueryRow(`PRAGMA foreign_keys`).Scan(&on); err != nil {
+	if err := sqlite.db.QueryRow(`PRAGMA foreign_keys`).Scan(&on); err != nil {
 		t.Fatalf("pragma foreign_keys: %v", err)
 	}
 	if on != 1 {
@@ -55,9 +55,9 @@ func TestNewSQLiteFailsWhenJournalModeIsNotApplied(t *testing.T) {
 		{mode: "DELETE", wal: false},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
-			s, err := NewSQLite("file::memory:", tc.wal)
+			sqlite, err := NewSQLite("file::memory:", tc.wal)
 			if err == nil {
-				_ = s.Close()
+				_ = sqlite.Close()
 				t.Fatalf("NewSQLite succeeded, want %s error", tc.mode)
 			}
 			if !strings.Contains(err.Error(), tc.mode+" mode requested") {
@@ -68,14 +68,14 @@ func TestNewSQLiteFailsWhenJournalModeIsNotApplied(t *testing.T) {
 }
 
 func TestSQLiteFileWithoutWALUsesRollbackJournal(t *testing.T) {
-	s, err := NewSQLite(filepath.Join(t.TempDir(), "api.db"), false)
+	sqlite, err := NewSQLite(filepath.Join(t.TempDir(), "api.db"), false)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	var mode string
-	if err := s.db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
+	if err := sqlite.db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
 		t.Fatalf("pragma journal_mode: %v", err)
 	}
 	if mode != "delete" {
@@ -85,60 +85,60 @@ func TestSQLiteFileWithoutWALUsesRollbackJournal(t *testing.T) {
 
 func TestSQLiteDisablesWALAfterReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api.db")
-	s, err := NewSQLite(path, true)
+	sqlite, err := NewSQLite(path, true)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 	rec := &SandboxRecord{Kind: KindGeneral, ID: "persisted", Status: "running", CreatedAt: 1, LastActiveAt: 2}
-	if err := s.Create(rec); err != nil {
+	if err := sqlite.Create(rec); err != nil {
 		t.Fatalf("create record: %v", err)
 	}
-	if err := s.Close(); err != nil {
+	if err := sqlite.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
 
-	s, err = NewSQLite(path, false)
+	sqlite, err = NewSQLite(path, false)
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	var mode string
-	if err := s.db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
+	if err := sqlite.db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
 		t.Fatalf("pragma journal_mode: %v", err)
 	}
 	if mode != "delete" {
 		t.Errorf("journal_mode = %q, want delete", mode)
 	}
 	var sync int
-	if err := s.db.QueryRow(`PRAGMA synchronous`).Scan(&sync); err != nil {
+	if err := sqlite.db.QueryRow(`PRAGMA synchronous`).Scan(&sync); err != nil {
 		t.Fatalf("pragma synchronous: %v", err)
 	}
 	if sync != 2 {
 		t.Errorf("synchronous = %d, want 2 (FULL)", sync)
 	}
-	got, err := s.GetAnyKind(rec.ID)
+	got, err := sqlite.GetAnyKind(rec.ID)
 	if err != nil || got == nil {
 		t.Fatalf("get persisted record: got=%v err=%v", got, err)
 	}
 	if got.Status != rec.Status {
 		t.Errorf("status = %q, want %q", got.Status, rec.Status)
 	}
-	if err := s.UpdateStatus(rec.ID, "stopped"); err != nil {
+	if err := sqlite.UpdateStatus(rec.ID, "stopped"); err != nil {
 		t.Fatalf("write after disabling WAL: %v", err)
 	}
 }
 
 func TestSQLiteFileUsesWALWithNormalSync(t *testing.T) {
-	s, err := NewSQLite(filepath.Join(t.TempDir(), "api.db"), true)
+	sqlite, err := NewSQLite(filepath.Join(t.TempDir(), "api.db"), true)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
+	defer sqlite.Close()
 
 	var mode string
-	if err := s.db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
+	if err := sqlite.db.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
 		t.Fatalf("pragma journal_mode: %v", err)
 	}
 	if mode != "wal" {
@@ -146,7 +146,7 @@ func TestSQLiteFileUsesWALWithNormalSync(t *testing.T) {
 	}
 	// 1 is NORMAL.
 	var sync int
-	if err := s.db.QueryRow(`PRAGMA synchronous`).Scan(&sync); err != nil {
+	if err := sqlite.db.QueryRow(`PRAGMA synchronous`).Scan(&sync); err != nil {
 		t.Fatalf("pragma synchronous: %v", err)
 	}
 	if sync != 1 {

@@ -21,6 +21,8 @@ reason in the comment, for example `//nolint:forbidigo // <reason>`.
 After modifying anything under `sdk/`, run:
 
 ```sh
+make sdk-lint
+make sdk-fmt-check
 make sdk-test
 ```
 
@@ -94,3 +96,17 @@ Firecracker-only e2e spec `FIRECRACKER_ONLY` instead.
   or wire format (for example, `Env`, `Labels`) are exceptions.
 - Use descriptive names. Do not use abbreviations. Method receivers are an
   exception: they can use short names (for example, `func (s *Server)`).
+  Do not use a single-letter name for a variable, constant, parameter, named
+  result or loop variable. `make lint` reports them, except a name used only
+  on the line after its declaration, but the rule applies to that name too.
+  `w` and `r` in HTTP handlers are not exceptions: use `writer` and
+  `request`. `t *testing.T` and `t testing.TB` are exceptions.
+
+### SDK
+
+- Each SDK function that sends a request accepts an optional
+  `signal?: AbortSignal` in its options object, as `listSharedVolumes` does.
+  Options objects extend `RequestOptions`, which holds `signal`. When the
+  function has no options object, add an optional `options?: RequestOptions`
+  as the last parameter. Pass the signal to each request and to each wait
+  between retries, so that an abort stops them.

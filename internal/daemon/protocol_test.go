@@ -36,13 +36,13 @@ func TestResponseMarshalOmitsExecFlagsForNonExit(t *testing.T) {
 		Data: "hello\n",
 	}
 
-	b, err := json.Marshal(resp)
+	encoded, err := json.Marshal(resp)
 	if err != nil {
 		t.Fatalf("marshal response: %v", err)
 	}
-	s := string(b)
-	if strings.Contains(s, `"success"`) || strings.Contains(s, `"timed_out"`) || strings.Contains(s, `"killed"`) {
-		t.Fatalf("non-exit response should not include exec flags: %s", s)
+	encodedText := string(encoded)
+	if strings.Contains(encodedText, `"success"`) || strings.Contains(encodedText, `"timed_out"`) || strings.Contains(encodedText, `"killed"`) {
+		t.Fatalf("non-exit response should not include exec flags: %s", encodedText)
 	}
 }
 
@@ -58,14 +58,14 @@ func TestResponseMarshalIncludesFalseExecFlagsOnExit(t *testing.T) {
 		Killed:   &killed,
 	}
 
-	b, err := json.Marshal(resp)
+	encoded, err := json.Marshal(resp)
 	if err != nil {
 		t.Fatalf("marshal response: %v", err)
 	}
-	s := string(b)
+	encodedText := string(encoded)
 	for _, key := range []string{`"success":false`, `"timed_out":false`, `"killed":false`} {
-		if !strings.Contains(s, key) {
-			t.Fatalf("exit response missing %s in %s", key, s)
+		if !strings.Contains(encodedText, key) {
+			t.Fatalf("exit response missing %s in %s", key, encodedText)
 		}
 	}
 }

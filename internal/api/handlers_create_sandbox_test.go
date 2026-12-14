@@ -83,20 +83,20 @@ func TestCreateSandboxFailureIsTraceCorrelated(t *testing.T) {
 }
 
 func TestCreateSandboxClientIDCrossTenantConflict(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
-	a := mintTenantKey(t, router, `{"name":"a"}`)
-	b := mintTenantKey(t, router, `{"name":"b"}`)
+	router, sandboxStore := newTestGateway(t, "admin-key")
+	tenantA := mintTenantKey(t, router, `{"name":"a"}`)
+	tenantB := mintTenantKey(t, router, `{"name":"b"}`)
 
 	sid := "11111111-1111-4111-8111-111111111111"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: time.Now().Unix(),
-		TenantID: a.Tenant.ID, RunnerHTTPBase: "http://127.0.0.1:9",
+		TenantID: tenantA.Tenant.ID, RunnerHTTPBase: "http://127.0.0.1:9",
 		Kind: store.KindGeneral,
 	}); err != nil {
 		t.Fatalf("seed sandbox: %v", err)
 	}
 
-	rr := postCreateSandbox(t, router, b.Key.APIKey, `{"id":"`+sid+`"}`)
+	rr := postCreateSandbox(t, router, tenantB.Key.APIKey, `{"id":"`+sid+`"}`)
 	if rr.Code != http.StatusConflict {
 		t.Fatalf("cross-tenant create: expected %d, got %d body=%s", http.StatusConflict, rr.Code, rr.Body.String())
 	}
@@ -105,18 +105,18 @@ func TestCreateSandboxClientIDCrossTenantConflict(t *testing.T) {
 	}
 
 	// Owner still has the sandbox; foreign claim must not delete it.
-	got, err := s.GetAnyKind(sid)
-	if err != nil || got == nil || got.TenantID != a.Tenant.ID {
+	got, err := sandboxStore.GetAnyKind(sid)
+	if err != nil || got == nil || got.TenantID != tenantA.Tenant.ID {
 		t.Fatalf("owner sandbox altered: got=%+v err=%v", got, err)
 	}
 }
 
 func TestCreateSandboxClientIDAdminOwnedUnavailableToTenant(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	tenant := mintTenantKey(t, router, `{"name":"t"}`)
 
 	sid := "22222222-2222-4222-8222-222222222222"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: time.Now().Unix(),
 		TenantID: store.AdminTenantID, RunnerHTTPBase: "http://127.0.0.1:9",
 		Kind: store.KindGeneral,
@@ -131,12 +131,12 @@ func TestCreateSandboxClientIDAdminOwnedUnavailableToTenant(t *testing.T) {
 }
 
 func TestCreateSandboxClientIDReuseOwn(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	tenant := mintTenantKey(t, router, `{"name":"t"}`)
 
 	sid := "33333333-3333-4333-8333-333333333333"
 	now := time.Now().Unix()
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: now, LastActiveAt: now,
 		TenantID: tenant.Tenant.ID, RunnerHTTPBase: "http://127.0.0.1:9",
 		Kind: store.KindGeneral,
@@ -158,12 +158,12 @@ func TestCreateSandboxClientIDReuseOwn(t *testing.T) {
 }
 
 func TestCreateSandboxClientIDReuseAtQuota(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	tenant := mintTenantKey(t, router, `{"name":"capped","max_sandboxes":1}`)
 
 	sid := "44444444-4444-4444-8444-444444444444"
 	now := time.Now().Unix()
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: now, LastActiveAt: now,
 		TenantID: tenant.Tenant.ID, RunnerHTTPBase: "http://127.0.0.1:9",
 		Kind: store.KindGeneral,
@@ -179,10 +179,10 @@ func TestCreateSandboxClientIDReuseAtQuota(t *testing.T) {
 }
 
 func TestCreateSandboxQuotaExceeded(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	tenant := mintTenantKey(t, router, `{"name":"capped","max_sandboxes":1}`)
 
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: "55555555-5555-4555-8555-555555555555", Status: "running",
 		CreatedAt: 1, LastActiveAt: 1, TenantID: tenant.Tenant.ID,
 		Kind: store.KindGeneral,
@@ -209,19 +209,19 @@ func TestCreateSandboxQuotaExceeded(t *testing.T) {
 // newIdleTestGateway is newTestGateway with idle windows and a runner serving fake.
 func newIdleTestGateway(t *testing.T, adminKey string, fake *fakeSandboxControl) (http.Handler, store.SandboxStore, *config.APIConfig) {
 	t.Helper()
-	routers, s, cfg := newIdleTestGatewayPods(t, adminKey, fake, 1)
-	return routers[0], s, cfg
+	routers, sandboxStore, cfg := newIdleTestGatewayPods(t, adminKey, fake, 1)
+	return routers[0], sandboxStore, cfg
 }
 
 // newIdleTestGatewayPods is newIdleTestGateway with one router per API pod,
 // all sharing one store.
 func newIdleTestGatewayPods(t *testing.T, adminKey string, fake *fakeSandboxControl, pods int) ([]http.Handler, store.SandboxStore, *config.APIConfig) {
 	t.Helper()
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() { _ = sqlite.Close() })
 
 	cfg := idleSweepConfig()
 	cfg.APIKeys = map[string]struct{}{adminKey: {}}
@@ -231,16 +231,16 @@ func newIdleTestGatewayPods(t *testing.T, adminKey string, fake *fakeSandboxCont
 	reg := registry.New(45 * time.Second)
 	reg.Upsert("runner-1", "https://127.0.0.1:9", startFakeRunnerControl(t, fake), true, false, 10, 0, 0)
 
-	sharedVolumes := newTestSharedVolumes(t, s)
+	sharedVolumes := newTestSharedVolumes(t, sqlite)
 	routers := make([]http.Handler, pods)
-	for i := range routers {
-		routers[i], err = NewGatewayRouter(s, cfg, reg, metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil), WithSharedVolumes(sharedVolumes))
+	for index := range routers {
+		routers[index], err = NewGatewayRouter(sqlite, cfg, reg, metrics.NewAPIRecorder(false), NewActivityRecorder(sqlite, nil), WithSharedVolumes(sharedVolumes))
 		if err != nil {
 			t.Fatalf("create gateway router: %v", err)
 		}
 	}
 	publishCodeRuntimeVolume(t, routers[0], adminKey, codeTestRuntimeVolume)
-	return routers, s, cfg
+	return routers, sqlite, cfg
 }
 
 // A burst of creates for one tenant leaves exactly its quota, on one API pod or
@@ -273,21 +273,21 @@ func TestCreateSandboxQuotaHoldsUnderConcurrentCreates(t *testing.T) {
 				case <-time.After(10 * time.Second):
 				}
 			}}
-			routers, s, _ := newIdleTestGatewayPods(t, "admin-key", fake, pods)
+			routers, sandboxStore, _ := newIdleTestGatewayPods(t, "admin-key", fake, pods)
 			tenant := mintTenantKey(t, routers[0], fmt.Sprintf(`{"name":"burst","max_sandboxes":%d}`, quota))
 
 			responses := make([]*httptest.ResponseRecorder, creates)
 			var wg sync.WaitGroup
-			for i := range creates {
+			for index := range creates {
 				wg.Go(func() {
-					responses[i] = postCreateSandbox(t, routers[i%pods], tenant.Key.APIKey, "")
+					responses[index] = postCreateSandbox(t, routers[index%pods], tenant.Key.APIKey, "")
 					settle()
 				})
 			}
 			wg.Wait()
 
-			if n := arrived.Load(); int(n) != reachRunner {
-				t.Fatalf("runner creates = %d, want %d: the quota on each of %d pods", n, reachRunner, pods)
+			if arrivedCount := arrived.Load(); int(arrivedCount) != reachRunner {
+				t.Fatalf("runner creates = %d, want %d: the quota on each of %d pods", arrivedCount, reachRunner, pods)
 			}
 			created := map[string]bool{}
 			for _, rr := range responses {
@@ -310,7 +310,7 @@ func TestCreateSandboxQuotaHoldsUnderConcurrentCreates(t *testing.T) {
 				t.Fatalf("%d of %d creates succeeded, want exactly the quota %d", len(created), creates, quota)
 			}
 
-			stored, err := s.List(store.SandboxFilter{TenantID: tenant.Tenant.ID, Kinds: []store.Kind{store.KindGeneral}})
+			stored, err := sandboxStore.List(store.SandboxFilter{TenantID: tenant.Tenant.ID, Kinds: []store.Kind{store.KindGeneral}})
 			if err != nil || len(stored) != quota {
 				t.Fatalf("stored %d sandboxes err=%v, want %d", len(stored), err, quota)
 			}
@@ -340,53 +340,53 @@ func TestCreateSandboxFreesQuotaSlotWhenCreateEnds(t *testing.T) {
 		name string
 		want int
 		// Makes the first create end with want; returns what undoes it.
-		fail func(f *fakeSandboxControl, s store.SandboxStore, tenantID string) (undo func())
+		fail func(fake *fakeSandboxControl, sandboxStore store.SandboxStore, tenantID string) (undo func())
 	}{
 		{name: "created", want: http.StatusCreated},
-		{name: "runner error", want: http.StatusInternalServerError, fail: func(f *fakeSandboxControl, _ store.SandboxStore, _ string) func() {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			f.createErr = status.Error(codes.Internal, "runner broke")
+		{name: "runner error", want: http.StatusInternalServerError, fail: func(fake *fakeSandboxControl, _ store.SandboxStore, _ string) func() {
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			fake.createErr = status.Error(codes.Internal, "runner broke")
 			return func() {
-				f.mu.Lock()
-				defer f.mu.Unlock()
-				f.createErr = nil
+				fake.mu.Lock()
+				defer fake.mu.Unlock()
+				fake.createErr = nil
 			}
 		}},
-		{name: "egress not applied", want: http.StatusBadGateway, fail: func(f *fakeSandboxControl, _ store.SandboxStore, _ string) func() {
-			f.applied = func(string) string { return `{"egress":"none"}` }
-			return func() { f.applied = nil }
+		{name: "egress not applied", want: http.StatusBadGateway, fail: func(fake *fakeSandboxControl, _ store.SandboxStore, _ string) func() {
+			fake.applied = func(string) string { return `{"egress":"none"}` }
+			return func() { fake.applied = nil }
 		}},
-		{name: "refused when saving", want: http.StatusForbidden, fail: func(f *fakeSandboxControl, s store.SandboxStore, tenantID string) func() {
+		{name: "refused when saving", want: http.StatusForbidden, fail: func(fake *fakeSandboxControl, sandboxStore store.SandboxStore, tenantID string) func() {
 			// Saved meanwhile, as by another API pod.
 			const other = "12121212-1212-4212-8212-121212121212"
-			f.createHook = func(context.Context) {
-				if err := s.Create(&store.SandboxRecord{Kind: store.KindGeneral, ID: other, Status: "running", TenantID: tenantID}); err != nil {
+			fake.createHook = func(context.Context) {
+				if err := sandboxStore.Create(&store.SandboxRecord{Kind: store.KindGeneral, ID: other, Status: "running", TenantID: tenantID}); err != nil {
 					t.Errorf("plant other pod's sandbox: %v", err)
 				}
 			}
-			return func() { f.createHook = nil }
+			return func() { fake.createHook = nil }
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeSandboxControl{}
-			router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+			router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 			tenant := mintTenantKey(t, router, `{"name":"capped","max_sandboxes":1}`)
 
 			undo := func() {}
 			if tc.fail != nil {
-				undo = tc.fail(fake, s, tenant.Tenant.ID)
+				undo = tc.fail(fake, sandboxStore, tenant.Tenant.ID)
 			}
 			if rr := postCreateSandbox(t, router, tenant.Key.APIKey, ""); rr.Code != tc.want {
 				t.Fatalf("first create: got %d body=%s, want %d", rr.Code, rr.Body.String(), tc.want)
 			}
 			undo()
-			stored, err := s.List(store.SandboxFilter{TenantID: tenant.Tenant.ID, Kinds: []store.Kind{store.KindGeneral}})
+			stored, err := sandboxStore.List(store.SandboxFilter{TenantID: tenant.Tenant.ID, Kinds: []store.Kind{store.KindGeneral}})
 			if err != nil {
 				t.Fatalf("list: %v", err)
 			}
 			for _, rec := range stored {
-				if err := s.Delete(rec.ID); err != nil {
+				if err := sandboxStore.Delete(rec.ID); err != nil {
 					t.Fatalf("delete %s: %v", rec.ID, err)
 				}
 			}
@@ -406,9 +406,9 @@ type createErrStore struct {
 	err  error
 }
 
-func (s createErrStore) Create(r *store.SandboxRecord) error {
+func (s createErrStore) Create(record *store.SandboxRecord) error {
 	if s.save {
-		if err := s.SandboxStore.Create(r); err != nil {
+		if err := s.SandboxStore.Create(record); err != nil {
 			return err
 		}
 	}
@@ -431,28 +431,28 @@ func TestCreateSandboxCountsUnclearSaveAsSaved(t *testing.T) {
 		{name: "tenant gone", err: store.ErrTenantNotFound, wantCode: http.StatusConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := newSweepStore(t)
+			sandboxStore := newSweepStore(t)
 			const tenantID = "13131313-1313-4313-8313-131313131313"
-			if err := s.CreateTenant(&store.Tenant{ID: tenantID, Name: "t", MaxSandboxes: 2}); err != nil {
+			if err := sandboxStore.CreateTenant(&store.Tenant{ID: tenantID, Name: "t", MaxSandboxes: 2}); err != nil {
 				t.Fatalf("create tenant: %v", err)
 			}
 			reg := registry.New(45 * time.Second)
 			reg.Upsert("runner-1", "https://127.0.0.1:9", startFakeRunnerControl(t, &fakeSandboxControl{}), true, false, 10, 0, 0)
-			q := newTenantQuota(countTenantSandboxes(s))
+			quota := newTenantQuota(countTenantSandboxes(sandboxStore))
 			// Keeps the tenant's entry, and so its counts, after the create.
-			hold, _, _ := q.reserve(tenantID, 2)
+			hold, _, _ := quota.reserve(tenantID, 2)
 			defer hold(false)
 
-			h := handleCreateSandbox(createErrStore{SandboxStore: s, save: tc.save, err: tc.err}, s, reg, idleSweepConfig(), metrics.NewAPIRecorder(false), q, volumes.NewAttacher(nil, nil, volume.KindTar))
+			handler := handleCreateSandbox(createErrStore{SandboxStore: sandboxStore, save: tc.save, err: tc.err}, sandboxStore, reg, idleSweepConfig(), metrics.NewAPIRecorder(false), quota, volumes.NewAttacher(nil, nil, volume.KindTar))
 			req := httptest.NewRequest(http.MethodPost, "/sandboxes", nil)
 			req = req.WithContext(withAuthIdentity(req.Context(), authIdentity{Role: roleTenant, TenantID: tenantID}))
 			rr := httptest.NewRecorder()
-			h(rr, req)
+			handler(rr, req)
 			if rr.Code != tc.wantCode {
 				t.Fatalf("create: got %d body=%s, want %d", rr.Code, rr.Body.String(), tc.wantCode)
 			}
-			if e := q.tenants[tenantID]; e == nil || e.inProgress != 1 || e.saved != tc.wantSaved {
-				t.Fatalf("tenant entry = %+v, want only the held create in progress and %d saved", e, tc.wantSaved)
+			if createsEntry := quota.tenants[tenantID]; createsEntry == nil || createsEntry.inProgress != 1 || createsEntry.saved != tc.wantSaved {
+				t.Fatalf("tenant entry = %+v, want only the held create in progress and %d saved", createsEntry, tc.wantSaved)
 			}
 		})
 	}
@@ -465,10 +465,10 @@ type blockingWriter struct {
 	unblock chan struct{}
 }
 
-func (b *blockingWriter) Write(p []byte) (int, error) {
+func (b *blockingWriter) Write(data []byte) (int, error) {
 	b.writing()
 	<-b.unblock
-	return b.ResponseRecorder.Write(p)
+	return b.ResponseRecorder.Write(data)
 }
 
 // A saved create frees its slot right away, not once its response is written.
@@ -479,24 +479,24 @@ func TestCreateSandboxFreesQuotaSlotOnceSaved(t *testing.T) {
 	tenant := mintTenantKey(t, router, `{"name":"capped","max_sandboxes":2}`)
 
 	writing := make(chan struct{})
-	w := &blockingWriter{
+	blocker := &blockingWriter{
 		ResponseRecorder: httptest.NewRecorder(),
 		writing:          sync.OnceFunc(func() { close(writing) }),
 		unblock:          make(chan struct{}),
 	}
-	unblock := sync.OnceFunc(func() { close(w.unblock) })
+	unblock := sync.OnceFunc(func() { close(blocker.unblock) })
 	defer unblock()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		req := httptest.NewRequest(http.MethodPost, "/sandboxes", nil)
 		req.Header.Set("X-Api-Key", tenant.Key.APIKey)
-		router.ServeHTTP(w, req)
+		router.ServeHTTP(blocker, req)
 	}()
 	select {
 	case <-writing:
 	case <-done:
-		t.Fatalf("first create returned without writing a body: %d", w.Code)
+		t.Fatalf("first create returned without writing a body: %d", blocker.Code)
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for the first create's response")
 	}
@@ -506,8 +506,8 @@ func TestCreateSandboxFreesQuotaSlotOnceSaved(t *testing.T) {
 	}
 	unblock()
 	<-done
-	if w.Code != http.StatusCreated {
-		t.Fatalf("first create: got %d, want %d", w.Code, http.StatusCreated)
+	if blocker.Code != http.StatusCreated {
+		t.Fatalf("first create: got %d, want %d", blocker.Code, http.StatusCreated)
 	}
 }
 
@@ -524,7 +524,7 @@ func TestCreateSandboxClientDisconnectStillStoresRow(t *testing.T) {
 		close(started)
 		<-release
 	}}
-	router, s, _ := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 
 	ctx, disconnect := context.WithCancel(context.Background())
 	defer disconnect()
@@ -561,7 +561,7 @@ func TestCreateSandboxClientDisconnectStillStoresRow(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if rec, err := s.GetAnyKind(resp.ID); err != nil || rec == nil {
+	if rec, err := sandboxStore.GetAnyKind(resp.ID); err != nil || rec == nil {
 		t.Fatalf("stored row = %+v err=%v, want the created sandbox", rec, err)
 	}
 	if _, deleted := fake.calls(); len(deleted) != 0 {
@@ -575,18 +575,18 @@ func TestCreateSandboxClientDisconnectStillStoresRow(t *testing.T) {
 // runner create first. Asserts the 409 for the lost tenant.
 func createWithTenantDeletedMidCreate(t *testing.T, fake *fakeSandboxControl, inCreate func(context.Context)) {
 	t.Helper()
-	var s store.SandboxStore
+	var sandboxStore store.SandboxStore
 	var tenantID string
 	fake.createHook = func(ctx context.Context) {
 		if inCreate != nil {
 			inCreate(ctx)
 		}
-		if err := s.DeleteTenant(tenantID); err != nil {
+		if err := sandboxStore.DeleteTenant(tenantID); err != nil {
 			t.Errorf("delete tenant: %v", err)
 		}
 	}
 	var router http.Handler
-	router, s, _ = newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ = newIdleTestGateway(t, "admin-key", fake)
 	tenant := mintTenantKey(t, router, `{"name":"t"}`)
 	tenantID = tenant.Tenant.ID
 
@@ -636,7 +636,7 @@ func TestCreateSandboxStoreFailureLogsFailedRunnerDelete(t *testing.T) {
 }
 
 func TestCreateSandboxPersistsEphemeral(t *testing.T) {
-	router, s, _ := newIdleTestGateway(t, "admin-key", &fakeSandboxControl{})
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", &fakeSandboxControl{})
 
 	rr := postCreateSandbox(t, router, "admin-key", `{"ephemeral":true}`)
 	if rr.Code != http.StatusCreated {
@@ -649,7 +649,7 @@ func TestCreateSandboxPersistsEphemeral(t *testing.T) {
 	if !resp.Ephemeral {
 		t.Fatalf("create response ephemeral = false, want true: %s", rr.Body.String())
 	}
-	rec, err := s.GetAnyKind(resp.ID)
+	rec, err := sandboxStore.GetAnyKind(resp.ID)
 	if err != nil || rec == nil || !rec.Ephemeral {
 		t.Fatalf("stored row = %+v err=%v, want ephemeral", rec, err)
 	}
@@ -669,7 +669,7 @@ func TestCreateSandboxPersistsEphemeral(t *testing.T) {
 // before anything is created.
 func TestCreateSandboxEgress(t *testing.T) {
 	ctl := &fakeSandboxControl{}
-	router, s, _ := newIdleTestGateway(t, "admin-key", ctl)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", ctl)
 
 	sid := "abababab-abab-4bab-8bab-abababababab"
 	rr := postCreateSandbox(t, router, "admin-key", `{"id":"`+sid+`","egress":"none"}`)
@@ -683,7 +683,7 @@ func TestCreateSandboxEgress(t *testing.T) {
 	if resp.Egress != "none" {
 		t.Fatalf("create response egress = %q, want none: %s", resp.Egress, rr.Body.String())
 	}
-	if rec, err := s.GetAnyKind(sid); err != nil || rec == nil || rec.Egress != "none" {
+	if rec, err := sandboxStore.GetAnyKind(sid); err != nil || rec == nil || rec.Egress != "none" {
 		t.Fatalf("stored row = %+v err=%v, want egress none", rec, err)
 	}
 	ctl.mu.Lock()
@@ -711,12 +711,12 @@ func TestCreateSandboxEgress(t *testing.T) {
 		t.Fatalf("default create_options_json = %q, want {\"egress\":\"public\"}", last)
 	}
 
-	before, _ := s.Count(store.KindFilter(store.AllKinds()...))
+	before, _ := sandboxStore.Count(store.KindFilter(store.AllKinds()...))
 	rr = postCreateSandbox(t, router, "admin-key", `{"egress":"allow-all"}`)
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("invalid egress: expected %d, got %d body=%s", http.StatusBadRequest, rr.Code, rr.Body.String())
 	}
-	if after, _ := s.Count(store.KindFilter(store.AllKinds()...)); after != before {
+	if after, _ := sandboxStore.Count(store.KindFilter(store.AllKinds()...)); after != before {
 		t.Fatalf("invalid egress created a sandbox: count %d -> %d", before, after)
 	}
 }
@@ -775,10 +775,10 @@ func TestCreateSandboxReconnectRefusesOtherEgress(t *testing.T) {
 		})
 		t.Run("raced/"+tc.name, func(t *testing.T) {
 			ctl := &fakeSandboxControl{}
-			router, s, _ := newIdleTestGateway(t, "admin-key", ctl)
+			router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", ctl)
 			// A concurrent create of the same id wins while this one is at the runner.
 			ctl.createHook = func(context.Context) {
-				if err := s.Create(&store.SandboxRecord{Kind: store.KindGeneral, ID: sid, Status: "running", TenantID: store.AdminTenantID, Egress: tc.existing}); err != nil {
+				if err := sandboxStore.Create(&store.SandboxRecord{Kind: store.KindGeneral, ID: sid, Status: "running", TenantID: store.AdminTenantID, Egress: tc.existing}); err != nil {
 					t.Errorf("plant existing row: %v", err)
 				}
 			}
@@ -809,22 +809,22 @@ func TestCreateSandboxRefusesUnconfirmedEgress(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctl := &fakeSandboxControl{applied: tc.applied}
-			router, s, _ := newIdleTestGateway(t, "admin-key", ctl)
+			router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", ctl)
 
 			rr := postCreateSandbox(t, router, "admin-key", tc.body)
 			if rr.Code != tc.want {
 				t.Fatalf("expected %d, got %d body=%s", tc.want, rr.Code, rr.Body.String())
 			}
-			n, _ := s.Count(store.KindFilter(store.AllKinds()...))
+			sandboxCount, _ := sandboxStore.Count(store.KindFilter(store.AllKinds()...))
 			_, deleted := ctl.calls()
 			if tc.want == http.StatusCreated {
-				if n != 1 || len(deleted) != 0 {
-					t.Fatalf("stored %d sandboxes, runner deletes %v; want 1 and none", n, deleted)
+				if sandboxCount != 1 || len(deleted) != 0 {
+					t.Fatalf("stored %d sandboxes, runner deletes %v; want 1 and none", sandboxCount, deleted)
 				}
 				return
 			}
-			if n != 0 {
-				t.Fatalf("stored %d sandboxes, want none", n)
+			if sandboxCount != 0 {
+				t.Fatalf("stored %d sandboxes, want none", sandboxCount)
 			}
 			if len(deleted) != 1 {
 				t.Fatalf("runner deletes = %v, want the refused sandbox removed", deleted)
@@ -834,7 +834,7 @@ func TestCreateSandboxRefusesUnconfirmedEgress(t *testing.T) {
 }
 
 func TestGetSandboxFencesEphemeralAtStopWindow(t *testing.T) {
-	router, s, cfg := newIdleTestGateway(t, "admin-key", &fakeSandboxControl{})
+	router, sandboxStore, cfg := newIdleTestGateway(t, "admin-key", &fakeSandboxControl{})
 
 	get := func(id string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/sandboxes/"+id, nil)
@@ -846,7 +846,7 @@ func TestGetSandboxFencesEphemeralAtStopWindow(t *testing.T) {
 
 	now := time.Now()
 	fresh := "77777777-7777-4777-8777-777777777777"
-	seedRunningSandbox(t, s, fresh, "", now.Unix(), true)
+	seedRunningSandbox(t, sandboxStore, fresh, "", now.Unix(), true)
 	if rr := get(fresh); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"ephemeral":true`) {
 		t.Fatalf("fresh ephemeral GET: got %d body=%s, want 200 with ephemeral true", rr.Code, rr.Body.String())
 	}
@@ -855,8 +855,8 @@ func TestGetSandboxFencesEphemeralAtStopWindow(t *testing.T) {
 	stale := now.Add(-cfg.IdleStopAfter - activityLag(cfg) - time.Second).Unix()
 	staleEphemeral := "88888888-8888-4888-8888-888888888888"
 	staleRegular := "99999999-9999-4999-8999-999999999999"
-	seedRunningSandbox(t, s, staleEphemeral, "", stale, true)
-	seedRunningSandbox(t, s, staleRegular, "", stale, false)
+	seedRunningSandbox(t, sandboxStore, staleEphemeral, "", stale, true)
+	seedRunningSandbox(t, sandboxStore, staleRegular, "", stale, false)
 
 	if rr := get(staleEphemeral); rr.Code != http.StatusNotFound {
 		t.Fatalf("stale ephemeral GET: got %d body=%s, want 404", rr.Code, rr.Body.String())

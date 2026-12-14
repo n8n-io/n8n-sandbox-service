@@ -3,10 +3,10 @@ package shellquote
 
 import "strings"
 
-// Quote wraps s in single quotes for safe embedding in /bin/sh -c scripts.
-func Quote(s string) string {
-	if s == "" {
+// Quote wraps text in single quotes for safe embedding in /bin/sh -c scripts.
+func Quote(text string) string {
+	if text == "" {
 		return "''"
 	}
-	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
+	return "'" + strings.ReplaceAll(text, "'", `'"'"'`) + "'"
 }

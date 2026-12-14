@@ -17,13 +17,13 @@ import (
 // An empty list gets 204, which older runners expect. A list with volumes gets
 // 200 and a volumedrives.Answer: each drive with its outcome and nothing else
 // from the guest. An invalid request mounts nothing and gets 400.
-func (h *Handler) mountVolumes(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) mountVolumes(writer http.ResponseWriter, request *http.Request) {
 	if h.volumes == nil {
-		writeError(w, http.StatusNotImplemented, "volumes can only be mounted by a daemon started as root")
+		writeError(writer, http.StatusNotImplemented, "volumes can only be mounted by a daemon started as root")
 		return
 	}
 	if !h.volumesClaimed.CompareAndSwap(false, true) {
-		writeError(w, http.StatusConflict, "volumes can only be mounted by the first request")
+		writeError(writer, http.StatusConflict, "volumes can only be mounted by the first request")
 		return
 	}
 	// Also on a panic: a daemon that keeps root after this request exits. It logs
@@ -34,12 +34,12 @@ func (h *Handler) mountVolumes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer h.exit(1)
-		if p := recover(); p != nil {
-			slog.Error("volume mount request panicked", "panic", p, "stack", string(debug.Stack()))
+		if recovered := recover(); recovered != nil {
+			slog.Error("volume mount request panicked", "panic", recovered, "stack", string(debug.Stack()))
 		}
 	}()
 
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, volumedrives.MaxRequestBytes))
+	body, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, volumedrives.MaxRequestBytes))
 	var volumes []volumedrives.Volume
 	if err == nil {
 		volumes, err = volumedrives.ParseRequest(body)
@@ -61,7 +61,7 @@ func (h *Handler) mountVolumes(w http.ResponseWriter, r *http.Request) {
 
 	if invalid != "" {
 		slog.Warn("mount volumes", "status", http.StatusBadRequest, "err", invalid)
-		writeError(w, http.StatusBadRequest, invalid)
+		writeError(writer, http.StatusBadRequest, invalid)
 		return
 	}
 	if mountErr != nil {
@@ -69,7 +69,7 @@ func (h *Handler) mountVolumes(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(volumes) == 0 {
 		slog.Info("volumes mounted", "count", 0)
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 		return
 	}
 	mounted := 0
@@ -79,5 +79,5 @@ func (h *Handler) mountVolumes(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	slog.Info("volumes mounted", "count", mounted, "failed", len(outcomes)-mounted)
-	writeJSON(w, http.StatusOK, volumedrives.Answer{Volumes: outcomes})
+	writeJSON(writer, http.StatusOK, volumedrives.Answer{Volumes: outcomes})
 }

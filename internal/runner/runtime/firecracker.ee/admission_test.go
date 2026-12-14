@@ -347,18 +347,18 @@ func TestRunAdmissionCanary(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, httpRequest *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/healthz":
-			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodPost && r.URL.Path == "/executions":
-			_, _ = w.Write([]byte(`{"type":"exit","exit_code":0}` + "\n"))
-		case r.Method == http.MethodPut && r.URL.Path == "/files":
-			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodGet && r.URL.Path == "/files/content":
-			_, _ = w.Write([]byte(admissionCanaryPayload))
+		case httpRequest.Method == http.MethodGet && httpRequest.URL.Path == "/healthz":
+			writer.WriteHeader(http.StatusOK)
+		case httpRequest.Method == http.MethodPost && httpRequest.URL.Path == "/executions":
+			_, _ = writer.Write([]byte(`{"type":"exit","exit_code":0}` + "\n"))
+		case httpRequest.Method == http.MethodPut && httpRequest.URL.Path == "/files":
+			writer.WriteHeader(http.StatusOK)
+		case httpRequest.Method == http.MethodGet && httpRequest.URL.Path == "/files/content":
+			_, _ = writer.Write([]byte(admissionCanaryPayload))
 		default:
-			http.NotFound(w, r)
+			http.NotFound(writer, httpRequest)
 		}
 	}))
 	srv.Listener = ln
@@ -394,8 +394,8 @@ func TestRunAdmissionCanaryCleanupTimesOut(t *testing.T) {
 	rt.config.ProxyPortStart = port
 	stubCreateDeps(rt)
 	rt.deps.run = func(ctx context.Context, _ string, args ...string) error {
-		for _, a := range args {
-			if strings.Contains(a, "umount") {
+		for _, arg := range args {
+			if strings.Contains(arg, "umount") {
 				<-ctx.Done()
 				return ctx.Err()
 			}
@@ -427,8 +427,8 @@ func TestRunAdmissionCanaryFailsWhenCleanupFails(t *testing.T) {
 	rt.config.ProxyPortStart = port
 	stubCreateDeps(rt)
 	rt.deps.run = func(_ context.Context, _ string, args ...string) error {
-		for _, a := range args {
-			if strings.Contains(a, "umount") {
+		for _, arg := range args {
+			if strings.Contains(arg, "umount") {
 				return fmt.Errorf("forced host cleanup failure")
 			}
 		}
@@ -474,18 +474,18 @@ func TestRunAdmissionCanaryFailsWhenCleanupFails(t *testing.T) {
 
 func startAdmissionCanaryServer(t *testing.T, ln net.Listener) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, httpRequest *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/healthz":
-			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodPost && r.URL.Path == "/executions":
-			_, _ = w.Write([]byte(`{"type":"exit","exit_code":0}` + "\n"))
-		case r.Method == http.MethodPut && r.URL.Path == "/files":
-			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodGet && r.URL.Path == "/files/content":
-			_, _ = w.Write([]byte(admissionCanaryPayload))
+		case httpRequest.Method == http.MethodGet && httpRequest.URL.Path == "/healthz":
+			writer.WriteHeader(http.StatusOK)
+		case httpRequest.Method == http.MethodPost && httpRequest.URL.Path == "/executions":
+			_, _ = writer.Write([]byte(`{"type":"exit","exit_code":0}` + "\n"))
+		case httpRequest.Method == http.MethodPut && httpRequest.URL.Path == "/files":
+			writer.WriteHeader(http.StatusOK)
+		case httpRequest.Method == http.MethodGet && httpRequest.URL.Path == "/files/content":
+			_, _ = writer.Write([]byte(admissionCanaryPayload))
 		default:
-			http.NotFound(w, r)
+			http.NotFound(writer, httpRequest)
 		}
 	}))
 	srv.Listener = ln
@@ -494,19 +494,19 @@ func startAdmissionCanaryServer(t *testing.T, ln net.Listener) *httptest.Server 
 }
 
 func TestProbeAdmissionDaemon(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, httpRequest *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/healthz":
-			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodPost && r.URL.Path == "/executions":
-			w.Header().Set("Content-Type", "application/x-ndjson")
-			_, _ = w.Write([]byte(`{"type":"exit","exit_code":0}` + "\n"))
-		case r.Method == http.MethodPut && r.URL.Path == "/files":
-			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodGet && r.URL.Path == "/files/content":
-			_, _ = w.Write([]byte(admissionCanaryPayload))
+		case httpRequest.Method == http.MethodGet && httpRequest.URL.Path == "/healthz":
+			writer.WriteHeader(http.StatusOK)
+		case httpRequest.Method == http.MethodPost && httpRequest.URL.Path == "/executions":
+			writer.Header().Set("Content-Type", "application/x-ndjson")
+			_, _ = writer.Write([]byte(`{"type":"exit","exit_code":0}` + "\n"))
+		case httpRequest.Method == http.MethodPut && httpRequest.URL.Path == "/files":
+			writer.WriteHeader(http.StatusOK)
+		case httpRequest.Method == http.MethodGet && httpRequest.URL.Path == "/files/content":
+			_, _ = writer.Write([]byte(admissionCanaryPayload))
 		default:
-			http.NotFound(w, r)
+			http.NotFound(writer, httpRequest)
 		}
 	}))
 	defer srv.Close()
@@ -517,13 +517,13 @@ func TestProbeAdmissionDaemon(t *testing.T) {
 }
 
 func TestProbeAdmissionDaemonRefusesRedirects(t *testing.T) {
-	d := newRedirectingDaemon(t)
+	redirector := newRedirectingDaemon(t)
 
-	err := probeAdmissionDaemon(context.Background(), d.url)
+	err := probeAdmissionDaemon(context.Background(), redirector.url)
 	if err == nil || !strings.Contains(err.Error(), "healthz status 307") {
 		t.Fatalf("probeAdmissionDaemon() error = %v, want healthz status 307", err)
 	}
-	d.assertRefused(t)
+	redirector.assertRefused(t)
 }
 
 func TestProbeAdmissionDaemonFailsOnTruncatedBody(t *testing.T) {
@@ -548,26 +548,26 @@ func TestProbeAdmissionDaemonFailsOnTruncatedBody(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, httpRequest *http.Request) {
 				switch {
-				case r.Method == http.MethodGet && r.URL.Path == "/healthz":
-					w.WriteHeader(http.StatusOK)
-				case r.Method == http.MethodPost && r.URL.Path == "/executions":
+				case httpRequest.Method == http.MethodGet && httpRequest.URL.Path == "/healthz":
+					writer.WriteHeader(http.StatusOK)
+				case httpRequest.Method == http.MethodPost && httpRequest.URL.Path == "/executions":
 					if tc.hijackPath == "/executions" {
-						writeTruncatedHTTPResponse(t, w, tc.partial)
+						writeTruncatedHTTPResponse(t, writer, tc.partial)
 						return
 					}
-					_, _ = w.Write([]byte(`{"type":"exit","exit_code":0}` + "\n"))
-				case r.Method == http.MethodPut && r.URL.Path == "/files":
-					w.WriteHeader(http.StatusOK)
-				case r.Method == http.MethodGet && r.URL.Path == "/files/content":
+					_, _ = writer.Write([]byte(`{"type":"exit","exit_code":0}` + "\n"))
+				case httpRequest.Method == http.MethodPut && httpRequest.URL.Path == "/files":
+					writer.WriteHeader(http.StatusOK)
+				case httpRequest.Method == http.MethodGet && httpRequest.URL.Path == "/files/content":
 					if tc.hijackPath == "/files/content" {
-						writeTruncatedHTTPResponse(t, w, tc.partial)
+						writeTruncatedHTTPResponse(t, writer, tc.partial)
 						return
 					}
-					_, _ = w.Write([]byte(admissionCanaryPayload))
+					_, _ = writer.Write([]byte(admissionCanaryPayload))
 				default:
-					http.NotFound(w, r)
+					http.NotFound(writer, httpRequest)
 				}
 			}))
 			defer srv.Close()
@@ -582,9 +582,9 @@ func TestProbeAdmissionDaemonFailsOnTruncatedBody(t *testing.T) {
 
 // writeTruncatedHTTPResponse sends a 200 with Content-Length longer than the
 // body, then closes the connection so io.ReadAll returns a partial body + error.
-func writeTruncatedHTTPResponse(t *testing.T, w http.ResponseWriter, partial string) {
+func writeTruncatedHTTPResponse(t *testing.T, writer http.ResponseWriter, partial string) {
 	t.Helper()
-	hj, ok := w.(http.Hijacker)
+	hj, ok := writer.(http.Hijacker)
 	if !ok {
 		t.Fatal("ResponseWriter does not support hijacking")
 	}

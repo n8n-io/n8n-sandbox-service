@@ -32,28 +32,28 @@ func (s *guestExitStub) install(rt *Runtime, proc process) {
 }
 
 // fire reports the exit of the nth microVM this runtime started, counting from 0.
-func (s *guestExitStub) fire(t *testing.T, n int) {
+func (s *guestExitStub) fire(t *testing.T, vmIndex int) {
 	t.Helper()
-	s.at(t, n)(errors.New("signal: killed"))
+	s.at(t, vmIndex)(errors.New("signal: killed"))
 }
 
 // fireAsync reports the exit from a goroutine of its own, the way the real process
 // watcher does. Needed when the exit is injected from inside a lifecycle
 // operation, since handling it waits for that operation's transition claim.
-func (s *guestExitStub) fireAsync(t *testing.T, n int) {
+func (s *guestExitStub) fireAsync(t *testing.T, vmIndex int) {
 	t.Helper()
-	onExit := s.at(t, n)
+	onExit := s.at(t, vmIndex)
 	go onExit(errors.New("signal: killed"))
 }
 
-func (s *guestExitStub) at(t *testing.T, n int) func(error) {
+func (s *guestExitStub) at(t *testing.T, vmIndex int) func(error) {
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if n >= len(s.exits) {
-		t.Fatalf("microVM %d was never started (%d starts recorded)", n, len(s.exits))
+	if vmIndex >= len(s.exits) {
+		t.Fatalf("microVM %d was never started (%d starts recorded)", vmIndex, len(s.exits))
 	}
-	return s.exits[n]
+	return s.exits[vmIndex]
 }
 
 // waitForGuestDeaths blocks until the death handler has counted want deaths. The
@@ -500,10 +500,10 @@ func TestConcurrentRequestsAfterACrashShareOneRecoveryAndAllLearnOfIt(t *testing
 
 	var joining sync.WaitGroup
 	joining.Add(callers - 1)
-	for i := 1; i < callers; i++ {
+	for caller := 1; caller < callers; caller++ {
 		wg.Go(func() {
 			joining.Done()
-			results[i], errs[i] = rt.EnsureSandboxRunning(context.Background(), sandboxID)
+			results[caller], errs[caller] = rt.EnsureSandboxRunning(context.Background(), sandboxID)
 		})
 	}
 	joining.Wait()
@@ -520,12 +520,12 @@ func TestConcurrentRequestsAfterACrashShareOneRecoveryAndAllLearnOfIt(t *testing
 	close(release)
 	wg.Wait()
 
-	for i := range callers {
-		if errs[i] != nil {
-			t.Fatalf("caller %d failed: %v", i, errs[i])
+	for caller := range callers {
+		if errs[caller] != nil {
+			t.Fatalf("caller %d failed: %v", caller, errs[caller])
 		}
-		if !results[i].Recovered {
-			t.Errorf("caller %d was not told its sandbox had been recovered", i)
+		if !results[caller].Recovered {
+			t.Errorf("caller %d was not told its sandbox had been recovered", caller)
 		}
 	}
 	if got := coldBoots.Load(); got != 1 {

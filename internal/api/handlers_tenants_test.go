@@ -18,23 +18,23 @@ import (
 
 func newTestGateway(t *testing.T, adminKey string) (http.Handler, store.SandboxStore) {
 	t.Helper()
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() { _ = sqlite.Close() })
 
-	router, err := NewGatewayRouter(s, withRunnerTLS(&config.APIConfig{
-		APIKeys:              map[string]struct{}{adminKey: {}},
-		RunnerAPIKey:         "runner-key",
-		MaxFileBytes:         1024,
-		DefaultMaxSandboxes:  50,
-		CodeSandboxesEnabled: true,
-	}), registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	router, err := NewGatewayRouter(sqlite, withRunnerTLS(&config.APIConfig{
+		APIKeys:             map[string]struct{}{adminKey: {}},
+		RunnerAPIKey:        "runner-key",
+		MaxFileBytes:        1024,
+		DefaultMaxSandboxes: 50,
+		SandboxKinds:        generalAndCodeKinds,
+	}), registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
-	return router, s
+	return router, sqlite
 }
 
 func TestAdminCanCreateTenantAndKey(t *testing.T) {
@@ -80,7 +80,7 @@ func TestAdminCanCreateTenantAndKey(t *testing.T) {
 }
 
 func TestCreateTenantRejectsTrailingJSON(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 
 	req := httptest.NewRequest(http.MethodPost, "/admin/tenants", strings.NewReader(`{"name":"acme"}{"extra":1}`))
 	req.Header.Set("X-Api-Key", "admin-key")
@@ -90,7 +90,7 @@ func TestCreateTenantRejectsTrailingJSON(t *testing.T) {
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("expected %d, got %d body=%s", http.StatusBadRequest, rr.Code, rr.Body.String())
 	}
-	tenants, err := s.ListTenants()
+	tenants, err := sandboxStore.ListTenants()
 	if err != nil {
 		t.Fatalf("list tenants: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestCreateTenantRejectsUnknownField(t *testing.T) {
 }
 
 func TestTenantCannotAccessOtherTenantSandbox(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 
 	mint := func(name string) string {
 		t.Helper()
@@ -139,7 +139,7 @@ func TestTenantCannotAccessOtherTenantSandbox(t *testing.T) {
 	keyB := mint("b")
 
 	// Seed a sandbox owned by tenant A directly in the store.
-	tenants, err := s.ListTenants()
+	tenants, err := sandboxStore.ListTenants()
 	if err != nil || len(tenants) < 2 {
 		t.Fatalf("list tenants: %v len=%d", err, len(tenants))
 	}
@@ -151,7 +151,7 @@ func TestTenantCannotAccessOtherTenantSandbox(t *testing.T) {
 		}
 	}
 	sid := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: tenantA, RunnerHTTPBase: "http://127.0.0.1:9",
 		Kind: store.KindGeneral,
@@ -248,14 +248,14 @@ func TestRevokedTenantKeyRejected(t *testing.T) {
 }
 
 func TestAdminUpdatesTenantLimits(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	created := mintTenantKey(t, router, `{"name":"acme","external_ref":"inst-1","max_sandboxes":5}`)
 
 	// Admin keys may set anything the INTEGER column holds, unlimited included.
-	for _, n := range []int{0, 51, math.MaxInt32, 1} {
-		rr := doJSON(t, router, http.MethodPatch, "/admin/tenants/"+created.Tenant.ID, "admin-key", fmt.Sprintf(`{"max_sandboxes":%d}`, n))
+	for _, maxSandboxes := range []int{0, 51, math.MaxInt32, 1} {
+		rr := doJSON(t, router, http.MethodPatch, "/admin/tenants/"+created.Tenant.ID, "admin-key", fmt.Sprintf(`{"max_sandboxes":%d}`, maxSandboxes))
 		if rr.Code != http.StatusOK {
-			t.Fatalf("patch %d: expected %d, got %d body=%s", n, http.StatusOK, rr.Code, rr.Body.String())
+			t.Fatalf("patch %d: expected %d, got %d body=%s", maxSandboxes, http.StatusOK, rr.Code, rr.Body.String())
 		}
 		// The bare tenant, as GET /admin/tenants/{id} returns it.
 		var got tenantResponse
@@ -263,19 +263,19 @@ func TestAdminUpdatesTenantLimits(t *testing.T) {
 			t.Fatalf("decode: %v", err)
 		}
 		want := created.Tenant
-		want.MaxSandboxes = n
+		want.MaxSandboxes = maxSandboxes
 		if got != want {
-			t.Fatalf("patch %d: got %+v, want %+v", n, got, want)
+			t.Fatalf("patch %d: got %+v, want %+v", maxSandboxes, got, want)
 		}
-		stored, err := s.GetTenant(created.Tenant.ID)
-		if err != nil || stored == nil || stored.MaxSandboxes != n {
-			t.Fatalf("patch %d: stored %+v err=%v", n, stored, err)
+		stored, err := sandboxStore.GetTenant(created.Tenant.ID)
+		if err != nil || stored == nil || stored.MaxSandboxes != maxSandboxes {
+			t.Fatalf("patch %d: stored %+v err=%v", maxSandboxes, stored, err)
 		}
 	}
 }
 
 func TestUpdateTenantRejectsInvalidRequests(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	created := mintTenantKey(t, router, `{"name":"acme","max_sandboxes":5}`)
 	path := "/admin/tenants/" + created.Tenant.ID
 
@@ -301,21 +301,21 @@ func TestUpdateTenantRejectsInvalidRequests(t *testing.T) {
 		}
 	}
 
-	stored, err := s.GetTenant(created.Tenant.ID)
+	stored, err := sandboxStore.GetTenant(created.Tenant.ID)
 	if err != nil || stored == nil || stored.MaxSandboxes != 5 || stored.Name != "acme" {
 		t.Fatalf("tenant changed by refused requests: %+v err=%v", stored, err)
 	}
 }
 
 func TestTenantKeyCannotUpdateTenantLimits(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	created := mintTenantKey(t, router, `{"name":"acme","max_sandboxes":5}`)
 
 	rr := doJSON(t, router, http.MethodPatch, "/admin/tenants/"+created.Tenant.ID, created.Key.APIKey, `{"max_sandboxes":1000}`)
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("expected %d, got %d body=%s", http.StatusForbidden, rr.Code, rr.Body.String())
 	}
-	stored, err := s.GetTenant(created.Tenant.ID)
+	stored, err := sandboxStore.GetTenant(created.Tenant.ID)
 	if err != nil || stored == nil || stored.MaxSandboxes != 5 {
 		t.Fatalf("tenant changed: %+v err=%v", stored, err)
 	}
@@ -324,7 +324,7 @@ func TestTenantKeyCannotUpdateTenantLimits(t *testing.T) {
 // Lowering max_sandboxes below the tenant's count refuses new creates and leaves
 // the existing sandboxes alone; raising it again lifts the refusal.
 func TestLoweredTenantLimitBlocksCreatesAndKeepsSandboxes(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	tenant := mintTenantKey(t, router, `{"name":"shrink","max_sandboxes":5}`)
 	path := "/admin/tenants/" + tenant.Tenant.ID
 
@@ -334,7 +334,7 @@ func TestLoweredTenantLimitBlocksCreatesAndKeepsSandboxes(t *testing.T) {
 		"a3333333-3333-4333-8333-333333333333",
 	}
 	for _, id := range sandboxIDs {
-		if err := s.Create(&store.SandboxRecord{
+		if err := sandboxStore.Create(&store.SandboxRecord{
 			ID: id, Status: "running", CreatedAt: 1, LastActiveAt: 1, TenantID: tenant.Tenant.ID,
 			Kind: store.KindGeneral,
 		}); err != nil {
@@ -350,7 +350,7 @@ func TestLoweredTenantLimitBlocksCreatesAndKeepsSandboxes(t *testing.T) {
 		t.Fatalf("create above lowered limit: expected %d quota exceeded, got %d body=%s", http.StatusForbidden, rr.Code, rr.Body.String())
 	}
 	for _, id := range sandboxIDs {
-		rec, err := s.GetAnyKind(id)
+		rec, err := sandboxStore.GetAnyKind(id)
 		if err != nil || rec == nil || rec.Status != "running" {
 			t.Fatalf("sandbox %s after lowering the limit: %+v err=%v", id, rec, err)
 		}
@@ -366,7 +366,7 @@ func TestLoweredTenantLimitBlocksCreatesAndKeepsSandboxes(t *testing.T) {
 }
 
 func TestDeleteTenantConflictWhenSandboxesExist(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 
 	req := httptest.NewRequest(http.MethodPost, "/admin/tenants", strings.NewReader(`{"name":"busy"}`))
 	req.Header.Set("X-Api-Key", "admin-key")
@@ -378,7 +378,7 @@ func TestDeleteTenantConflictWhenSandboxesExist(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID:     "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
 		Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: created.Tenant.ID,
@@ -395,7 +395,7 @@ func TestDeleteTenantConflictWhenSandboxesExist(t *testing.T) {
 		t.Fatalf("delete with sandboxes: expected %d, got %d body=%s", http.StatusConflict, delRR.Code, delRR.Body.String())
 	}
 
-	if err := s.Delete("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"); err != nil {
+	if err := sandboxStore.Delete("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"); err != nil {
 		t.Fatalf("delete sandbox: %v", err)
 	}
 	del2 := httptest.NewRequest(http.MethodDelete, "/admin/tenants/"+created.Tenant.ID, nil)

@@ -119,8 +119,8 @@ func TestSnapshotBuildReapScriptKillsTheVMBeforeRemovingItsJail(t *testing.T) {
 		t.Fatalf("script = %q, want find -exec ... {} + so a failed rm fails the script", script)
 	}
 	// GNU find refuses {} + when {} appears anywhere else in its arguments.
-	if n := strings.Count(script, "{}"); n != 1 {
-		t.Fatalf("script = %q has %d {}, want exactly one for GNU find -exec ... {} +", script, n)
+	if placeholderCount := strings.Count(script, "{}"); placeholderCount != 1 {
+		t.Fatalf("script = %q has %d {}, want exactly one for GNU find -exec ... {} +", script, placeholderCount)
 	}
 	if strings.Contains(script, "fc-sb-") {
 		t.Fatalf("script = %q, want only snapshot-builder netns", script)

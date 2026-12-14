@@ -25,7 +25,7 @@ API_TLS_DNS="${E2E_API_TLS_DNS:-sandbox-api-e2e-mtls}"
 cleanup() {
 	echo "Stopping e2e resources..."
 	docker stop "$API_CONTAINER_NAME" >/dev/null 2>&1 || true
-	docker rm "$API_CONTAINER_NAME" >/dev/null 2>&1 || true
+	docker rm -v "$API_CONTAINER_NAME" >/dev/null 2>&1 || true
 	docker network rm "$NETWORK_NAME" >/dev/null 2>&1 || true
 	if [[ "$TLS_DIR_OWNED" == "1" ]]; then
 		rm -rf "$TLS_DIR"

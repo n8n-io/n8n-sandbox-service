@@ -106,15 +106,15 @@ func Run(cfg *config.Config, rt runnerruntime.Runtime) {
 			return 0
 		})
 		mrec.SetCapacityTotal(cfg.CapacityTotal)
-		if n, err := hostinfo.MemTotal(hostinfo.MeminfoPath); err != nil {
+		if memoryBytes, err := hostinfo.MemTotal(hostinfo.MeminfoPath); err != nil {
 			slog.Warn("metrics: host memory unavailable", "error", err)
 		} else {
-			mrec.SetHostMemoryBytes(n)
+			mrec.SetHostMemoryBytes(memoryBytes)
 		}
-		if n, err := hostinfo.VolumeTotal(cfg.DataDir); err != nil {
+		if volumeBytes, err := hostinfo.VolumeTotal(cfg.DataDir); err != nil {
 			slog.Warn("metrics: data volume size unavailable", "error", err)
 		} else {
-			mrec.SetDataVolumeBytes(n)
+			mrec.SetDataVolumeBytes(volumeBytes)
 		}
 		mrec.SetTLSCertificateExpiry(grpctls.CertificateExpiryByCertPath)
 		slog.Info("metrics endpoint enabled", "path", "/metrics")

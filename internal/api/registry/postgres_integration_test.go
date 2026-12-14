@@ -18,16 +18,16 @@ import (
 func openTestPostgresRegistry(t *testing.T) (*PostgresRegistry, *sql.DB) {
 	t.Helper()
 	cfg := testPostgresConfig(t)
-	s, err := store.NewPostgres(cfg)
+	postgresStore, err := store.NewPostgres(cfg)
 	if err != nil {
 		t.Fatalf("NewPostgres: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
-	reg := NewPostgres(s.DB(), time.Minute)
+	t.Cleanup(func() { _ = postgresStore.Close() })
+	reg := NewPostgres(postgresStore.DB(), time.Minute)
 	t.Cleanup(func() {
-		_, _ = s.DB().Exec(`DELETE FROM runners WHERE id LIKE 'pg-test-%'`)
+		_, _ = postgresStore.DB().Exec(`DELETE FROM runners WHERE id LIKE 'pg-test-%'`)
 	})
-	return reg, s.DB()
+	return reg, postgresStore.DB()
 }
 
 func testPostgresConfig(t *testing.T) config.PostgresConfig {
@@ -37,12 +37,12 @@ func testPostgresConfig(t *testing.T) config.PostgresConfig {
 		t.Skip("SANDBOX_TEST_POSTGRES_HOST not set")
 	}
 	port := 5432
-	if v := os.Getenv("SANDBOX_TEST_POSTGRES_PORT"); v != "" {
-		n, err := strconv.Atoi(v)
+	if portText := os.Getenv("SANDBOX_TEST_POSTGRES_PORT"); portText != "" {
+		parsedPort, err := strconv.Atoi(portText)
 		if err != nil {
 			t.Fatalf("SANDBOX_TEST_POSTGRES_PORT: %v", err)
 		}
-		port = n
+		port = parsedPort
 	}
 	user := os.Getenv("SANDBOX_TEST_POSTGRES_USER")
 	if user == "" {
@@ -127,8 +127,8 @@ func TestPostgresRegistryPickLowestUsedSkipsCordoned(t *testing.T) {
 func TestPostgresRegistryCordonOwner(t *testing.T) {
 	reg, db := openTestPostgresRegistry(t)
 	testCordonOwner(t, reg, "pg-test-", func(id string, by time.Duration) {
-		const q = `UPDATE runners SET cordoned_at = cordoned_at - ($2 * interval '1 second') WHERE id = $1`
-		if _, err := db.Exec(q, id, int64(by.Seconds())); err != nil {
+		const query = `UPDATE runners SET cordoned_at = cordoned_at - ($2 * interval '1 second') WHERE id = $1`
+		if _, err := db.Exec(query, id, int64(by.Seconds())); err != nil {
 			t.Fatalf("age cordon owner: %v", err)
 		}
 	})
@@ -171,8 +171,8 @@ func TestPostgresRegistryListIncludesStaleRunners(t *testing.T) {
 	if len(got) != 2 || got[0].ID != "pg-test-list-a" || got[1].ID != "pg-test-list-b" {
 		t.Fatalf("List() = %+v, want pg-test-list-a then pg-test-list-b", got)
 	}
-	if b := got[1]; b.Healthy || !b.Cordoned || b.CapacityTotal != 10 || b.CapacityUsed != 4 || b.CapacityStopped != 1 {
-		t.Fatalf("List() pg-test-list-b = %+v, want unhealthy 10/4/1", b)
+	if runner := got[1]; runner.Healthy || !runner.Cordoned || runner.CapacityTotal != 10 || runner.CapacityUsed != 4 || runner.CapacityStopped != 1 {
+		t.Fatalf("List() pg-test-list-b = %+v, want unhealthy 10/4/1", runner)
 	}
 	if age := time.Since(got[1].LastSeen); age < 9*time.Minute {
 		t.Fatalf("List() pg-test-list-b last_seen age = %v, want about 10m", age)

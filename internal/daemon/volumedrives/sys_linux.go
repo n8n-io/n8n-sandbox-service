@@ -17,22 +17,22 @@ func System() Sys {
 type linuxSys struct{}
 
 func (linuxSys) DeviceSize(device string) (uint64, error) {
-	f, err := os.Open(device)
+	file, err := os.Open(device) //nolint:gosec // devicePath builds device as /dev/vd plus a letter, from a drive index that ParseRequest checks.
 	if err != nil {
 		return 0, err
 	}
-	defer f.Close()
-	size, err := f.Seek(0, io.SeekEnd)
+	defer file.Close()
+	size, err := file.Seek(0, io.SeekEnd)
 	return uint64(size), err
 }
 
 func (linuxSys) FlushBuffers(device string) error {
-	f, err := os.Open(device)
+	file, err := os.Open(device) //nolint:gosec // devicePath builds device as /dev/vd plus a letter, from a drive index that ParseRequest checks.
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	return unix.IoctlSetInt(int(f.Fd()), unix.BLKFLSBUF, 0)
+	defer file.Close()
+	return unix.IoctlSetInt(int(file.Fd()), unix.BLKFLSBUF, 0)
 }
 
 func (linuxSys) MakeMountPoint(path string) error {
