@@ -578,18 +578,18 @@ func testSetCodeSandboxGroupsDraining(t *testing.T, sandboxStore SandboxStore, t
 }
 
 func TestListCodeSandboxesDrainingSince(t *testing.T) {
-	s, err := New(":memory:")
+	sqlite, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	defer s.Close()
-	testListCodeSandboxesDrainingSince(t, s, "draining")
+	defer sqlite.Close()
+	testListCodeSandboxesDrainingSince(t, sqlite, "draining")
 }
 
 // testListCodeSandboxesDrainingSince runs on both backends. Other tests can
 // share the database, so it looks only at the sandboxes it creates. Their ids
 // start with prefix.
-func testListCodeSandboxesDrainingSince(t *testing.T, s SandboxStore, prefix string) {
+func testListCodeSandboxesDrainingSince(t *testing.T, sandboxStore SandboxStore, prefix string) {
 	t.Helper()
 	const cutoff = int64(1000)
 	for _, sandbox := range []struct {
@@ -610,13 +610,13 @@ func testListCodeSandboxesDrainingSince(t *testing.T, s SandboxStore, prefix str
 		if sandbox.kind == KindCode {
 			rec.Name, rec.OptionsHash = rec.ID, "h"
 		}
-		if err := s.Create(&rec); err != nil {
+		if err := sandboxStore.Create(&rec); err != nil {
 			t.Fatalf("create %s: %v", sandbox.name, err)
 		}
-		t.Cleanup(func() { _ = s.Delete(rec.ID) })
+		t.Cleanup(func() { _ = sandboxStore.Delete(rec.ID) })
 	}
 
-	recs, err := s.ListCodeSandboxesDrainingSince(cutoff)
+	recs, err := sandboxStore.ListCodeSandboxesDrainingSince(cutoff)
 	if err != nil {
 		t.Fatalf("ListCodeSandboxesDrainingSince: %v", err)
 	}
@@ -625,7 +625,7 @@ func testListCodeSandboxesDrainingSince(t *testing.T, s SandboxStore, prefix str
 		if !strings.HasPrefix(rec.ID, prefix+"-") {
 			continue
 		}
-		stored, err := s.GetAnyKind(rec.ID)
+		stored, err := sandboxStore.GetAnyKind(rec.ID)
 		if err != nil || stored == nil || *stored != *rec {
 			t.Fatalf("listed %+v, stored %+v err=%v, want the same record", rec, stored, err)
 		}
