@@ -1,10 +1,11 @@
 // A minimal code runtime for e2e tests. It is not the n8n runtime.
 //
-// It speaks the code daemon's control protocol on fd 3 (see
-// internal/codedaemon/worker_control.go). For each task it reads
-// in/task.json, which is {"code": "..."}, and runs the code as the body of an
-// async function with `require` and `console`. It writes {"result",
-// "console"} to out/result.json.
+// The runtime exchanges control messages with the code daemon on FD 3.
+// Each message is a single line of JSON.
+//
+// For each task, the runtime reads {"code": "..."} from in/task.json.
+// It runs the code as the body of an async function with `require` and
+// `console`. It writes the result and console output to out/result.json.
 //
 // Each task runs in its own worker thread. A cancel terminates the thread,
 // so the task runs no more code when the runtime replies "cancelled".
