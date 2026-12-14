@@ -17,10 +17,15 @@ The same Terraform VM shape is also reused by the Firecracker e2e lane via
 `scripts/firecracker.ee/setup-firecracker-e2e-vm.sh` on the VM (nested KVM
 preflight, Firecracker/jailer, rootfs from `Dockerfile.sandbox` + CI `vmlinux`,
 golden snapshot). The Firecracker workflow runs on manual dispatch, on PRs
-labeled `e2e-firecracker`, and as a job of `Service Release Validate` on every
-service release PR. Its wrapper destroys the VMs on exit, and a separate step
-runs `e2e/infra/scripts/cleanup-e2e-vm.sh` again, even when the run is
-cancelled. Neither fails the job when cleanup fails; the sweep below catches
+labeled `e2e-firecracker`, as a job of `Service Release Validate` on every
+service release PR, and as a job of `CI` on every push to a PR that changes
+Firecracker code. `.github/scripts/firecracker-changes.sh` holds that rule. Each
+run boots two VMs for about 20 minutes. A PR from a fork gets a warning instead,
+because a fork has no secrets; a maintainer has to run the lane. For other
+changes, such as the daemon or `Dockerfile.sandbox`, add the label. The wrapper
+destroys the VMs on exit, and a separate step runs
+`e2e/infra/scripts/cleanup-e2e-vm.sh` again, even when the run is cancelled.
+Neither fails the job when cleanup fails; the sweep below catches
 what they leave behind.
 
 Every 6 hours, the `Sweep stale E2E VMs` workflow runs

@@ -186,11 +186,45 @@ jobs:
   e2e:
     uses: ./.github/workflows/e2e.yml
 
+  firecracker-changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.detect.outputs.changed }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          # The script needs the merge base of the PR and its base branch.
+          fetch-depth: 0
+
+      - name: Detect changes to Firecracker code
+        id: detect
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          changed=$(bash .github/scripts/firecracker-changes.sh "origin/$BASE_REF")
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          if [ "$changed" = true ] && [ "$HEAD_REPOSITORY" != "$REPOSITORY" ]; then
+            echo "::warning::This PR changes Firecracker code, but it comes from a fork, which gets no secrets. The Firecracker e2e lane does not run. A maintainer has to run it."
+          fi
+
+  # Fork PRs get no secrets, so the lane runs only for branches of this repository.
+  e2e-firecracker:
+    needs: firecracker-changes
+    if: needs.firecracker-changes.outputs.changed == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/e2e-firecracker.yml
+    secrets: inherit
+    permissions:
+      id-token: write
+      contents: read
+
   # This job is required by GitHub branch protection rules.
   # PRs cannot be merged unless this job passes.
   required-checks:
     name: Required Checks
-    needs: [check, lint, integration, sdk, docker, helm, golden-build, e2e]
+    needs: [check, lint, integration, sdk, docker, helm, golden-build, e2e, firecracker-changes, e2e-firecracker]
     if: always()
     runs-on: ubuntu-latest
     steps:
