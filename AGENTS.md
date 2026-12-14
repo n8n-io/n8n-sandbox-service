@@ -21,6 +21,8 @@ reason in the comment, for example `//nolint:forbidigo // <reason>`.
 After modifying anything under `sdk/`, run:
 
 ```sh
+make sdk-lint
+make sdk-fmt-check
 make sdk-test
 ```
 
