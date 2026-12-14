@@ -173,6 +173,31 @@ func TestSendCancelKeepsResultAfterRuntimeExit(t *testing.T) {
 	}
 }
 
+func TestExecutionRejectsCancelAfterClose(t *testing.T) {
+	runtimeWorker := newWorker(nil, nil)
+	taskExecution, err := runtimeWorker.register("task", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := runtimeWorker.lookupExecution("task")
+	taskExecution.close()
+	if pending.requestCancel() {
+		t.Fatal("accepted cancellation after close")
+	}
+}
+
+func TestExecutionRejectsCancelDuringWorkerShutdown(t *testing.T) {
+	runtimeWorker := newWorker(nil, nil)
+	taskExecution, err := runtimeWorker.register("task", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(runtimeWorker.stopped)
+	if taskExecution.requestCancel() {
+		t.Fatal("accepted cancellation while the worker drained results")
+	}
+}
+
 func TestExecutionIgnoresResultsAfterCompletion(t *testing.T) {
 	taskExecution := newExecution(nil, "task", time.Now())
 	taskExecution.deliver(workerMessage{Type: messageTypeDone})

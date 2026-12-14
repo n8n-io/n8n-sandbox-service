@@ -30,8 +30,8 @@ type worker struct {
 	stopOnce  sync.Once
 	writeGate chan struct{} // holds one token while a control command is being written
 
-	// mu guards only the routing map. Do not call into an execution while
-	// holding it.
+	// mu guards the routing map and prevents registration after kill closes
+	// stopped. Release it before calling an execution method.
 	mu                 sync.Mutex
 	executionsByTaskID map[string]*execution
 }

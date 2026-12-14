@@ -24,7 +24,7 @@ type execution struct {
 	cancelAck       chan struct{}      // buffers the runtime's acknowledgement without blocking the reader
 
 	mu         sync.Mutex
-	finished   bool // the runtime sent a result or the worker exited
+	finished   bool // the runtime sent a result, the execution closed, or the worker exited
 	cancelSent bool // accept a cancel reply only after we initiate cancellation
 }
 
@@ -173,12 +173,12 @@ func (x *execution) acknowledgeCancel() {
 	}
 }
 
-// requestCancel signals watch to stop the task. It returns false if the
-// task already finished. A repeated request is accepted but has no effect.
+// requestCancel signals watch to stop the task. It rejects requests after
+// completion or worker shutdown. Repeated requests have no effect.
 func (x *execution) requestCancel() bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.finished {
+	if x.finished || x.worker.isStopped() {
 		return false
 	}
 	select {
@@ -200,5 +200,9 @@ func (x *execution) workerExited() {
 
 // close unregisters the result receiver.
 func (x *execution) close() {
+	// A caller can still hold a reference from an earlier lookup.
+	x.mu.Lock()
+	x.finished = true
+	x.mu.Unlock()
 	x.worker.unregister(x.id)
 }
