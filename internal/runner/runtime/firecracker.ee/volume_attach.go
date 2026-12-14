@@ -266,7 +266,7 @@ func (r *Runtime) patchVolumeDrives(ctx context.Context, state *sandboxState, vo
 // create did not get is left out: its image stays bound and pinned, as the
 // drive's size is in the guest and a wake restores it from the same path. The
 // create reports it once it has succeeded (reportVolumes).
-func (r *Runtime) mountGuestVolumes(ctx context.Context, state *sandboxState, creating bool, t *stepTimer) error {
+func (r *Runtime) mountGuestVolumes(ctx context.Context, state *sandboxState, creating bool, timer *stepTimer) error {
 	volumes := r.volumesOf(state)
 	var drives []volumedrives.Volume
 	var mounting []attachedVolume
@@ -278,7 +278,7 @@ func (r *Runtime) mountGuestVolumes(ctx context.Context, state *sandboxState, cr
 		mounting = append(mounting, vol)
 	}
 	var failed map[int]string
-	mountErr := t.step(stepMountVolumes, func() error {
+	mountErr := timer.step(stepMountVolumes, func() error {
 		var err error
 		failed, err = r.deps.mountVolumeDrives(ctx, state.daemonURL, drives)
 		return err

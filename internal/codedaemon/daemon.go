@@ -45,12 +45,12 @@ func New(cfg Config) *Daemon {
 // Handler registers the runner's routes and applies the client source guard by default.
 func (d *Daemon) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) {
 		if !d.supervisor.isHealthy() {
-			w.WriteHeader(http.StatusServiceUnavailable)
+			writer.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		w.WriteHeader(http.StatusOK)
+		writer.WriteHeader(http.StatusOK)
 	})
 	mux.HandleFunc("POST /tasks", d.handleTask)
 	mux.HandleFunc("DELETE /tasks/{taskId}", d.handleCancel)
@@ -58,14 +58,14 @@ func (d *Daemon) Handler() http.Handler {
 	if d.cfg.AllowLocalClients {
 		return mux
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		// The runner connects from outside the sandbox network namespace.
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		host, _, err := net.SplitHostPort(request.RemoteAddr)
 		if err != nil || isLocalAddress(net.ParseIP(host)) {
-			rejectAdmission(w, r, "local clients are not allowed", http.StatusForbidden)
+			rejectAdmission(writer, request, "local clients are not allowed", http.StatusForbidden)
 			return
 		}
-		mux.ServeHTTP(w, r)
+		mux.ServeHTTP(writer, request)
 	})
 }
 
@@ -87,7 +87,7 @@ func isLocalAddress(ip net.IP) bool {
 		return true
 	}
 	for _, addr := range addrs {
-		if n, ok := addr.(*net.IPNet); ok && n.IP.Equal(ip) {
+		if network, ok := addr.(*net.IPNet); ok && network.IP.Equal(ip) {
 			return true
 		}
 	}

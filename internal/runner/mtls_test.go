@@ -125,8 +125,8 @@ func serveMTLS(t *testing.T, pki testPKI) string {
 		t.Fatal(err)
 	}
 
-	handler := AuthMiddleware(map[string]struct{}{"secret": {}})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
+	handler := AuthMiddleware(map[string]struct{}{"secret": {}})(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

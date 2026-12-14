@@ -54,13 +54,13 @@ func TestStageInputs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := testDaemon(t, Config{})
-			dir, err := d.stageInputs(inputParts(t, tt.paths...))
+			daemon := testDaemon(t, Config{})
+			dir, err := daemon.stageInputs(inputParts(t, tt.paths...))
 			if !tt.ok {
 				if err == nil {
 					t.Fatal("upload was accepted")
 				}
-				if entries, err := os.ReadDir(d.cfg.WorkDir); err != nil || len(entries) != 0 {
+				if entries, err := os.ReadDir(daemon.cfg.WorkDir); err != nil || len(entries) != 0 {
 					t.Fatalf("rejected upload left %v in the work dir (%v)", entries, err)
 				}
 				return
@@ -69,9 +69,9 @@ func TestStageInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, path := range tt.paths {
-				b, err := os.ReadFile(filepath.Join(dir, "in", path))
-				if err != nil || string(b) != path {
-					t.Fatalf("%s: got %q (%v)", path, b, err)
+				content, err := os.ReadFile(filepath.Join(dir, "in", path))
+				if err != nil || string(content) != path {
+					t.Fatalf("%s: got %q (%v)", path, content, err)
 				}
 			}
 		})
@@ -92,8 +92,8 @@ func TestStageInputsRejectsUploadWithoutClosingBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	cut := bytes.TrimSuffix(body.Bytes(), []byte("--\r\n"))
-	d := testDaemon(t, Config{})
-	if _, err := d.stageInputs(multipart.NewReader(bytes.NewReader(cut), mw.Boundary())); err == nil {
+	daemon := testDaemon(t, Config{})
+	if _, err := daemon.stageInputs(multipart.NewReader(bytes.NewReader(cut), mw.Boundary())); err == nil {
 		t.Fatal("upload without the closing boundary was accepted")
 	}
 }
@@ -107,14 +107,14 @@ func TestStageInputsRejectsNonInputPart(t *testing.T) {
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	d := testDaemon(t, Config{})
-	if _, err := d.stageInputs(multipart.NewReader(&body, mw.Boundary())); err == nil {
+	daemon := testDaemon(t, Config{})
+	if _, err := daemon.stageInputs(multipart.NewReader(&body, mw.Boundary())); err == nil {
 		t.Fatal("non-input part was accepted")
 	}
 }
 
 func TestInputLimits(t *testing.T) {
-	d := testDaemon(t, Config{Limits: Limits{InputBytes: 3, Files: 2}})
+	daemon := testDaemon(t, Config{Limits: Limits{InputBytes: 3, Files: 2}})
 	for name, tc := range map[string]struct {
 		files map[string]string
 		want  error
@@ -126,14 +126,14 @@ func TestInputLimits(t *testing.T) {
 		"count":            {map[string]string{"a": "a", "b": "b", "c": ""}, errInputLimit},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := taskRequest(t, `{"taskId":"test","timeoutMs":60000}`, tc.files)
-			task, mr := d.admit(httptest.NewRecorder(), r)
+			request := taskRequest(t, `{"taskId":"test","timeoutMs":60000}`, tc.files)
+			task, mr := daemon.admit(httptest.NewRecorder(), request)
 			if mr == nil {
 				t.Fatal("request not admitted")
 			}
-			defer d.releaseLane()
+			defer daemon.releaseLane()
 			defer task.end()
-			_, err := d.stageInputs(mr)
+			_, err := daemon.stageInputs(mr)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("stage error = %v, want %v", err, tc.want)
 			}
@@ -142,13 +142,13 @@ func TestInputLimits(t *testing.T) {
 }
 
 func TestInputDirectoryLimit(t *testing.T) {
-	d := testDaemon(t, Config{Limits: Limits{InputBytes: 1, Files: 10}})
+	daemon := testDaemon(t, Config{Limits: Limits{InputBytes: 1, Files: 10}})
 	// Each file creates its own chain of 501 directories, so 8 files fit
 	// within maxDirs and 9 files do not.
-	deepFiles := func(n int) map[string]string {
-		files := make(map[string]string, n)
-		for i := range n {
-			files[strconv.Itoa(i)+"/"+strings.Repeat("d/", 500)+"f"] = ""
+	deepFiles := func(fileCount int) map[string]string {
+		files := make(map[string]string, fileCount)
+		for fileIndex := range fileCount {
+			files[strconv.Itoa(fileIndex)+"/"+strings.Repeat("d/", 500)+"f"] = ""
 		}
 		return files
 	}
@@ -157,13 +157,13 @@ func TestInputDirectoryLimit(t *testing.T) {
 		want  error
 	}{{8, nil}, {9, errInputLimit}} {
 		t.Run(strconv.Itoa(tc.files), func(t *testing.T) {
-			task, mr := d.admit(httptest.NewRecorder(), taskRequest(t, `{"taskId":"test","timeoutMs":60000}`, deepFiles(tc.files)))
+			task, mr := daemon.admit(httptest.NewRecorder(), taskRequest(t, `{"taskId":"test","timeoutMs":60000}`, deepFiles(tc.files)))
 			if mr == nil {
 				t.Fatal("request not admitted")
 			}
-			defer d.releaseLane()
+			defer daemon.releaseLane()
 			defer task.end()
-			dir, err := d.stageInputs(mr)
+			dir, err := daemon.stageInputs(mr)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("stage error = %v, want %v", err, tc.want)
 			}

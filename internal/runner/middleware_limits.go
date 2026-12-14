@@ -18,25 +18,25 @@ const limitRetryAfter = "1"
 // stalled daemon holds its slot for up to deleteExecutionTimeout.
 const maxExecutionDeletesPerSandbox = 4
 
-// sandboxLimit wraps a sandbox route in a per-sandbox cap held in l. It is
+// sandboxLimit wraps a sandbox route in a per-sandbox cap held in limiter. It is
 // exact across API replicas, since every request for a sandbox lands on the
 // runner hosting it. The slot is taken before the handler can wake a stopped
 // sandbox, so a refused request never costs a wake.
-func sandboxLimit(l *limits.KeyedLimiter, rec *metrics.RunnerRecorder) func(http.HandlerFunc) http.HandlerFunc {
+func sandboxLimit(limiter *limits.KeyedLimiter, rec *metrics.RunnerRecorder) func(http.HandlerFunc) http.HandlerFunc {
 	return func(next http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			id := r.PathValue("id")
+		return func(writer http.ResponseWriter, request *http.Request) {
+			id := request.PathValue("id")
 			if !isValidID(id) {
-				writeError(w, http.StatusBadRequest, "invalid sandbox id")
+				writeError(writer, http.StatusBadRequest, "invalid sandbox id")
 				return
 			}
-			if !l.TryAcquire(id) {
+			if !limiter.TryAcquire(id) {
 				rec.ObserveRequestLimited(metrics.LimitSandbox)
-				writeSandboxRequestLimit(w)
+				writeSandboxRequestLimit(writer)
 				return
 			}
-			defer l.Release(id)
-			next(w, r)
+			defer limiter.Release(id)
+			next(writer, request)
 		}
 	}
 }
@@ -44,9 +44,9 @@ func sandboxLimit(l *limits.KeyedLimiter, rec *metrics.RunnerRecorder) func(http
 // writeSandboxRequestLimit refuses a request over the per-sandbox cap. The API
 // passes the body through untouched, so, like writeSandboxRestarted's, it
 // carries a reason rather than the API's integer code.
-func writeSandboxRequestLimit(w http.ResponseWriter) {
-	w.Header().Set("Retry-After", limitRetryAfter)
-	writeJSON(w, http.StatusTooManyRequests, map[string]string{
+func writeSandboxRequestLimit(writer http.ResponseWriter) {
+	writer.Header().Set("Retry-After", limitRetryAfter)
+	writeJSON(writer, http.StatusTooManyRequests, map[string]string{
 		"error":  "too many requests in progress for this sandbox",
 		"reason": "sandbox_request_limit",
 	})

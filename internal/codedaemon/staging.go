@@ -71,15 +71,15 @@ func writeInputs(dir string, mr *multipart.Reader, limits Limits) error {
 		if err := root.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
 			return err
 		}
-		f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		file, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			return err
 		}
-		n, err := io.Copy(f, io.LimitReader(part, remaining))
-		if err := errors.Join(err, f.Close()); err != nil {
+		bytesCopied, err := io.Copy(file, io.LimitReader(part, remaining))
+		if err := errors.Join(err, file.Close()); err != nil {
 			return err
 		}
-		remaining -= n
+		remaining -= bytesCopied
 		if remaining == 0 {
 			// A limited copy cannot tell whether the part ends exactly at the limit.
 			var probe [1]byte

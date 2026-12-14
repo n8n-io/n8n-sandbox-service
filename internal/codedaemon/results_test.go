@@ -11,10 +11,10 @@ import (
 )
 
 func TestUserErrorInlinesResult(t *testing.T) {
-	d := testDaemon(t, Config{})
-	w := httptest.NewRecorder()
-	d.Handler().ServeHTTP(w, taskRequest(t, `{"taskId":"user-error","timeoutMs":60000}`, nil))
-	dec := json.NewDecoder(w.Body)
+	daemon := testDaemon(t, Config{})
+	recorder := httptest.NewRecorder()
+	daemon.Handler().ServeHTTP(recorder, taskRequest(t, `{"taskId":"user-error","timeoutMs":60000}`, nil))
+	dec := json.NewDecoder(recorder.Body)
 	var accepted, terminal decodedEvent
 	if err := dec.Decode(&accepted); err != nil || accepted.Type != "accepted" {
 		t.Fatalf("accepted = %+v, %v", accepted, err)
@@ -28,10 +28,10 @@ func TestUserErrorInlinesResult(t *testing.T) {
 }
 
 func TestDoneWithoutOutputsHasEmptyManifest(t *testing.T) {
-	d := testDaemon(t, Config{})
-	w := httptest.NewRecorder()
-	d.Handler().ServeHTTP(w, taskRequest(t, `{"taskId":"no-outputs","timeoutMs":60000}`, nil))
-	dec := json.NewDecoder(w.Body)
+	daemon := testDaemon(t, Config{})
+	recorder := httptest.NewRecorder()
+	daemon.Handler().ServeHTTP(recorder, taskRequest(t, `{"taskId":"no-outputs","timeoutMs":60000}`, nil))
+	dec := json.NewDecoder(recorder.Body)
 	var accepted decodedEvent
 	if err := dec.Decode(&accepted); err != nil || accepted.Type != "accepted" {
 		t.Fatalf("accepted = %+v, %v", accepted, err)
@@ -66,8 +66,8 @@ func TestOutputDirectoriesDontUseFileLimit(t *testing.T) {
 
 func TestOutputDirectoryLimit(t *testing.T) {
 	dir := t.TempDir()
-	for i := range maxDirs + 1 {
-		if err := os.Mkdir(filepath.Join(dir, strconv.Itoa(i)), 0o700); err != nil {
+	for index := range maxDirs + 1 {
+		if err := os.Mkdir(filepath.Join(dir, strconv.Itoa(index)), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}

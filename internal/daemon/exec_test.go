@@ -79,9 +79,9 @@ func TestHandleExecPreservesStdoutForBackgroundCommand(t *testing.T) {
 	}
 }
 
-// shellQuote wraps s in single quotes for /bin/sh, escaping any it contains.
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+// shellQuote wraps text in single quotes for /bin/sh, escaping any it contains.
+func shellQuote(text string) string {
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
 
 // runCatFile writes content to a file and returns what HandleExec streams

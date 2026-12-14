@@ -81,10 +81,10 @@ func (f *fakeRuntime) Shutdown(context.Context) {}
 // The archive route has no size limit of its own, only the body cap.
 func TestRunnerCapsArchiveBody(t *testing.T) {
 	var received atomic.Int64
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n, _ := io.Copy(io.Discard, r.Body)
-		received.Add(n)
-		w.WriteHeader(http.StatusOK)
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		bodyBytes, _ := io.Copy(io.Discard, request.Body)
+		received.Add(bodyBytes)
+		writer.WriteHeader(http.StatusOK)
 	}))
 	defer daemon.Close()
 
@@ -99,17 +99,17 @@ func TestRunnerCapsArchiveBody(t *testing.T) {
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("expected %d, got %d body=%s", http.StatusBadRequest, rr.Code, rr.Body.String())
 	}
-	if n := received.Load(); n > 1024 {
-		t.Fatalf("daemon received %d bytes, past the 1024-byte cap", n)
+	if bodyBytes := received.Load(); bodyBytes > 1024 {
+		t.Fatalf("daemon received %d bytes, past the 1024-byte cap", bodyBytes)
 	}
 }
 
 // Only the runtime itself may call the daemon's volume mount endpoint.
 func TestRunnerDoesNotProxyVolumeMount(t *testing.T) {
 	var received atomic.Int32
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		received.Add(1)
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 	defer daemon.Close()
 
@@ -125,8 +125,8 @@ func TestRunnerDoesNotProxyVolumeMount(t *testing.T) {
 			t.Errorf("POST %s: status %d, want it refused", path, rr.Code)
 		}
 	}
-	if n := received.Load(); n != 0 {
-		t.Fatalf("daemon received %d requests, want none", n)
+	if receivedCount := received.Load(); receivedCount != 0 {
+		t.Fatalf("daemon received %d requests, want none", receivedCount)
 	}
 }
 

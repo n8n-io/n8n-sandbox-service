@@ -34,16 +34,16 @@ func (d *Daemon) resultEvent(spec taskSpec, root *os.Root, msg workerMessage) ta
 		limit = inlineResultMax
 	}
 	if msg.Type == messageTypeError {
-		e := newErrorEvent(spec.TaskID, "user_error", "code execution failed")
-		e.UserError = msg.Error
+		taskError := newErrorEvent(spec.TaskID, "user_error", "code execution failed")
+		taskError.UserError = msg.Error
 		// The error is the outcome, so a missing, large, or invalid
 		// result.json only leaves the result out.
 		if info, err := root.Lstat("result.json"); err == nil && info.Mode().IsRegular() && info.Size() <= limit {
 			if result, err := readResult(root, outputEntry{Path: "result.json", Size: info.Size()}); err == nil {
-				e.Result = result
+				taskError.Result = result
 			}
 		}
-		return e
+		return taskError
 	}
 	outputs, err := collectOutputs(root, d.cfg.Limits)
 	if err != nil {
@@ -75,14 +75,14 @@ func collectOutputs(root *os.Root, limits Limits) ([]outputEntry, error) {
 	for len(dirs) > 0 {
 		dir := dirs[len(dirs)-1]
 		dirs = dirs[:len(dirs)-1]
-		f, err := root.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+		file, err := root.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 		if err != nil {
 			return nil, err
 		}
 		// Every entry uses up a file or a directory, so reading one more than
 		// both remaining budgets is enough to detect overflow.
-		children, err := f.ReadDir(limits.Files - len(entries) + maxDirs - seenDirs + 1)
-		_ = f.Close()
+		children, err := file.ReadDir(limits.Files - len(entries) + maxDirs - seenDirs + 1)
+		_ = file.Close()
 		if err != nil && !errors.Is(err, io.EOF) {
 			return nil, err
 		}
@@ -133,12 +133,12 @@ func inlinedResult(result json.RawMessage) json.RawMessage {
 
 // readResult reads a result.json that must still match its manifest entry and be valid JSON.
 func readResult(root *os.Root, entry outputEntry) (json.RawMessage, error) {
-	f, err := openOutput(root, entry)
+	file, err := openOutput(root, entry)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, entry.Size+1))
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, entry.Size+1))
 	if err != nil || int64(len(data)) != entry.Size || !json.Valid(data) {
 		return nil, errInvalidResult
 	}
@@ -148,14 +148,14 @@ func readResult(root *os.Root, entry outputEntry) (json.RawMessage, error) {
 // openOutput rechecks the file against the manifest without following a final
 // symlink or blocking if the file was replaced by a FIFO.
 func openOutput(root *os.Root, expected outputEntry) (*os.File, error) {
-	f, err := root.OpenFile(expected.Path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	file, err := root.OpenFile(expected.Path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, err
 	}
-	info, err := f.Stat()
+	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() != expected.Size {
-		_ = f.Close()
+		_ = file.Close()
 		return nil, errOutputChanged
 	}
-	return f, nil
+	return file, nil
 }

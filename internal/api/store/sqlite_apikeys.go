@@ -7,29 +7,29 @@ import (
 	"time"
 )
 
-func (s *SQLiteStore) CreateAPIKey(k *APIKey) error {
+func (s *SQLiteStore) CreateAPIKey(apiKey *APIKey) error {
 	var revoked any
-	if k.RevokedAt > 0 {
-		revoked = k.RevokedAt
+	if apiKey.RevokedAt > 0 {
+		revoked = apiKey.RevokedAt
 	}
-	const q = `INSERT INTO api_keys (id, tenant_id, key_hash, prefix, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)`
-	_, err := s.db.Exec(q, k.ID, k.TenantID, k.KeyHash, k.Prefix, k.CreatedAt, revoked)
+	const query = `INSERT INTO api_keys (id, tenant_id, key_hash, prefix, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)`
+	_, err := s.db.Exec(query, apiKey.ID, apiKey.TenantID, apiKey.KeyHash, apiKey.Prefix, apiKey.CreatedAt, revoked)
 	if err != nil {
-		return fmt.Errorf("store: create api key %s: %w", k.ID, err)
+		return fmt.Errorf("store: create api key %s: %w", apiKey.ID, err)
 	}
 	return nil
 }
 
 func (s *SQLiteStore) GetAPIKey(id string) (*APIKey, error) {
 	row := s.db.QueryRow(`SELECT id, tenant_id, key_hash, prefix, created_at, revoked_at FROM api_keys WHERE id = ?`, id)
-	k, err := scanAPIKey(row)
+	apiKey, err := scanAPIKey(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("store: get api key %s: %w", id, err)
 	}
-	return k, nil
+	return apiKey, nil
 }
 
 func (s *SQLiteStore) ListAPIKeysByTenant(tenantID string) ([]*APIKey, error) {
@@ -61,11 +61,11 @@ func (s *SQLiteStore) RevokeAPIKey(id string) error {
 func scanAPIKeyRows(rows *sql.Rows) ([]*APIKey, error) {
 	var out []*APIKey
 	for rows.Next() {
-		k, err := scanAPIKey(rows)
+		apiKey, err := scanAPIKey(rows)
 		if err != nil {
 			return nil, fmt.Errorf("store: scan api key: %w", err)
 		}
-		out = append(out, k)
+		out = append(out, apiKey)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

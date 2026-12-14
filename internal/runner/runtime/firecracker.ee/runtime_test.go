@@ -624,8 +624,8 @@ func TestJailMountsTheRootfsWhereTheSidecarRecordsIt(t *testing.T) {
 	params := testBootParams(rt.config)
 	params.RootfsDrivePath = "/data/rootfs.ext4"
 	rt.deps.loadBootParams = func(string) (*bootParams, error) {
-		p := params
-		return &p, nil
+		paramsCopy := params
+		return &paramsCopy, nil
 	}
 
 	var prepareScript, cleanupScript string
@@ -720,8 +720,8 @@ func TestProcessGroupKillSkipsAReapedPid(t *testing.T) {
 }
 
 func TestProbeDaemonRejectsUnhealthyStatus(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.NotFound(w, nil)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		http.NotFound(writer, nil)
 	}))
 	defer server.Close()
 
@@ -765,18 +765,18 @@ type redirectingDaemon struct {
 
 func newRedirectingDaemon(t *testing.T) *redirectingDaemon {
 	t.Helper()
-	d := &redirectingDaemon{}
+	redirector := &redirectingDaemon{}
 	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		d.targetHits.Add(1)
+		redirector.targetHits.Add(1)
 	}))
 	t.Cleanup(target.Close)
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		d.daemonHits.Add(1)
-		http.Redirect(w, r, target.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, httpRequest *http.Request) {
+		redirector.daemonHits.Add(1)
+		http.Redirect(writer, httpRequest, target.URL+httpRequest.URL.Path, http.StatusTemporaryRedirect)
 	}))
 	t.Cleanup(daemon.Close)
-	d.url = daemon.URL
-	return d
+	redirector.url = daemon.URL
+	return redirector
 }
 
 func (d *redirectingDaemon) assertRefused(t *testing.T) {
@@ -790,13 +790,13 @@ func (d *redirectingDaemon) assertRefused(t *testing.T) {
 }
 
 func TestProbeDaemonRefusesRedirects(t *testing.T) {
-	d := newRedirectingDaemon(t)
+	redirector := newRedirectingDaemon(t)
 
-	err := probeDaemon(context.Background(), d.url, time.Nanosecond)
+	err := probeDaemon(context.Background(), redirector.url, time.Nanosecond)
 	if err == nil || !strings.Contains(err.Error(), "did not become healthy") {
 		t.Fatalf("probeDaemon() error = %v, want the daemon's 307 read as unhealthy", err)
 	}
-	d.assertRefused(t)
+	redirector.assertRefused(t)
 }
 
 func TestStartCommandRunsInOwnProcessGroup(t *testing.T) {

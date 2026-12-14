@@ -19,19 +19,19 @@ import (
 func dedicatedMetricsSetup(t *testing.T) http.Handler {
 	t.Helper()
 
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { sqlite.Close() })
 
 	rec := metrics.NewAPIRecorder(true)
-	gateway, err := NewGatewayRouter(s, &config.APIConfig{
+	gateway, err := NewGatewayRouter(sqlite, &config.APIConfig{
 		APIKeys:           map[string]struct{}{"public-key": {}},
 		MaxFileBytes:      1024,
 		ListenAddr:        ":8080",
 		MetricsListenAddr: ":9100",
-	}, registry.New(45*time.Second), rec, NewActivityRecorder(s, nil))
+	}, registry.New(45*time.Second), rec, NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}

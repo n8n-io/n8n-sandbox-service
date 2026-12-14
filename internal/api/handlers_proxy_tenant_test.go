@@ -16,22 +16,22 @@ import (
 // code looks right.
 func TestTenantCannotProxyToOtherTenantSandbox(t *testing.T) {
 	var upstreamHits atomic.Int64
-	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		upstreamHits.Add(1)
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"ok":true}`))
+		writer.WriteHeader(http.StatusOK)
+		_, _ = writer.Write([]byte(`{"ok":true}`))
 	}))
 	defer runner.Close()
 
-	router, s := newTestGateway(t, "admin-key")
-	a := mintTenantKey(t, router, `{"name":"a"}`)
-	b := mintTenantKey(t, router, `{"name":"b"}`)
-	keyA, keyB := a.Key.APIKey, b.Key.APIKey
+	router, sandboxStore := newTestGateway(t, "admin-key")
+	tenantA := mintTenantKey(t, router, `{"name":"a"}`)
+	tenantB := mintTenantKey(t, router, `{"name":"b"}`)
+	keyA, keyB := tenantA.Key.APIKey, tenantB.Key.APIKey
 
 	sid := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: 1,
-		TenantID: a.Tenant.ID, RunnerHTTPBase: runner.URL,
+		TenantID: tenantA.Tenant.ID, RunnerHTTPBase: runner.URL,
 		Kind: store.KindGeneral,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)

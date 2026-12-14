@@ -15,12 +15,12 @@ import (
 
 func newSQLiteSharedVolumes(t *testing.T) *SQLiteStore {
 	t.Helper()
-	s, err := New(":memory:")
+	sharedVolumes, err := New(":memory:")
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
+	t.Cleanup(func() { _ = sharedVolumes.Close() })
+	return sharedVolumes
 }
 
 // randomSHA256 keeps rows of tests that share a Postgres database apart.
@@ -45,19 +45,19 @@ const (
 	lapsedLease = -time.Minute
 )
 
-func startPublish(t *testing.T, s SharedVolumes, row *SharedVolume, lease time.Duration) {
+func startPublish(t *testing.T, sharedVolumes SharedVolumes, row *SharedVolume, lease time.Duration) {
 	t.Helper()
-	if live, err := s.StartSharedVolumePublish(context.Background(), row, lease, testMaxLive); err != nil || live != nil {
+	if live, err := sharedVolumes.StartSharedVolumePublish(context.Background(), row, lease, testMaxLive); err != nil || live != nil {
 		t.Fatalf("start = %+v, %v; want nil, nil", live, err)
 	}
 }
 
-func publishReady(t *testing.T, s SharedVolumes, sha, name string) *SharedVolume {
+func publishReady(t *testing.T, sharedVolumes SharedVolumes, sha, name string) *SharedVolume {
 	t.Helper()
 	row := publishingRow(sha, name)
-	startPublish(t, s, row, testLease)
+	startPublish(t, sharedVolumes, row, testLease)
 	row.TarBytes, row.TarEntries, row.TarContentBytes, row.TarDecompressedBytes = 10240, 3, 12, 10240
-	if finished, err := s.FinishSharedVolumePublish(context.Background(), row); err != nil || !finished {
+	if finished, err := sharedVolumes.FinishSharedVolumePublish(context.Background(), row); err != nil || !finished {
 		t.Fatalf("finish = %v, %v; want true", finished, err)
 	}
 	return row
@@ -148,44 +148,44 @@ func TestSharedVolumesLimit(t *testing.T) {
 }
 
 // testSharedVolumes runs against both backends.
-func testSharedVolumes(t *testing.T, s SharedVolumes) {
+func testSharedVolumes(t *testing.T, sharedVolumes SharedVolumes) {
 	ctx := context.Background()
 
 	t.Run("start, renew, finish, get and list", func(t *testing.T) {
 		sha, name := randomSHA256(), randomVolumeName()
 		row := publishingRow(sha, name)
-		startPublish(t, s, row, testLease)
+		startPublish(t, sharedVolumes, row, testLease)
 		if row.State != SharedVolumePublishing || row.CreatedAt == 0 || row.LeaseUntil != row.CreatedAt+60 {
 			t.Fatalf("started row = %+v; want publishing, with a lease a minute from its start", row)
 		}
-		got, err := s.GetLiveSharedVolume(ctx, sha)
+		got, err := sharedVolumes.GetLiveSharedVolume(ctx, sha)
 		if err != nil || got == nil || *got != *row {
 			t.Fatalf("get publishing = %+v, %v; want %+v", got, err, row)
 		}
-		if listed, err := s.ListReadySharedVolumes(ctx, name); err != nil || len(listed) != 0 {
+		if listed, err := sharedVolumes.ListReadySharedVolumes(ctx, name); err != nil || len(listed) != 0 {
 			t.Fatalf("list before ready = %v, %v; want none", listed, err)
 		}
-		if renewed, err := s.RenewSharedVolumePublish(ctx, row.ID, 2*testLease); err != nil || !renewed {
+		if renewed, err := sharedVolumes.RenewSharedVolumePublish(ctx, row.ID, 2*testLease); err != nil || !renewed {
 			t.Fatalf("renew = %v, %v; want true", renewed, err)
 		}
 		row.TarBytes, row.TarEntries, row.TarContentBytes, row.TarDecompressedBytes = 10240, 3, 12, 10240
 		row.ImageBytes, row.ImageSHA256 = 4096, randomSHA256()
-		if finished, err := s.FinishSharedVolumePublish(ctx, row); err != nil || !finished {
+		if finished, err := sharedVolumes.FinishSharedVolumePublish(ctx, row); err != nil || !finished {
 			t.Fatalf("finish = %v, %v; want true", finished, err)
 		}
 		if row.State != SharedVolumeReady || row.ReadyAt < row.CreatedAt || row.UpdatedAt != row.ReadyAt || row.LeaseUntil != 0 {
 			t.Fatalf("finished row = %+v; want ready, at a time the database set", row)
 		}
-		if got, err = s.GetLiveSharedVolume(ctx, sha); err != nil || got == nil || *got != *row {
+		if got, err = sharedVolumes.GetLiveSharedVolume(ctx, sha); err != nil || got == nil || *got != *row {
 			t.Fatalf("get ready = %+v, %v; want %+v", got, err, row)
 		}
-		if renewed, err := s.RenewSharedVolumePublish(ctx, row.ID, testLease); err != nil || renewed {
+		if renewed, err := sharedVolumes.RenewSharedVolumePublish(ctx, row.ID, testLease); err != nil || renewed {
 			t.Fatalf("renew of a ready row = %v, %v; want false", renewed, err)
 		}
-		if failed, err := s.FailSharedVolumePublish(ctx, row.ID); err != nil || failed {
+		if failed, err := sharedVolumes.FailSharedVolumePublish(ctx, row.ID); err != nil || failed {
 			t.Fatalf("fail of a ready row = %v, %v; want false", failed, err)
 		}
-		listed, err := s.ListReadySharedVolumes(ctx, name)
+		listed, err := sharedVolumes.ListReadySharedVolumes(ctx, name)
 		if err != nil || len(listed) != 1 || listed[0].ID != row.ID {
 			t.Fatalf("list by name = %v, %v; want the row", listed, err)
 		}
@@ -193,27 +193,27 @@ func testSharedVolumes(t *testing.T, s SharedVolumes) {
 
 	t.Run("a live digest or name is refused", func(t *testing.T) {
 		sha, name := randomSHA256(), randomVolumeName()
-		ready := publishReady(t, s, sha, name)
-		live, err := s.StartSharedVolumePublish(ctx, publishingRow(sha, ""), testLease, testMaxLive)
+		ready := publishReady(t, sharedVolumes, sha, name)
+		live, err := sharedVolumes.StartSharedVolumePublish(ctx, publishingRow(sha, ""), testLease, testMaxLive)
 		if !errors.Is(err, ErrSharedVolumeDigestLive) || live == nil || live.ID != ready.ID {
 			t.Fatalf("start of a ready digest = %v, %v; want ErrSharedVolumeDigestLive with the row", live, err)
 		}
 		// Both indexes refuse it; the digest's row answers.
-		live, err = s.StartSharedVolumePublish(ctx, publishingRow(sha, name), testLease, testMaxLive)
+		live, err = sharedVolumes.StartSharedVolumePublish(ctx, publishingRow(sha, name), testLease, testMaxLive)
 		if !errors.Is(err, ErrSharedVolumeDigestLive) || live == nil || live.ID != ready.ID {
 			t.Fatalf("start of a ready digest under its name = %v, %v; want ErrSharedVolumeDigestLive with the row", live, err)
 		}
-		if _, err := s.StartSharedVolumePublish(ctx, publishingRow(randomSHA256(), name), testLease, testMaxLive); !errors.Is(err, ErrSharedVolumeNameTaken) {
+		if _, err := sharedVolumes.StartSharedVolumePublish(ctx, publishingRow(randomSHA256(), name), testLease, testMaxLive); !errors.Is(err, ErrSharedVolumeNameTaken) {
 			t.Fatalf("start of a taken name = %v, want ErrSharedVolumeNameTaken", err)
 		}
 
 		publishing := publishingRow(randomSHA256(), randomVolumeName())
-		startPublish(t, s, publishing, testLease)
-		live, err = s.StartSharedVolumePublish(ctx, publishingRow(publishing.SHA256, ""), testLease, testMaxLive)
+		startPublish(t, sharedVolumes, publishing, testLease)
+		live, err = sharedVolumes.StartSharedVolumePublish(ctx, publishingRow(publishing.SHA256, ""), testLease, testMaxLive)
 		if !errors.Is(err, ErrSharedVolumeDigestLive) || live == nil || live.State != SharedVolumePublishing {
 			t.Fatalf("start of a publishing digest = %v, %v; want ErrSharedVolumeDigestLive", live, err)
 		}
-		if _, err := s.StartSharedVolumePublish(ctx, publishingRow(randomSHA256(), publishing.Name), testLease, testMaxLive); !errors.Is(err, ErrSharedVolumeNameTaken) {
+		if _, err := sharedVolumes.StartSharedVolumePublish(ctx, publishingRow(randomSHA256(), publishing.Name), testLease, testMaxLive); !errors.Is(err, ErrSharedVolumeNameTaken) {
 			t.Fatalf("start of a publishing name = %v, want ErrSharedVolumeNameTaken", err)
 		}
 	})
@@ -221,147 +221,147 @@ func testSharedVolumes(t *testing.T, s SharedVolumes) {
 	t.Run("a lapsed lease is taken over", func(t *testing.T) {
 		name := randomVolumeName()
 		lapsed := publishingRow(randomSHA256(), name)
-		startPublish(t, s, lapsed, lapsedLease)
-		if got, err := s.GetLiveSharedVolume(ctx, lapsed.SHA256); err != nil || got != nil {
+		startPublish(t, sharedVolumes, lapsed, lapsedLease)
+		if got, err := sharedVolumes.GetLiveSharedVolume(ctx, lapsed.SHA256); err != nil || got != nil {
 			t.Fatalf("get of a lapsed publish = %+v, %v; want nil", got, err)
 		}
-		startPublish(t, s, publishingRow(lapsed.SHA256, name), testLease)
-		if renewed, err := s.RenewSharedVolumePublish(ctx, lapsed.ID, testLease); err != nil || renewed {
+		startPublish(t, sharedVolumes, publishingRow(lapsed.SHA256, name), testLease)
+		if renewed, err := sharedVolumes.RenewSharedVolumePublish(ctx, lapsed.ID, testLease); err != nil || renewed {
 			t.Fatalf("renew of the lapsed row = %v, %v; want false", renewed, err)
 		}
-		if finished, err := s.FinishSharedVolumePublish(ctx, lapsed); err != nil || finished {
+		if finished, err := sharedVolumes.FinishSharedVolumePublish(ctx, lapsed); err != nil || finished {
 			t.Fatalf("finish of the lapsed row = %v, %v; want false", finished, err)
 		}
-		if failed, err := s.FailSharedVolumePublish(ctx, lapsed.ID); err != nil || !failed {
+		if failed, err := sharedVolumes.FailSharedVolumePublish(ctx, lapsed.ID); err != nil || !failed {
 			t.Fatalf("fail of the lapsed row = %v, %v; want true: it is failed", failed, err)
 		}
 
 		// Another digest under a lapsed publish's name.
 		byName := publishingRow(randomSHA256(), randomVolumeName())
-		startPublish(t, s, byName, lapsedLease)
-		startPublish(t, s, publishingRow(randomSHA256(), byName.Name), testLease)
-		if renewed, err := s.RenewSharedVolumePublish(ctx, byName.ID, testLease); err != nil || renewed {
+		startPublish(t, sharedVolumes, byName, lapsedLease)
+		startPublish(t, sharedVolumes, publishingRow(randomSHA256(), byName.Name), testLease)
+		if renewed, err := sharedVolumes.RenewSharedVolumePublish(ctx, byName.ID, testLease); err != nil || renewed {
 			t.Fatalf("renew of the row whose name was taken over = %v, %v; want false", renewed, err)
 		}
 	})
 
 	t.Run("naming a ready volume", func(t *testing.T) {
-		unnamed := publishReady(t, s, randomSHA256(), "")
-		other := publishReady(t, s, randomSHA256(), randomVolumeName())
-		if _, err := s.NameReadySharedVolume(ctx, unnamed.ID, other.Name); !errors.Is(err, ErrSharedVolumeNameTaken) {
+		unnamed := publishReady(t, sharedVolumes, randomSHA256(), "")
+		other := publishReady(t, sharedVolumes, randomSHA256(), randomVolumeName())
+		if _, err := sharedVolumes.NameReadySharedVolume(ctx, unnamed.ID, other.Name); !errors.Is(err, ErrSharedVolumeNameTaken) {
 			t.Fatalf("name with a taken name = %v, want ErrSharedVolumeNameTaken", err)
 		}
-		if _, err := s.NameReadySharedVolume(ctx, unnamed.ID, ""); !errors.Is(err, ErrSharedVolumeNameEmpty) {
+		if _, err := sharedVolumes.NameReadySharedVolume(ctx, unnamed.ID, ""); !errors.Is(err, ErrSharedVolumeNameEmpty) {
 			t.Fatalf("name with an empty name = %v, want ErrSharedVolumeNameEmpty", err)
 		}
 		name := randomVolumeName()
-		if stored, err := s.NameReadySharedVolume(ctx, unnamed.ID, name); err != nil || stored != name {
+		if stored, err := sharedVolumes.NameReadySharedVolume(ctx, unnamed.ID, name); err != nil || stored != name {
 			t.Fatalf("name = %q, %v; want %q", stored, err, name)
 		}
-		if stored, err := s.NameReadySharedVolume(ctx, unnamed.ID, randomVolumeName()); err != nil || stored != name {
+		if stored, err := sharedVolumes.NameReadySharedVolume(ctx, unnamed.ID, randomVolumeName()); err != nil || stored != name {
 			t.Fatalf("second name = %q, %v; want %q: one name per volume", stored, err, name)
 		}
-		if stored, err := s.NameReadySharedVolume(ctx, uuid.New().String(), randomVolumeName()); err != nil || stored != "" {
+		if stored, err := sharedVolumes.NameReadySharedVolume(ctx, uuid.New().String(), randomVolumeName()); err != nil || stored != "" {
 			t.Fatalf("name of a missing row = %q, %v; want none", stored, err)
 		}
 		publishing := publishingRow(randomSHA256(), "")
-		startPublish(t, s, publishing, testLease)
-		if stored, err := s.NameReadySharedVolume(ctx, publishing.ID, randomVolumeName()); err != nil || stored != "" {
+		startPublish(t, sharedVolumes, publishing, testLease)
+		if stored, err := sharedVolumes.NameReadySharedVolume(ctx, publishing.ID, randomVolumeName()); err != nil || stored != "" {
 			t.Fatalf("name of a publishing row = %q, %v; want none", stored, err)
 		}
-		if got, _ := s.GetLiveSharedVolume(ctx, unnamed.SHA256); got == nil || got.Name != name {
+		if got, _ := sharedVolumes.GetLiveSharedVolume(ctx, unnamed.SHA256); got == nil || got.Name != name {
 			t.Fatalf("get after naming = %+v", got)
 		}
 	})
 
 	t.Run("delete hides a ready volume and frees its name", func(t *testing.T) {
 		name := randomVolumeName()
-		ready := publishReady(t, s, randomSHA256(), name)
-		deleted, err := s.MarkSharedVolumeDeleted(ctx, ready.SHA256)
+		ready := publishReady(t, sharedVolumes, randomSHA256(), name)
+		deleted, err := sharedVolumes.MarkSharedVolumeDeleted(ctx, ready.SHA256)
 		if err != nil || deleted == nil || deleted.State != SharedVolumeDeleted || deleted.ID != ready.ID {
 			t.Fatalf("delete = %+v, %v; want the row, deleted", deleted, err)
 		}
-		if got, err := s.GetLiveSharedVolume(ctx, ready.SHA256); err != nil || got != nil {
+		if got, err := sharedVolumes.GetLiveSharedVolume(ctx, ready.SHA256); err != nil || got != nil {
 			t.Fatalf("get after delete = %+v, %v; want nil", got, err)
 		}
-		if again, err := s.MarkSharedVolumeDeleted(ctx, ready.SHA256); err != nil || again != nil {
+		if again, err := sharedVolumes.MarkSharedVolumeDeleted(ctx, ready.SHA256); err != nil || again != nil {
 			t.Fatalf("second delete = %+v, %v; want nil", again, err)
 		}
-		startPublish(t, s, publishingRow(randomSHA256(), name), testLease)
-		startPublish(t, s, publishingRow(ready.SHA256, ""), testLease)
+		startPublish(t, sharedVolumes, publishingRow(randomSHA256(), name), testLease)
+		startPublish(t, sharedVolumes, publishingRow(ready.SHA256, ""), testLease)
 	})
 
 	t.Run("delete leaves a publishing volume, and fails a lapsed one", func(t *testing.T) {
 		publishing := publishingRow(randomSHA256(), "")
-		startPublish(t, s, publishing, testLease)
-		got, err := s.MarkSharedVolumeDeleted(ctx, publishing.SHA256)
+		startPublish(t, sharedVolumes, publishing, testLease)
+		got, err := sharedVolumes.MarkSharedVolumeDeleted(ctx, publishing.SHA256)
 		if err != nil || got == nil || got.State != SharedVolumePublishing {
 			t.Fatalf("delete while publishing = %+v, %v; want the publishing row", got, err)
 		}
 		lapsed := publishingRow(randomSHA256(), "")
-		startPublish(t, s, lapsed, lapsedLease)
-		if got, err := s.MarkSharedVolumeDeleted(ctx, lapsed.SHA256); err != nil || got != nil {
+		startPublish(t, sharedVolumes, lapsed, lapsedLease)
+		if got, err := sharedVolumes.MarkSharedVolumeDeleted(ctx, lapsed.SHA256); err != nil || got != nil {
 			t.Fatalf("delete after the lease ended = %+v, %v; want nil", got, err)
 		}
-		if failed, err := s.FailSharedVolumePublish(ctx, lapsed.ID); err != nil || !failed {
+		if failed, err := sharedVolumes.FailSharedVolumePublish(ctx, lapsed.ID); err != nil || !failed {
 			t.Fatalf("the lapsed row is failed = %v, %v; want true", failed, err)
 		}
 	})
 
 	t.Run("purge takes failed and deleted rows only", func(t *testing.T) {
-		ready := publishReady(t, s, randomSHA256(), "")
-		if purged, err := s.PurgeSharedVolume(ctx, ready.ID); err != nil || purged {
+		ready := publishReady(t, sharedVolumes, randomSHA256(), "")
+		if purged, err := sharedVolumes.PurgeSharedVolume(ctx, ready.ID); err != nil || purged {
 			t.Fatalf("purge of a ready row = %v, %v; want false", purged, err)
 		}
-		if _, err := s.MarkSharedVolumeDeleted(ctx, ready.SHA256); err != nil {
+		if _, err := sharedVolumes.MarkSharedVolumeDeleted(ctx, ready.SHA256); err != nil {
 			t.Fatal(err)
 		}
-		if purged, err := s.PurgeSharedVolume(ctx, ready.ID); err != nil || !purged {
+		if purged, err := sharedVolumes.PurgeSharedVolume(ctx, ready.ID); err != nil || !purged {
 			t.Fatalf("purge of a deleted row = %v, %v; want true", purged, err)
 		}
-		if purged, err := s.PurgeSharedVolume(ctx, ready.ID); err != nil || purged {
+		if purged, err := sharedVolumes.PurgeSharedVolume(ctx, ready.ID); err != nil || purged {
 			t.Fatalf("second purge = %v, %v; want false", purged, err)
 		}
 		publishing := publishingRow(randomSHA256(), "")
-		startPublish(t, s, publishing, testLease)
-		if purged, err := s.PurgeSharedVolume(ctx, publishing.ID); err != nil || purged {
+		startPublish(t, sharedVolumes, publishing, testLease)
+		if purged, err := sharedVolumes.PurgeSharedVolume(ctx, publishing.ID); err != nil || purged {
 			t.Fatalf("purge of a publishing row = %v, %v; want false", purged, err)
 		}
-		if failed, err := s.FailSharedVolumePublish(ctx, publishing.ID); err != nil || !failed {
+		if failed, err := sharedVolumes.FailSharedVolumePublish(ctx, publishing.ID); err != nil || !failed {
 			t.Fatalf("fail = %v, %v; want true", failed, err)
 		}
-		if purged, err := s.PurgeSharedVolume(ctx, publishing.ID); err != nil || !purged {
+		if purged, err := sharedVolumes.PurgeSharedVolume(ctx, publishing.ID); err != nil || !purged {
 			t.Fatalf("purge of a failed row = %v, %v; want true", purged, err)
 		}
 	})
 
 	t.Run("the sweep fails lapsed leases and lists what may be purged", func(t *testing.T) {
 		lapsed := publishingRow(randomSHA256(), "")
-		startPublish(t, s, lapsed, lapsedLease)
+		startPublish(t, sharedVolumes, lapsed, lapsedLease)
 		live := publishingRow(randomSHA256(), "")
-		startPublish(t, s, live, testLease)
-		ready := publishReady(t, s, randomSHA256(), "")
-		deleted := publishReady(t, s, randomSHA256(), "")
-		if _, err := s.MarkSharedVolumeDeleted(ctx, deleted.SHA256); err != nil {
+		startPublish(t, sharedVolumes, live, testLease)
+		ready := publishReady(t, sharedVolumes, randomSHA256(), "")
+		deleted := publishReady(t, sharedVolumes, randomSHA256(), "")
+		if _, err := sharedVolumes.MarkSharedVolumeDeleted(ctx, deleted.SHA256); err != nil {
 			t.Fatal(err)
 		}
 		failed := publishingRow(randomSHA256(), "")
-		startPublish(t, s, failed, testLease)
-		if ok, err := s.FailSharedVolumePublish(ctx, failed.ID); err != nil || !ok {
+		startPublish(t, sharedVolumes, failed, testLease)
+		if ok, err := sharedVolumes.FailSharedVolumePublish(ctx, failed.ID); err != nil || !ok {
 			t.Fatalf("fail = %v, %v", ok, err)
 		}
 
-		count, err := s.FailLapsedSharedVolumePublishes(ctx)
+		count, err := sharedVolumes.FailLapsedSharedVolumePublishes(ctx)
 		if err != nil || count < 1 {
 			t.Fatalf("FailLapsedSharedVolumePublishes() = %d, %v; want the lapsed row at least", count, err)
 		}
-		if got, err := s.GetLiveSharedVolume(ctx, live.SHA256); err != nil || got == nil || got.State != SharedVolumePublishing {
+		if got, err := sharedVolumes.GetLiveSharedVolume(ctx, live.SHA256); err != nil || got == nil || got.State != SharedVolumePublishing {
 			t.Fatalf("the row with a live lease = %+v, %v; want it publishing", got, err)
 		}
 
 		purgeable := func(minAge time.Duration) map[string]bool {
 			t.Helper()
-			rows, err := s.ListPurgeableSharedVolumes(ctx, minAge, SharedVolumePosition{}, 1_000_000)
+			rows, err := sharedVolumes.ListPurgeableSharedVolumes(ctx, minAge, SharedVolumePosition{}, 1_000_000)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -381,14 +381,14 @@ func testSharedVolumes(t *testing.T, s SharedVolumes) {
 			t.Fatalf("purgeable at once = %v; want the deleted and the failed rows", now)
 		}
 		// Pages of one row, each after the last, list every row once.
-		all, err := s.ListPurgeableSharedVolumes(ctx, 0, SharedVolumePosition{}, 1_000_000)
+		all, err := sharedVolumes.ListPurgeableSharedVolumes(ctx, 0, SharedVolumePosition{}, 1_000_000)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var paged []string
 		var after SharedVolumePosition
 		for {
-			page, err := s.ListPurgeableSharedVolumes(ctx, 0, after, 1)
+			page, err := sharedVolumes.ListPurgeableSharedVolumes(ctx, 0, after, 1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -412,11 +412,11 @@ func testSharedVolumes(t *testing.T, s SharedVolumes) {
 	})
 
 	t.Run("list is newest first", func(t *testing.T) {
-		older := publishReady(t, s, randomSHA256(), "")
+		older := publishReady(t, sharedVolumes, randomSHA256(), "")
 		// ready_at counts whole seconds of the database clock.
 		time.Sleep(1100 * time.Millisecond)
-		newer := publishReady(t, s, randomSHA256(), "")
-		listed, err := s.ListReadySharedVolumes(ctx, "")
+		newer := publishReady(t, sharedVolumes, randomSHA256(), "")
+		listed, err := sharedVolumes.ListReadySharedVolumes(ctx, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -449,11 +449,11 @@ func testConcurrentSharedVolumeStarts(t *testing.T, stores []SharedVolumes) {
 	)
 	// Holds every start back until all of them are running.
 	start := make(chan struct{})
-	for _, s := range stores {
+	for _, sharedVolumes := range stores {
 		for range perStore {
 			wait.Go(func() {
 				<-start
-				_, err := s.StartSharedVolumePublish(ctx, publishingRow(sha, ""), testLease, testMaxLive)
+				_, err := sharedVolumes.StartSharedVolumePublish(ctx, publishingRow(sha, ""), testLease, testMaxLive)
 				mutex.Lock()
 				defer mutex.Unlock()
 				switch {

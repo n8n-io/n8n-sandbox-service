@@ -7,7 +7,7 @@ import (
 )
 
 func TestPublic(t *testing.T) {
-	p := New("/healthz", "/metrics")
+	paths := New("/healthz", "/metrics")
 	cases := []struct {
 		method, path string
 		want         bool
@@ -19,9 +19,9 @@ func TestPublic(t *testing.T) {
 		{http.MethodGet, "/sandboxes", false},
 		{http.MethodGet, "/healthz/", false},
 	}
-	for _, c := range cases {
-		if got := p.Public(httptest.NewRequest(c.method, c.path, nil)); got != c.want {
-			t.Errorf("Public(%s %s) = %v, want %v", c.method, c.path, got, c.want)
+	for _, testCase := range cases {
+		if got := paths.Public(httptest.NewRequest(testCase.method, testCase.path, nil)); got != testCase.want {
+			t.Errorf("Public(%s %s) = %v, want %v", testCase.method, testCase.path, got, testCase.want)
 		}
 	}
 }
@@ -38,19 +38,19 @@ func TestRejectOtherMethods(t *testing.T) {
 		{http.MethodPost, "/sandboxes", true},
 		{"FOO", "/sandboxes", true},
 	}
-	for _, c := range cases {
-		t.Run(c.method+" "+c.path, func(t *testing.T) {
+	for _, testCase := range cases {
+		t.Run(testCase.method+" "+testCase.path, func(t *testing.T) {
 			called := false
 			handler := New("/healthz").RejectOtherMethods(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 				called = true
 			}))
 			rr := httptest.NewRecorder()
-			handler.ServeHTTP(rr, httptest.NewRequest(c.method, c.path, nil))
+			handler.ServeHTTP(rr, httptest.NewRequest(testCase.method, testCase.path, nil))
 
-			if called != c.wantNext {
-				t.Fatalf("next called = %v, want %v", called, c.wantNext)
+			if called != testCase.wantNext {
+				t.Fatalf("next called = %v, want %v", called, testCase.wantNext)
 			}
-			if c.wantNext {
+			if testCase.wantNext {
 				return
 			}
 			if rr.Code != http.StatusMethodNotAllowed {

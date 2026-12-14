@@ -28,27 +28,27 @@ func sanitizeError(msg string) string {
 	return msg
 }
 
-func writeError(w http.ResponseWriter, code int, msg string) {
-	writeErrorReason(w, code, msg, "")
+func writeError(writer http.ResponseWriter, code int, msg string) {
+	writeErrorReason(writer, code, msg, "")
 }
 
 // writeErrorReason is writeError with a machine-readable reason in the body.
-func writeErrorReason(w http.ResponseWriter, code int, msg, reason string) {
+func writeErrorReason(writer http.ResponseWriter, code int, msg, reason string) {
 	sanitized := sanitizeError(msg)
 	if sanitized != msg {
 		slog.Debug("sanitized error message", "original", msg, "sanitized", sanitized)
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	if err := json.NewEncoder(w).Encode(APIError{Error: sanitized, Code: code, Reason: reason}); err != nil {
+	writer.Header().Set("Content-Type", "application/json")
+	writer.WriteHeader(code)
+	if err := json.NewEncoder(writer).Encode(APIError{Error: sanitized, Code: code, Reason: reason}); err != nil {
 		slog.Warn("write error response", "err", err)
 	}
 }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
+func writeJSON(writer http.ResponseWriter, code int, value any) {
+	writer.Header().Set("Content-Type", "application/json")
+	writer.WriteHeader(code)
+	if err := json.NewEncoder(writer).Encode(value); err != nil {
 		slog.Warn("write json response", "err", err)
 	}
 }

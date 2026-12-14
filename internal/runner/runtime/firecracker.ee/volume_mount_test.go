@@ -228,19 +228,19 @@ func TestMountVolumeDrives(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var requests atomic.Int32
 			var method, path, contentType, body string
-			daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, httpRequest *http.Request) {
 				if requests.Add(1) > 1 {
 					t.Error("request was retried")
 				}
-				method, path, contentType = r.Method, r.URL.Path, r.Header.Get("Content-Type")
-				b, _ := io.ReadAll(r.Body)
-				body = string(b)
+				method, path, contentType = httpRequest.Method, httpRequest.URL.Path, httpRequest.Header.Get("Content-Type")
+				bodyBytes, _ := io.ReadAll(httpRequest.Body)
+				body = string(bodyBytes)
 				if tt.status == http.StatusTemporaryRedirect {
-					http.Redirect(w, r, "/elsewhere", tt.status)
+					http.Redirect(writer, httpRequest, "/elsewhere", tt.status)
 					return
 				}
-				w.WriteHeader(tt.status)
-				_, _ = io.WriteString(w, tt.answer)
+				writer.WriteHeader(tt.status)
+				_, _ = io.WriteString(writer, tt.answer)
 			}))
 			defer daemon.Close()
 

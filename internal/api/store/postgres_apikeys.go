@@ -7,29 +7,29 @@ import (
 	"time"
 )
 
-func (s *PostgresStore) CreateAPIKey(k *APIKey) error {
+func (s *PostgresStore) CreateAPIKey(apiKey *APIKey) error {
 	var revoked any
-	if k.RevokedAt > 0 {
-		revoked = k.RevokedAt
+	if apiKey.RevokedAt > 0 {
+		revoked = apiKey.RevokedAt
 	}
-	const q = `INSERT INTO api_keys (id, tenant_id, key_hash, prefix, created_at, revoked_at) VALUES ($1, $2, $3, $4, $5, $6)`
-	_, err := s.db.Exec(q, k.ID, k.TenantID, k.KeyHash, k.Prefix, k.CreatedAt, revoked)
+	const query = `INSERT INTO api_keys (id, tenant_id, key_hash, prefix, created_at, revoked_at) VALUES ($1, $2, $3, $4, $5, $6)`
+	_, err := s.db.Exec(query, apiKey.ID, apiKey.TenantID, apiKey.KeyHash, apiKey.Prefix, apiKey.CreatedAt, revoked)
 	if err != nil {
-		return fmt.Errorf("store: create api key %s: %w", k.ID, err)
+		return fmt.Errorf("store: create api key %s: %w", apiKey.ID, err)
 	}
 	return nil
 }
 
 func (s *PostgresStore) GetAPIKey(id string) (*APIKey, error) {
 	row := s.db.QueryRow(`SELECT id, tenant_id, key_hash, prefix, created_at, revoked_at FROM api_keys WHERE id = $1`, id)
-	k, err := scanAPIKey(row)
+	apiKey, err := scanAPIKey(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("store: get api key %s: %w", id, err)
 	}
-	return k, nil
+	return apiKey, nil
 }
 
 func (s *PostgresStore) ListAPIKeysByTenant(tenantID string) ([]*APIKey, error) {

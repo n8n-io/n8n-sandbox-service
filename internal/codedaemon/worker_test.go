@@ -25,9 +25,9 @@ func testDaemon(t *testing.T, cfg Config) *Daemon {
 		cfg.RuntimeCommand = []string{os.Args[0], "-test.run=^TestRuntimeFixture$", "--", "runtime-fixture"}
 	}
 	cfg.AllowLocalClients = true
-	d := New(cfg)
-	t.Cleanup(d.Close)
-	return d
+	daemon := New(cfg)
+	t.Cleanup(daemon.Close)
+	return daemon
 }
 
 func TestRuntimeFixture(t *testing.T) {
@@ -43,37 +43,37 @@ func TestRuntimeFixture(t *testing.T) {
 	if os.Args[len(os.Args)-1] != "runtime-fixture" {
 		return
 	}
-	f := os.NewFile(3, "control")
-	defer f.Close()
-	enc, dec := json.NewEncoder(f), json.NewDecoder(f)
+	file := os.NewFile(3, "control")
+	defer file.Close()
+	enc, dec := json.NewEncoder(file), json.NewDecoder(file)
 	if enc.Encode(workerMessage{Type: "ready"}) != nil {
 		return
 	}
 	for {
-		var m workerMessage
-		if dec.Decode(&m) != nil {
+		var message workerMessage
+		if dec.Decode(&message) != nil {
 			return
 		}
-		if m.Type == "cancel" {
+		if message.Type == "cancel" {
 			reply := "cancelled"
-			if m.TaskID == "finish-on-cancel" {
+			if message.TaskID == "finish-on-cancel" {
 				reply = "done"
 			}
-			if enc.Encode(workerMessage{Type: reply, TaskID: m.TaskID}) != nil {
+			if enc.Encode(workerMessage{Type: reply, TaskID: message.TaskID}) != nil {
 				return
 			}
 			continue
 		}
-		if m.Type != "start" {
+		if message.Type != "start" {
 			os.Exit(2)
 		}
-		if m.TaskID == "largest" || m.TaskID == "oversized" {
+		if message.TaskID == "largest" || message.TaskID == "oversized" {
 			// Pad the error so the message, with its newline, is exactly
 			// maxControlMessage bytes, or one byte more.
-			msg := workerMessage{Type: "error", TaskID: m.TaskID, Error: json.RawMessage(`""`)}
-			b, _ := json.Marshal(msg)
-			pad := maxControlMessage - len(b) - 1
-			if m.TaskID == "oversized" {
+			msg := workerMessage{Type: "error", TaskID: message.TaskID, Error: json.RawMessage(`""`)}
+			encoded, _ := json.Marshal(msg)
+			pad := maxControlMessage - len(encoded) - 1
+			if message.TaskID == "oversized" {
 				pad++
 			}
 			msg.Error = json.RawMessage(`"` + strings.Repeat("x", pad) + `"`)
@@ -82,63 +82,63 @@ func TestRuntimeFixture(t *testing.T) {
 			}
 			continue
 		}
-		if m.TaskID == "user-error" {
+		if message.TaskID == "user-error" {
 			// A runtime keeps console output in result.json, also on a user error.
-			if os.WriteFile(filepath.Join(m.Dir, "out", "result.json"), []byte(`{"console":["before throw"]}`), 0o600) != nil ||
-				enc.Encode(workerMessage{Type: "error", TaskID: m.TaskID, Error: json.RawMessage(`{"message":"boom","timeoutMs":60000}`)}) != nil {
+			if os.WriteFile(filepath.Join(message.Dir, "out", "result.json"), []byte(`{"console":["before throw"]}`), 0o600) != nil ||
+				enc.Encode(workerMessage{Type: "error", TaskID: message.TaskID, Error: json.RawMessage(`{"message":"boom","timeoutMs":60000}`)}) != nil {
 				os.Exit(2)
 			}
 			continue
 		}
-		if m.TaskID == "no-outputs" {
-			if enc.Encode(workerMessage{Type: "done", TaskID: m.TaskID}) != nil {
+		if message.TaskID == "no-outputs" {
+			if enc.Encode(workerMessage{Type: "done", TaskID: message.TaskID}) != nil {
 				os.Exit(2)
 			}
 			continue
 		}
-		if m.TaskID == "quiet" {
+		if message.TaskID == "quiet" {
 			time.Sleep(heartbeatInterval + 250*time.Millisecond)
 		}
-		if m.TaskID == "hang" {
+		if message.TaskID == "hang" {
 			time.Sleep(time.Minute)
 		}
-		if m.TaskID == "pending" || m.TaskID == "cooperative" || m.TaskID == "finish-on-cancel" {
+		if message.TaskID == "pending" || message.TaskID == "cooperative" || message.TaskID == "finish-on-cancel" {
 			continue
 		}
 		_, _ = os.Stdout.WriteString("raw-runtime-stdout\n")
 		_, _ = os.Stderr.WriteString("raw-runtime-stderr\n")
-		input, err := os.ReadFile(filepath.Join(m.Dir, "in", "bin", "0"))
+		input, err := os.ReadFile(filepath.Join(message.Dir, "in", "bin", "0"))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			os.Exit(2)
 		}
-		if m.TaskID == "hang-with-child" {
+		if message.TaskID == "hang-with-child" {
 			child := exec.Command(os.Args[0], "-test.run=^TestRuntimeFixture$", "--", string(input), "runtime-child")
-			child.ExtraFiles = []*os.File{f}
+			child.ExtraFiles = []*os.File{file}
 			_ = child.Run()
 			os.Exit(2)
 		}
-		result, _ := json.Marshal([]string{strconv.Itoa(os.Getpid()), m.TaskID, string(input)})
-		if os.WriteFile(filepath.Join(m.Dir, "out", "result.json"), result, 0o600) != nil ||
-			enc.Encode(workerMessage{Type: "done", TaskID: m.TaskID}) != nil {
+		result, _ := json.Marshal([]string{strconv.Itoa(os.Getpid()), message.TaskID, string(input)})
+		if os.WriteFile(filepath.Join(message.Dir, "out", "result.json"), result, 0o600) != nil ||
+			enc.Encode(workerMessage{Type: "done", TaskID: message.TaskID}) != nil {
 			os.Exit(2)
 		}
-		if m.TaskID == "exit-after-result" {
+		if message.TaskID == "exit-after-result" {
 			os.Exit(3)
 		}
 	}
 }
 
 func TestWorkerExitPreservesResult(t *testing.T) {
-	d := testDaemon(t, Config{})
+	daemon := testDaemon(t, Config{})
 	req := taskRequest(t, `{"taskId":"exit-after-result","timeoutMs":60000}`, nil)
-	task, mr := d.admit(httptest.NewRecorder(), req)
+	task, mr := daemon.admit(httptest.NewRecorder(), req)
 	if mr == nil {
 		t.Fatal("request was not admitted")
 	}
-	defer d.releaseLane()
+	defer daemon.releaseLane()
 	defer task.end()
 	spec := task.spec
-	dir, err := d.stageInputs(mr)
+	dir, err := daemon.stageInputs(mr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,19 +147,19 @@ func TestWorkerExitPreservesResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	x, err := d.dispatch(t.Context(), task, dir)
+	taskExecution, err := daemon.dispatch(t.Context(), task, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer x.close()
+	defer taskExecution.close()
 	select {
-	case <-x.worker.done:
+	case <-taskExecution.worker.done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("runtime did not exit")
 	}
 	// The buffered terminal result is still readable after process cleanup.
-	outcome := x.watch(t.Context())
-	done, isDone := d.resultEvent(spec, root, outcome.result).(doneEvent)
+	outcome := taskExecution.watch(t.Context())
+	done, isDone := daemon.resultEvent(spec, root, outcome.result).(doneEvent)
 	if outcome.code != "" || !isDone {
 		t.Fatalf("terminal outcome = %+v", outcome)
 	}
@@ -170,54 +170,54 @@ func TestWorkerExitPreservesResult(t *testing.T) {
 }
 
 func TestStageAndDispatchSharedRuntime(t *testing.T) {
-	d := testDaemon(t, Config{MaxConcurrency: 2})
+	daemon := testDaemon(t, Config{MaxConcurrency: 2})
 	ctx := t.Context()
 	type pending struct {
-		task *admittedTask
-		x    *execution
-		dir  string
+		task          *admittedTask
+		taskExecution *execution
+		dir           string
 	}
 	var tasks []pending
 	for _, id := range []string{"first", "second"} {
-		r := taskRequest(t, `{"taskId":"`+id+`","timeoutMs":60000}`, map[string]string{"bin/0": id})
-		admitted, mr := d.admit(httptest.NewRecorder(), r)
+		request := taskRequest(t, `{"taskId":"`+id+`","timeoutMs":60000}`, map[string]string{"bin/0": id})
+		admitted, mr := daemon.admit(httptest.NewRecorder(), request)
 		if mr == nil {
 			t.Fatal("request was not admitted")
 		}
-		defer d.releaseLane()
-		dir, err := d.stageInputs(mr)
+		defer daemon.releaseLane()
+		dir, err := daemon.stageInputs(mr)
 		if err != nil {
 			t.Fatal(err)
 		}
-		x, err := d.dispatch(ctx, admitted, dir)
+		taskExecution, err := daemon.dispatch(ctx, admitted, dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer x.close()
-		tasks = append(tasks, pending{admitted, x, dir})
+		defer taskExecution.close()
+		tasks = append(tasks, pending{admitted, taskExecution, dir})
 	}
-	if tasks[0].x.worker != tasks[1].x.worker {
+	if tasks[0].taskExecution.worker != tasks[1].taskExecution.worker {
 		t.Fatal("tasks used different workers")
 	}
 	for _, task := range tasks {
 		select {
-		case msg := <-task.x.result:
-			if msg.Type != "done" || msg.TaskID != task.x.id {
+		case msg := <-task.taskExecution.result:
+			if msg.Type != "done" || msg.TaskID != task.taskExecution.id {
 				t.Fatalf("unexpected result: %+v", msg)
 			}
 		case <-time.After(3 * time.Second):
 			t.Fatal("missing runtime result")
 		}
-		b, err := os.ReadFile(filepath.Join(task.dir, "out", "result.json"))
+		content, err := os.ReadFile(filepath.Join(task.dir, "out", "result.json"))
 		var result []string
-		if err != nil || json.Unmarshal(b, &result) != nil || len(result) != 3 || result[1] != task.x.id || result[2] != task.x.id {
-			t.Fatalf("wrong result: %q (%v)", b, err)
+		if err != nil || json.Unmarshal(content, &result) != nil || len(result) != 3 || result[1] != task.taskExecution.id || result[2] != task.taskExecution.id {
+			t.Fatalf("wrong result: %q (%v)", content, err)
 		}
 		if err := os.RemoveAll(task.dir); err != nil {
 			t.Fatal(err)
 		}
 		task.task.end()
-		if _, err := d.tasks.reserve(task.task.spec); !errors.Is(err, errDuplicateTask) {
+		if _, err := daemon.tasks.reserve(task.task.spec); !errors.Is(err, errDuplicateTask) {
 			t.Fatalf("duplicate accepted after cleanup: %v", err)
 		}
 	}
@@ -237,20 +237,20 @@ func TestRuntimeLifecycleFixture(t *testing.T) {
 		_, _ = io.Copy(io.Discard, conn)
 		return
 	}
-	f := os.NewFile(3, "control")
-	defer f.Close()
+	file := os.NewFile(3, "control")
+	defer file.Close()
 	child := exec.Command(os.Args[0], "-test.run=^TestRuntimeLifecycleFixture$", "--", "lifecycle-fixture", "descendant", addr)
-	child.ExtraFiles = []*os.File{f} // keep FD 3 open even if the leader crashes
-	if child.Start() != nil || json.NewEncoder(f).Encode(workerMessage{Type: "ready"}) != nil {
+	child.ExtraFiles = []*os.File{file} // keep FD 3 open even if the leader crashes
+	if child.Start() != nil || json.NewEncoder(file).Encode(workerMessage{Type: "ready"}) != nil {
 		os.Exit(2)
 	}
-	dec := json.NewDecoder(f)
+	dec := json.NewDecoder(file)
 	for {
-		var m workerMessage
-		if dec.Decode(&m) != nil {
+		var message workerMessage
+		if dec.Decode(&message) != nil {
 			return
 		}
-		if m.TaskID == "crash" {
+		if message.TaskID == "crash" {
 			os.Exit(7)
 		}
 	}
@@ -265,10 +265,10 @@ func TestStoppedWorkerFailsPendingTasksAndCleansUpDescendants(t *testing.T) {
 			}
 			defer listener.Close()
 			const timeout = 5 * time.Second
-			d := testDaemon(t, Config{RuntimeCommand: []string{
+			daemon := testDaemon(t, Config{RuntimeCommand: []string{
 				os.Args[0], "-test.run=^TestRuntimeLifecycleFixture$", "--", "lifecycle-fixture", "leader", listener.Addr().String(),
 			}})
-			pending, err := dispatchTask(t.Context(), d, "pending", d.cfg.WorkDir, d.cfg.taskTimeout(0))
+			pending, err := dispatchTask(t.Context(), daemon, "pending", daemon.cfg.WorkDir, daemon.cfg.taskTimeout(0))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -283,13 +283,13 @@ func TestStoppedWorkerFailsPendingTasksAndCleansUpDescendants(t *testing.T) {
 			defer descendant.Close()
 
 			if mode == "crash" {
-				crash, err := dispatchTask(t.Context(), d, "crash", d.cfg.WorkDir, d.cfg.taskTimeout(0))
+				crash, err := dispatchTask(t.Context(), daemon, "crash", daemon.cfg.WorkDir, daemon.cfg.taskTimeout(0))
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer crash.close()
 			} else {
-				go d.Close()
+				go daemon.Close()
 			}
 			select {
 			case _, ok := <-pending.result:
@@ -299,11 +299,11 @@ func TestStoppedWorkerFailsPendingTasksAndCleansUpDescendants(t *testing.T) {
 			case <-time.After(timeout):
 				t.Fatal("pending task was not unblocked")
 			}
-			if _, err := dispatchTask(t.Context(), d, "next", d.cfg.WorkDir, d.cfg.taskTimeout(0)); !errors.Is(err, errWorkerUnavailable) {
+			if _, err := dispatchTask(t.Context(), daemon, "next", daemon.cfg.WorkDir, daemon.cfg.taskTimeout(0)); !errors.Is(err, errWorkerUnavailable) {
 				t.Fatalf("unexpected dispatch error: %v", err)
 			}
 			probe := httptest.NewRecorder()
-			d.Handler().ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+			daemon.Handler().ServeHTTP(probe, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 			if probe.Code != http.StatusServiceUnavailable {
 				t.Fatalf("worker stopped but health probe returned %d", probe.Code)
 			}

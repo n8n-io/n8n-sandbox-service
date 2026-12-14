@@ -31,22 +31,22 @@ type blockingDaemon struct {
 
 func newBlockingDaemon(t *testing.T) *blockingDaemon {
 	t.Helper()
-	d := &blockingDaemon{release: make(chan struct{})}
-	d.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		d.hits.Add(1)
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(startedEvent("exec-1") + "\n"))
-		w.(http.Flusher).Flush()
+	daemon := &blockingDaemon{release: make(chan struct{})}
+	daemon.Server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		daemon.hits.Add(1)
+		writer.Header().Set("Content-Type", "application/x-ndjson")
+		writer.WriteHeader(http.StatusOK)
+		_, _ = writer.Write([]byte(startedEvent("exec-1") + "\n"))
+		writer.(http.Flusher).Flush()
 		select {
-		case <-d.release:
-		case <-r.Context().Done():
+		case <-daemon.release:
+		case <-request.Context().Done():
 		}
 	}))
-	t.Cleanup(d.Close)
+	t.Cleanup(daemon.Close)
 	// Runs before Close, which would otherwise wait on handlers still blocked.
-	t.Cleanup(func() { close(d.release) })
-	return d
+	t.Cleanup(func() { close(daemon.release) })
+	return daemon
 }
 
 func (d *blockingDaemon) waitForHits(t *testing.T, want int64) {
@@ -68,11 +68,11 @@ type limitTestRunner struct {
 
 func newLimitTestRunner(t *testing.T, tune func(*config.Config)) *limitTestRunner {
 	t.Helper()
-	d := newBlockingDaemon(t)
+	daemon := newBlockingDaemon(t)
 	cfg := &config.Config{APIKeys: map[string]struct{}{"k": {}}, MaxFileBytes: 1 << 20}
 	tune(cfg)
 	rec := metrics.NewRunnerRecorder(true)
-	return &limitTestRunner{router: NewRouter(&fakeRuntime{daemonURL: d.URL}, cfg, rec), daemon: d, rec: rec}
+	return &limitTestRunner{router: NewRouter(&fakeRuntime{daemonURL: daemon.URL}, cfg, rec), daemon: daemon, rec: rec}
 }
 
 // authedRequest passes AuthMiddleware the way the API does: with a client
@@ -90,19 +90,19 @@ func (lr *limitTestRunner) call(method, path, body string) *httptest.ResponseRec
 	return rr
 }
 
-// hold starts n requests that stay open in the daemon until the test ends or
+// hold starts count requests that stay open in the daemon until the test ends or
 // the returned func is called, and returns once the daemon has seen them all.
-func (lr *limitTestRunner) hold(t *testing.T, n int, method, path, body string) (release func()) {
+func (lr *limitTestRunner) hold(t *testing.T, count int, method, path, body string) (release func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	before := lr.daemon.hits.Load()
-	for range n {
+	for range count {
 		wg.Go(func() {
 			lr.router.ServeHTTP(httptest.NewRecorder(), authedRequest(ctx, method, path, body))
 		})
 	}
-	lr.daemon.waitForHits(t, before+int64(n))
+	lr.daemon.waitForHits(t, before+int64(count))
 	stop := func() {
 		cancel()
 		wg.Wait()
@@ -112,7 +112,7 @@ func (lr *limitTestRunner) hold(t *testing.T, n int, method, path, body string) 
 }
 
 func TestSandboxLimitRefusesRequestsOverCap(t *testing.T) {
-	lr := newLimitTestRunner(t, func(c *config.Config) { c.MaxInflightPerSandbox = 2 })
+	lr := newLimitTestRunner(t, func(cfg *config.Config) { cfg.MaxInflightPerSandbox = 2 })
 	sandbox := "/sandboxes/" + proxyTestSandboxID
 
 	lr.hold(t, 1, http.MethodPost, sandbox+"/executions", `{"command":"sleep 60"}`)
@@ -156,7 +156,7 @@ func TestSandboxLimitRefusesRequestsOverCap(t *testing.T) {
 // from the sandbox's other requests: it gets through while they fill their
 // limit, and takes none of their slots. Its own limit is bounded.
 func TestSandboxLimitCountsExecutionDeletesApart(t *testing.T) {
-	lr := newLimitTestRunner(t, func(c *config.Config) { c.MaxInflightPerSandbox = 1 })
+	lr := newLimitTestRunner(t, func(cfg *config.Config) { cfg.MaxInflightPerSandbox = 1 })
 	sandbox := "/sandboxes/" + proxyTestSandboxID
 
 	releaseExec := lr.hold(t, 1, http.MethodPost, sandbox+"/executions", `{"command":"sleep 60"}`)
@@ -171,7 +171,7 @@ func TestSandboxLimitCountsExecutionDeletesApart(t *testing.T) {
 }
 
 func TestSandboxLimitOffLeavesExecutionDeletesUnlimited(t *testing.T) {
-	lr := newLimitTestRunner(t, func(c *config.Config) { c.MaxInflightPerSandbox = 0 })
+	lr := newLimitTestRunner(t, func(cfg *config.Config) { cfg.MaxInflightPerSandbox = 0 })
 
 	lr.hold(t, maxExecutionDeletesPerSandbox+1, http.MethodDelete, "/sandboxes/"+proxyTestSandboxID+"/executions/exec-1", "")
 }
@@ -185,10 +185,10 @@ func TestDeleteExecutionGivesUpOnAStalledDaemon(t *testing.T) {
 
 	// A starved daemon never gets as far as sending headers.
 	release := make(chan struct{})
-	daemon := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
 		select {
 		case <-release:
-		case <-r.Context().Done():
+		case <-request.Context().Done():
 		}
 	}))
 	t.Cleanup(daemon.Close)
@@ -214,7 +214,7 @@ func TestDeleteExecutionGivesUpOnAStalledDaemon(t *testing.T) {
 }
 
 func TestSandboxLimitFreesSlotWhenRequestEnds(t *testing.T) {
-	lr := newLimitTestRunner(t, func(c *config.Config) { c.MaxInflightPerSandbox = 1 })
+	lr := newLimitTestRunner(t, func(cfg *config.Config) { cfg.MaxInflightPerSandbox = 1 })
 	sandbox := "/sandboxes/" + proxyTestSandboxID
 
 	release := lr.hold(t, 1, http.MethodPost, sandbox+"/executions", `{"command":"sleep 60"}`)
@@ -228,12 +228,12 @@ func TestSandboxLimitFreesSlotWhenRequestEnds(t *testing.T) {
 // The slot is taken before the wrapped handler runs, and that handler is what
 // wakes a stopped sandbox, so a refused request never costs a wake.
 func TestSandboxLimitRefusesBeforeTheHandlerRuns(t *testing.T) {
-	l := limits.NewKeyedLimiter(1)
-	if !l.TryAcquire(proxyTestSandboxID) {
+	limiter := limits.NewKeyedLimiter(1)
+	if !limiter.TryAcquire(proxyTestSandboxID) {
 		t.Fatal("setup: could not take the only slot")
 	}
 	var calls atomic.Int32
-	handler := sandboxLimit(l, metrics.NewRunnerRecorder(false))(func(http.ResponseWriter, *http.Request) {
+	handler := sandboxLimit(limiter, metrics.NewRunnerRecorder(false))(func(http.ResponseWriter, *http.Request) {
 		calls.Add(1)
 	})
 
@@ -273,10 +273,10 @@ func TestExecProxyRejectsTimeoutAboveMaxWithoutWaking(t *testing.T) {
 }
 
 func TestExecProxyAcceptsTimeoutAtMax(t *testing.T) {
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(startedEvent("exec-1") + "\n" + exitEvent(1) + "\n"))
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "application/x-ndjson")
+		writer.WriteHeader(http.StatusOK)
+		_, _ = writer.Write([]byte(startedEvent("exec-1") + "\n" + exitEvent(1) + "\n"))
 	}))
 	defer daemon.Close()
 	handler := ExecProxyHandler(&fakeRuntime{daemonURL: daemon.URL}, &config.Config{MaxExecTimeout: time.Hour}, metrics.NewRunnerRecorder(false))

@@ -92,8 +92,8 @@ func TestMemoryListReturnsCopiesOrderedByID(t *testing.T) {
 	if len(runners) != 2 || runners[0].ID != "r-a" || runners[1].ID != "r-b" {
 		t.Fatalf("List() = %+v, want r-a then r-b", runners)
 	}
-	if b := runners[1]; b.Healthy || !b.Cordoned || b.CapacityTotal != 10 || b.CapacityUsed != 4 || b.CapacityStopped != 1 {
-		t.Fatalf("List() r-b = %+v, want unhealthy, cordoned, 10/4/1", b)
+	if runner := runners[1]; runner.Healthy || !runner.Cordoned || runner.CapacityTotal != 10 || runner.CapacityUsed != 4 || runner.CapacityStopped != 1 {
+		t.Fatalf("List() r-b = %+v, want unhealthy, cordoned, 10/4/1", runner)
 	}
 	if runners[0].Cordoned {
 		t.Fatalf("List() r-a = %+v, want not cordoned", runners[0])

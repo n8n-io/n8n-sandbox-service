@@ -25,9 +25,9 @@ type codeProxyRoute struct {
 }
 
 // outputFileSuffix returns the path of a task output file after runnerSuffix.
-// It reports false when the task ID or the file path of r is not valid.
-func outputFileSuffix(r *http.Request) (string, bool) {
-	taskID, filePath := r.PathValue("taskId"), r.PathValue("path")
+// It reports false when the task ID or the file path of request is not valid.
+func outputFileSuffix(request *http.Request) (string, bool) {
+	taskID, filePath := request.PathValue("taskId"), request.PathValue("path")
 	if !codetask.ValidTaskID(taskID) || !codetask.ValidFilePath(filePath) {
 		return "", false
 	}
@@ -36,62 +36,62 @@ func outputFileSuffix(r *http.Request) (string, bool) {
 
 // codeSandboxProxyHandler proxies code sandbox routes to the sandbox's runner.
 // It has no cordon check; docs/architecture.md tells why.
-func codeSandboxProxyHandler(s codeSandboxStore, cfg *config.APIConfig, transport http.RoundTripper, activity *ActivityRecorder) func(codeProxyRoute) http.HandlerFunc {
+func codeSandboxProxyHandler(sandboxStore codeSandboxStore, cfg *config.APIConfig, transport http.RoundTripper, activity *ActivityRecorder) func(codeProxyRoute) http.HandlerFunc {
 	return func(route codeProxyRoute) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			id := r.PathValue("id")
+		return func(writer http.ResponseWriter, request *http.Request) {
+			id := request.PathValue("id")
 			if !isValidUUID(id) {
-				writeError(w, http.StatusBadRequest, "invalid sandbox id")
+				writeError(writer, http.StatusBadRequest, "invalid sandbox id")
 				return
 			}
 			runnerSuffix := route.runnerSuffix
 			if route.withTaskID {
-				taskID := r.PathValue("taskId")
+				taskID := request.PathValue("taskId")
 				if !codetask.ValidTaskID(taskID) {
-					writeError(w, http.StatusBadRequest, "invalid task id")
+					writeError(writer, http.StatusBadRequest, "invalid task id")
 					return
 				}
 				runnerSuffix += "/" + taskID
 			}
 			if route.withOutputFile {
-				suffix, ok := outputFileSuffix(r)
+				suffix, ok := outputFileSuffix(request)
 				if !ok {
-					writeError(w, http.StatusBadRequest, "invalid task id or output path")
+					writeError(writer, http.StatusBadRequest, "invalid task id or output path")
 					return
 				}
 				runnerSuffix += suffix
 			}
 
-			rec, err := s.GetCodeSandbox(id)
+			rec, err := sandboxStore.GetCodeSandbox(id)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeError(writer, http.StatusInternalServerError, err.Error())
 				return
 			}
-			if rec == nil || !canAccessSandbox(r, rec) || isPastIdleDeleteWindow(rec, cfg, time.Now().Unix()) {
-				writeError(w, http.StatusNotFound, "sandbox not found")
+			if rec == nil || !canAccessSandbox(request, rec) || isPastIdleDeleteWindow(rec, cfg, time.Now().Unix()) {
+				writeError(writer, http.StatusNotFound, "sandbox not found")
 				return
 			}
 
-			fields := obs.FieldsFrom(r.Context())
+			fields := obs.FieldsFrom(request.Context())
 			fields.Add("sandbox_id", id, "runner_id", rec.RunnerID)
 
-			u, ok := runnerTarget(w, rec)
+			targetURL, ok := runnerTarget(writer, rec)
 			if !ok {
 				return
 			}
 			// A refusal from the runner reaches the client while the client is
 			// still uploading.
-			early := sandboxproxy.StartEarlyReply(w, r)
-			r.Body = http.MaxBytesReader(w, r.Body, route.maxBody)
+			early := sandboxproxy.StartEarlyReply(writer, request)
+			request.Body = http.MaxBytesReader(writer, request.Body, route.maxBody)
 
 			// The runner serves every kind under /sandboxes/{id}.
-			out := r.WithContext(r.Context())
-			runnerURL := *r.URL
+			out := request.WithContext(request.Context())
+			runnerURL := *request.URL
 			runnerURL.Path = "/sandboxes/" + id + runnerSuffix
 			runnerURL.RawPath = ""
 			out.URL = &runnerURL
 
-			proxy := newRunnerReverseProxy(u, cfg.RunnerAPIKey, transport, runnerResponseHook(s, activity, rec, fields))
+			proxy := newRunnerReverseProxy(targetURL, cfg.RunnerAPIKey, transport, runnerResponseHook(sandboxStore, activity, rec, fields))
 			modifyResponse, errorHandler := proxy.ModifyResponse, proxy.ErrorHandler
 			proxy.ModifyResponse = func(resp *http.Response) error {
 				if resp.StatusCode >= 300 {
@@ -99,12 +99,12 @@ func codeSandboxProxyHandler(s codeSandboxStore, cfg *config.APIConfig, transpor
 				}
 				return modifyResponse(resp)
 			}
-			proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+			proxy.ErrorHandler = func(errorWriter http.ResponseWriter, errorRequest *http.Request, err error) {
 				early.Refuse()
-				errorHandler(w, r, err)
+				errorHandler(errorWriter, errorRequest, err)
 				early.StopReading()
 			}
-			proxy.ServeHTTP(w, out)
+			proxy.ServeHTTP(writer, out)
 		}
 	}
 }

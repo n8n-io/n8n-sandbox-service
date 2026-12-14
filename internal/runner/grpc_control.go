@@ -73,8 +73,8 @@ func toGRPCError(err error) error {
 func withTrace(ctx context.Context) context.Context {
 	header := ""
 	if md, ok := metadata.FromIncomingContext(ctx); ok {
-		if v := md.Get(obs.HeaderTraceparent); len(v) > 0 {
-			header = v[0]
+		if values := md.Get(obs.HeaderTraceparent); len(values) > 0 {
+			header = values[0]
 		}
 	}
 	return obs.WithTraceparent(ctx, obs.EnsureTraceparent(header))
@@ -86,8 +86,8 @@ func (s *SandboxControlGRPC) checkAPIKey(ctx context.Context) error {
 		return status.Error(codes.Unauthenticated, "missing metadata")
 	}
 	key := ""
-	if v := md.Get("x-api-key"); len(v) > 0 {
-		key = strings.TrimSpace(v[0])
+	if values := md.Get("x-api-key"); len(values) > 0 {
+		key = strings.TrimSpace(values[0])
 	}
 	if key == "" {
 		return status.Error(codes.Unauthenticated, "missing x-api-key")
@@ -231,8 +231,8 @@ func (s *SandboxControlGRPC) SetCordon(ctx context.Context, req *pb.SetCordonReq
 	}
 	if s.Cordon.Set(req.GetCordoned()) {
 		remote := ""
-		if p, ok := peer.FromContext(ctx); ok {
-			remote = p.Addr.String()
+		if peerInfo, ok := peer.FromContext(ctx); ok {
+			remote = peerInfo.Addr.String()
 		}
 		slog.InfoContext(ctx, "runner cordon changed", "cordoned", req.GetCordoned(), "remote_addr", remote)
 	}

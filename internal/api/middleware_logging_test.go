@@ -41,11 +41,11 @@ func captureLogs(t *testing.T) func() []map[string]any {
 func TestLoggingMiddlewareEmitsCanonicalEvent(t *testing.T) {
 	logs := captureLogs(t)
 
-	handler := LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := LoggingMiddleware(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		// Stands in for the handlers and middleware that contribute fields
 		// from a request context the outer middleware never sees.
-		obs.FieldsFrom(r.Context()).Add("sandbox_id", "sandbox-1")
-		w.WriteHeader(http.StatusAccepted)
+		obs.FieldsFrom(request.Context()).Add("sandbox_id", "sandbox-1")
+		writer.WriteHeader(http.StatusAccepted)
 	}))
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/sandboxes/sandbox-1/executions?wait=1", nil))
 
@@ -79,8 +79,8 @@ func TestLoggingMiddlewareAdoptsInboundTraceparent(t *testing.T) {
 
 	const inbound = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 	var forwarded string
-	handler := LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		forwarded = obs.Traceparent(r.Context())
+	handler := LoggingMiddleware(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		forwarded = obs.Traceparent(request.Context())
 	}))
 	req := httptest.NewRequest(http.MethodGet, "/sandboxes", nil)
 	req.Header.Set(obs.HeaderTraceparent, inbound)
@@ -98,8 +98,8 @@ func TestLoggingMiddlewareReplacesMalformedTraceparent(t *testing.T) {
 	captureLogs(t)
 
 	var forwarded string
-	handler := LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		forwarded = obs.Traceparent(r.Context())
+	handler := LoggingMiddleware(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		forwarded = obs.Traceparent(request.Context())
 	}))
 	req := httptest.NewRequest(http.MethodGet, "/sandboxes", nil)
 	req.Header.Set(obs.HeaderTraceparent, "not-a-traceparent")
@@ -113,7 +113,7 @@ func TestLoggingMiddlewareReplacesMalformedTraceparent(t *testing.T) {
 func TestLoggingMiddlewareSkipsProbes(t *testing.T) {
 	logs := captureLogs(t)
 
-	handler := LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	handler := LoggingMiddleware(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {}))
 	for _, path := range []string{"/healthz", "/metrics"} {
 		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
 	}

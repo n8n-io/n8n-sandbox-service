@@ -10,14 +10,14 @@ import (
 
 func TestRefuseRedirectReturnsTheRedirectUnfollowed(t *testing.T) {
 	var targetHits atomic.Int32
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	target := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		targetHits.Add(1)
 	}))
 	defer target.Close()
 
 	for _, code := range []int{301, 302, 303, 307, 308} {
-		daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, target.URL+"/executions", code)
+		daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			http.Redirect(writer, request, target.URL+"/executions", code)
 		}))
 		client := &http.Client{CheckRedirect: RefuseRedirect}
 		resp, err := client.Post(daemon.URL+"/executions", "application/json", strings.NewReader(`{"command":"id"}`))

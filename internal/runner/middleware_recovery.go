@@ -8,8 +8,8 @@ import (
 
 // RecoveryMiddleware recovers from panics.
 func RecoveryMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rw := &recoveryResponseWriter{ResponseWriter: w}
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		rw := &recoveryResponseWriter{ResponseWriter: writer}
 		defer func() {
 			if err := recover(); err != nil {
 				if err == http.ErrAbortHandler { //nolint:errorlint // net/http compares the panic value by identity.
@@ -22,7 +22,7 @@ func RecoveryMiddleware(next http.Handler) http.Handler {
 				writeError(rw, http.StatusInternalServerError, "internal server error")
 			}
 		}()
-		next.ServeHTTP(rw, r)
+		next.ServeHTTP(rw, request)
 	})
 }
 
@@ -50,8 +50,8 @@ func (rw *recoveryResponseWriter) Flush() {
 	if !rw.wroteHeader {
 		rw.wroteHeader = true
 	}
-	if f, ok := rw.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
+	if flusher, ok := rw.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
 	}
 }
 

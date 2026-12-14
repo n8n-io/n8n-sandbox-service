@@ -24,12 +24,12 @@ const taskTestContentType = "multipart/form-data; boundary=b"
 // boundary the daemon needs to read the parts.
 func TestRunnerProxiesTaskToDaemon(t *testing.T) {
 	var gotPath, gotContentType, gotBody string
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath, gotContentType = r.URL.Path, r.Header.Get("Content-Type")
-		b, _ := io.ReadAll(r.Body)
-		gotBody = string(b)
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		_, _ = w.Write([]byte(`{"type":"done"}` + "\n"))
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		gotPath, gotContentType = request.URL.Path, request.Header.Get("Content-Type")
+		body, _ := io.ReadAll(request.Body)
+		gotBody = string(body)
+		writer.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = writer.Write([]byte(`{"type":"done"}` + "\n"))
 	}))
 	defer daemon.Close()
 
@@ -57,10 +57,10 @@ func TestRunnerProxiesTaskToDaemon(t *testing.T) {
 
 func TestRunnerProxiesTaskOutputToDaemon(t *testing.T) {
 	var gotMethod, gotPath string
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod, gotPath = r.Method, r.URL.Path
-		w.Header().Set("Content-Type", "application/octet-stream")
-		_, _ = w.Write([]byte("file"))
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		gotMethod, gotPath = request.Method, request.URL.Path
+		writer.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = writer.Write([]byte("file"))
 	}))
 	defer daemon.Close()
 
@@ -90,10 +90,10 @@ func TestRunnerCapsTaskBody(t *testing.T) {
 		{maxBody + 1, http.StatusBadRequest},
 	} {
 		var received atomic.Int64
-		daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			n, _ := io.Copy(io.Discard, r.Body)
-			received.Add(n)
-			w.WriteHeader(http.StatusOK)
+		daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			bodyBytes, _ := io.Copy(io.Discard, request.Body)
+			received.Add(bodyBytes)
+			writer.WriteHeader(http.StatusOK)
 		}))
 		defer daemon.Close()
 
@@ -108,8 +108,8 @@ func TestRunnerCapsTaskBody(t *testing.T) {
 		if rr.Code != tc.want {
 			t.Fatalf("%d-byte body: status = %d, want %d: %s", tc.size, rr.Code, tc.want, rr.Body.String())
 		}
-		if n := received.Load(); n > maxBody {
-			t.Fatalf("%d-byte body: daemon received %d bytes, past the %d-byte cap", tc.size, n, maxBody)
+		if bodyBytes := received.Load(); bodyBytes > maxBody {
+			t.Fatalf("%d-byte body: daemon received %d bytes, past the %d-byte cap", tc.size, bodyBytes, maxBody)
 		}
 	}
 }
@@ -120,25 +120,25 @@ func TestRunnerCapsTaskBody(t *testing.T) {
 func TestRunnerStreamsTaskBothWays(t *testing.T) {
 	firstPartRead := make(chan struct{})
 	firstEventRead := make(chan struct{})
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		buf := make([]byte, len("first"))
-		if _, err := io.ReadFull(r.Body, buf); err != nil || string(buf) != "first" {
+		if _, err := io.ReadFull(request.Body, buf); err != nil || string(buf) != "first" {
 			t.Errorf("first part = %q, %v", buf, err)
 			return
 		}
 		close(firstPartRead)
-		if rest, _ := io.ReadAll(r.Body); string(rest) != "rest" {
+		if rest, _ := io.ReadAll(request.Body); string(rest) != "rest" {
 			t.Errorf("rest = %q, want rest", rest)
 		}
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		_, _ = w.Write([]byte(`{"type":"accepted"}` + "\n"))
-		w.(http.Flusher).Flush()
+		writer.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = writer.Write([]byte(`{"type":"accepted"}` + "\n"))
+		writer.(http.Flusher).Flush()
 		select {
 		case <-firstEventRead:
 		case <-time.After(5 * time.Second):
 			t.Error("the first event did not reach the client before the stream ended")
 		}
-		_, _ = w.Write([]byte(`{"type":"done"}` + "\n"))
+		_, _ = writer.Write([]byte(`{"type":"done"}` + "\n"))
 	}))
 	defer daemon.Close()
 
@@ -182,24 +182,24 @@ func TestRunnerStreamsTaskBothWays(t *testing.T) {
 // A daemon that refuses a task before the upload ends, as its admission does,
 // gets its answer to the client while the client still holds the upload open.
 func TestRunnerRelaysEarlyTaskRejection(t *testing.T) {
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = http.NewResponseController(w).EnableFullDuplex()
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_ = http.NewResponseController(writer).EnableFullDuplex()
 		buf := make([]byte, len("spec"))
-		if _, err := io.ReadFull(r.Body, buf); err != nil {
+		if _, err := io.ReadFull(request.Body, buf); err != nil {
 			t.Errorf("read spec: %v", err)
 		}
-		w.Header().Set("Connection", "close")
-		_ = http.NewResponseController(w).SetReadDeadline(time.Now())
-		http.Error(w, "no free lane", http.StatusTooManyRequests)
+		writer.Header().Set("Connection", "close")
+		_ = http.NewResponseController(writer).SetReadDeadline(time.Now())
+		http.Error(writer, "no free lane", http.StatusTooManyRequests)
 	}))
 	defer daemon.Close()
 
 	handlerDone := make(chan struct{})
 	task := TaskProxyHandler(&fakeRuntime{daemonURL: daemon.URL}, proxyTestConfig(), metrics.NewRunnerRecorder(false))
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /sandboxes/{id}/tasks", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /sandboxes/{id}/tasks", func(writer http.ResponseWriter, request *http.Request) {
 		defer close(handlerDone)
-		task(w, r)
+		task(writer, request)
 	})
 	runner := httptest.NewServer(mux)
 	t.Cleanup(runner.Close)

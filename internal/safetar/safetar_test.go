@@ -38,13 +38,13 @@ func tarSymlink(name, target string) tarEntry {
 
 func writeEntries(t *testing.T, tw *tar.Writer, entries []tarEntry) {
 	t.Helper()
-	for _, e := range entries {
-		hdr := e.hdr
-		hdr.Size = int64(len(e.body))
+	for _, entry := range entries {
+		hdr := entry.hdr
+		hdr.Size = int64(len(entry.body))
 		if err := tw.WriteHeader(&hdr); err != nil {
 			t.Fatalf("write tar header %q: %v", hdr.Name, err)
 		}
-		if _, err := tw.Write([]byte(e.body)); err != nil {
+		if _, err := tw.Write([]byte(entry.body)); err != nil {
 			t.Fatalf("write tar body %q: %v", hdr.Name, err)
 		}
 	}
@@ -95,11 +95,11 @@ func sparseTar(t *testing.T, name string, realSize int64) []byte {
 	t.Helper()
 	record := func(key, value string) string {
 		rest := " " + key + "=" + value + "\n"
-		n := len(rest) + len(strconv.Itoa(len(rest)))
-		if len(strconv.Itoa(n)) > len(strconv.Itoa(len(rest))) {
-			n = len(rest) + len(strconv.Itoa(n))
+		recordLength := len(rest) + len(strconv.Itoa(len(rest)))
+		if len(strconv.Itoa(recordLength)) > len(strconv.Itoa(len(rest))) {
+			recordLength = len(rest) + len(strconv.Itoa(recordLength))
 		}
-		return strconv.Itoa(n) + rest
+		return strconv.Itoa(recordLength) + rest
 	}
 	pax := record("GNU.sparse.major", "1") + record("GNU.sparse.minor", "0") +
 		record("GNU.sparse.name", name) + record("GNU.sparse.realsize", strconv.FormatInt(realSize, 10))
@@ -108,15 +108,15 @@ func sparseTar(t *testing.T, name string, realSize int64) []byte {
 
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	for _, e := range []struct {
+	for _, entry := range []struct {
 		name string
 		data []byte
 	}{{"PaxHeaders/" + name, []byte(pax)}, {"GNUSparseFile/" + name, sparseMap}} {
-		hdr := &tar.Header{Name: e.name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(e.data)), Format: tar.FormatUSTAR}
+		hdr := &tar.Header{Name: entry.name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(entry.data)), Format: tar.FormatUSTAR}
 		if err := tw.WriteHeader(hdr); err != nil {
 			t.Fatalf("write header: %v", err)
 		}
-		if _, err := tw.Write(e.data); err != nil {
+		if _, err := tw.Write(entry.data); err != nil {
 			t.Fatalf("write data: %v", err)
 		}
 	}
@@ -129,8 +129,8 @@ func sparseTar(t *testing.T, name string, realSize int64) []byte {
 	header[156] = tar.TypeXHeader
 	copy(header[148:156], "        ")
 	var sum int64
-	for _, b := range header {
-		sum += int64(b)
+	for _, headerByte := range header {
+		sum += int64(headerByte)
 	}
 	copy(header[148:156], fmt.Sprintf("%06o\x00 ", sum))
 	return data
@@ -152,7 +152,7 @@ func newTarget(t *testing.T) (base, target string) {
 }
 
 // unpackBoth fails the test unless Extract and Validate agree.
-func unpackBoth(t *testing.T, target string, body []byte, p Policy) (Stats, error) {
+func unpackBoth(t *testing.T, target string, body []byte, policy Policy) (Stats, error) {
 	t.Helper()
 	root, err := os.OpenRoot(target)
 	if err != nil {
@@ -160,8 +160,8 @@ func unpackBoth(t *testing.T, target string, body []byte, p Policy) (Stats, erro
 	}
 	defer root.Close()
 
-	stats, err := Extract(bytes.NewReader(body), root, p)
-	vStats, vErr := Validate(bytes.NewReader(body), p)
+	stats, err := Extract(bytes.NewReader(body), root, policy)
+	vStats, vErr := Validate(bytes.NewReader(body), policy)
 	if stats != vStats || fmt.Sprint(err) != fmt.Sprint(vErr) {
 		t.Fatalf("Extract and Validate disagree:\n  Extract:  %+v %v\n  Validate: %+v %v", stats, err, vStats, vErr)
 	}
@@ -639,9 +639,9 @@ func TestExecBit(t *testing.T) {
 	}
 	var entries []tarEntry
 	for name, mode := range modes {
-		e := tarFile(name, "x")
-		e.hdr.Mode = mode
-		entries = append(entries, e)
+		entry := tarFile(name, "x")
+		entry.hdr.Mode = mode
+		entries = append(entries, entry)
 	}
 	existing := tarFile("existing", "x")
 	existing.hdr.Mode = 0o755
@@ -798,7 +798,7 @@ func TestMaxDecompressedBytes(t *testing.T) {
 func TestCappedReader(t *testing.T) {
 	for limit, want := range map[int64]error{5: ErrTooLarge, 6: nil} {
 		var read int64
-		capped := &cappedReader{r: iotest.OneByteReader(strings.NewReader("abcdef")), max: limit, read: &read}
+		capped := &cappedReader{reader: iotest.OneByteReader(strings.NewReader("abcdef")), max: limit, read: &read}
 		got, err := io.ReadAll(capped)
 		if !errors.Is(err, want) || int64(len(got)) != min(limit, 6) || read != int64(len(got)) {
 			t.Fatalf("cap %d: got %q, counted %d, %v", limit, got, read, err)
@@ -809,7 +809,7 @@ func TestCappedReader(t *testing.T) {
 	}
 
 	var read int64
-	uncapped := &cappedReader{r: strings.NewReader("abcdef"), read: &read}
+	uncapped := &cappedReader{reader: strings.NewReader("abcdef"), read: &read}
 	if got, err := io.ReadAll(uncapped); err != nil || string(got) != "abcdef" || read != 6 {
 		t.Fatalf("no cap: got %q, counted %d, %v", got, read, err)
 	}
@@ -909,14 +909,14 @@ func TestCountParentDirectories(t *testing.T) {
 
 func TestPolicyChecks(t *testing.T) {
 	body := buildTar(t, tarFile("a.txt", "abc"))
-	for name, p := range map[string]Policy{
+	for name, policy := range map[string]Policy{
 		"MaxEntries":           {MaxEntries: -1},
 		"MaxBytes":             {MaxBytes: -1},
 		"MaxDecompressedBytes": {MaxDecompressedBytes: -1},
 		"MaxPathBytes":         {MaxPathBytes: -1},
 	} {
 		_, target := newTarget(t)
-		if _, err := unpackBoth(t, target, body, p); !errors.Is(err, ErrTooLarge) {
+		if _, err := unpackBoth(t, target, body, policy); !errors.Is(err, ErrTooLarge) {
 			t.Fatalf("negative %s: expected %v, got %v", name, ErrTooLarge, err)
 		}
 		if _, err := os.Lstat(filepath.Join(target, "a.txt")); !os.IsNotExist(err) {

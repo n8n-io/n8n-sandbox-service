@@ -135,18 +135,18 @@ func HandleFileWrite(path string, data []byte, maxBytes int64, overwrite bool) e
 	}
 
 	// Atomic create-only write when overwrite is disabled.
-	f, err := os.OpenFile(resolved, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	file, err := os.OpenFile(resolved, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path; 0o644 matches the overwrite branch.
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return &fileOpError{http.StatusConflict, fmt.Sprintf("file_write: file already exists: %s", path)}
 		}
 		return fmt.Errorf("file_write open %s: %w", resolved, err)
 	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
 		return fmt.Errorf("file_write write %s: %w", resolved, err)
 	}
-	if err := f.Close(); err != nil {
+	if err := file.Close(); err != nil {
 		return fmt.Errorf("file_write close %s: %w", resolved, err)
 	}
 	return nil
@@ -162,13 +162,13 @@ func HandleFileAppend(path string, data []byte) error {
 		return fmt.Errorf("file_append mkdir %s: %w", dir, err)
 	}
 
-	f, err := os.OpenFile(resolved, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644)
+	file, err := os.OpenFile(resolved, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644) //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path; 0o644 matches HandleFileWrite.
 	if err != nil {
 		return fmt.Errorf("file_append open %s: %w", resolved, err)
 	}
-	defer f.Close()
+	defer file.Close()
 
-	if _, err := f.Write(data); err != nil {
+	if _, err := file.Write(data); err != nil {
 		return fmt.Errorf("file_append write %s: %w", resolved, err)
 	}
 	return nil

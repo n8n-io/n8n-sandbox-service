@@ -22,28 +22,28 @@ var publicPaths = probes.New("/healthz", "/livez", "/readyz", "/metrics")
 // port).
 func AuthMiddleware(apiKeys map[string]struct{}) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if publicPaths.Public(r) {
-				next.ServeHTTP(w, r)
+		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			if publicPaths.Public(request) {
+				next.ServeHTTP(writer, request)
 				return
 			}
 
-			if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
-				writeError(w, http.StatusUnauthorized, "client certificate required")
+			if request.TLS == nil || len(request.TLS.PeerCertificates) == 0 {
+				writeError(writer, http.StatusUnauthorized, "client certificate required")
 				return
 			}
 
-			apiKey := r.Header.Get("X-Api-Key")
+			apiKey := request.Header.Get("X-Api-Key")
 			if apiKey == "" {
-				writeError(w, http.StatusUnauthorized, "missing API key")
+				writeError(writer, http.StatusUnauthorized, "missing API key")
 				return
 			}
 			if !constantTimeContains(apiKeys, apiKey) {
-				writeError(w, http.StatusUnauthorized, "invalid API key")
+				writeError(writer, http.StatusUnauthorized, "invalid API key")
 				return
 			}
-			grpctls.NotePeer(r.TLS.PeerCertificates[0])
-			next.ServeHTTP(w, r)
+			grpctls.NotePeer(request.TLS.PeerCertificates[0])
+			next.ServeHTTP(writer, request)
 		})
 	}
 }

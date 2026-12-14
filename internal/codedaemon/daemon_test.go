@@ -10,14 +10,14 @@ import (
 )
 
 func TestDaemonHealth(t *testing.T) {
-	d := New(Config{})
+	daemon := New(Config{})
 	for addr, want := range map[string]int{"127.0.0.1:123": 403, "[::1]:123": 403, "invalid": 403, "192.0.2.1:123": 200} {
-		r := httptest.NewRequest(http.MethodGet, "/healthz", nil)
-		r.RemoteAddr = addr
-		w := httptest.NewRecorder()
-		d.Handler().ServeHTTP(w, r)
-		if w.Code != want {
-			t.Errorf("health from %s: status = %d, want %d", addr, w.Code, want)
+		request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		request.RemoteAddr = addr
+		recorder := httptest.NewRecorder()
+		daemon.Handler().ServeHTTP(recorder, request)
+		if recorder.Code != want {
+			t.Errorf("health from %s: status = %d, want %d", addr, recorder.Code, want)
 		}
 	}
 }

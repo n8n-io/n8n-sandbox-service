@@ -99,13 +99,13 @@ func (s *outputStore) open(id, path string) (*os.File, int64) {
 	if !ok {
 		return nil, 0
 	}
-	f, err := openOutput(outputs.root, entry)
+	file, err := openOutput(outputs.root, entry)
 	if err != nil {
 		return nil, 0
 	}
 	// Expiry can unlink the file after we release the lock; an open descriptor
 	// remains readable for the download already in progress.
-	return f, entry.Size
+	return file, entry.Size
 }
 
 func (s *outputStore) remove(id string) {
@@ -150,26 +150,26 @@ func (o *retainedOutputs) cleanup() {
 	}
 }
 
-func (d *Daemon) handleOutput(w http.ResponseWriter, r *http.Request) {
-	id, path := r.PathValue("taskId"), r.PathValue("path")
+func (d *Daemon) handleOutput(writer http.ResponseWriter, request *http.Request) {
+	id, path := request.PathValue("taskId"), request.PathValue("path")
 	if !codetask.ValidTaskID(id) || !codetask.ValidFilePath(path) {
-		http.NotFound(w, r)
+		http.NotFound(writer, request)
 		return
 	}
-	f, size := d.outputs.open(id, path)
-	if f == nil {
-		http.NotFound(w, r)
+	file, size := d.outputs.open(id, path)
+	if file == nil {
+		http.NotFound(writer, request)
 		return
 	}
-	defer f.Close()
-	rc := http.NewResponseController(w)
+	defer file.Close()
+	rc := http.NewResponseController(writer)
 	_ = rc.SetWriteDeadline(time.Now().Add(outputWriteTimeout))
 	defer rc.SetWriteDeadline(time.Time{})
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = io.CopyN(w, f, size)
+	writer.Header().Set("Content-Type", "application/octet-stream")
+	writer.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.WriteHeader(http.StatusOK)
+	if request.Method != http.MethodHead {
+		_, _ = io.CopyN(writer, file, size)
 	}
 }

@@ -97,33 +97,33 @@ func (f *crashBackend) run(context.Context, ...string) (string, error) {
 // addresses are the point: after a restart the rules have to follow the container.
 func newCrashRuntime(t *testing.T, backend *crashBackend) (*Runtime, *[]string) {
 	t.Helper()
-	m := newRuntime(&config.Config{}, Config{}, backend)
+	runtime := newRuntime(&config.Config{}, Config{}, backend)
 	policyIPs := &[]string{}
-	m.applyPolicy = func(_, _, sourceIP, _ string, _ int, _ bool) error {
+	runtime.applyPolicy = func(_, _, sourceIP, _ string, _ int, _ bool) error {
 		*policyIPs = append(*policyIPs, sourceIP)
 		return nil
 	}
-	m.teardownRules = func(string) error { return nil }
-	m.waitForDaemon = func(context.Context, string) error { return nil }
-	return m, policyIPs
+	runtime.teardownRules = func(string) error { return nil }
+	runtime.waitForDaemon = func(context.Context, string) error { return nil }
+	return runtime, policyIPs
 }
 
 func TestARestartedContainerIsNotServedUntilTheRunnerHasReAdmittedIt(t *testing.T) {
 	backend := &crashBackend{states: []containerState{runningState()}, ip: "172.18.0.2"}
-	m, policyIPs := newCrashRuntime(t, backend)
+	runtime, policyIPs := newCrashRuntime(t, backend)
 	rec := metrics.NewRunnerRecorder(true)
-	m.SetMetricsRecorder(rec)
+	runtime.SetMetricsRecorder(rec)
 
 	// The container is running throughout: Docker restarted it before any request
 	// arrived, which is what makes the death invisible without the event.
-	m.handleContainerDeath(crashContainerID, crashSandboxID)
+	runtime.handleContainerDeath(crashContainerID, crashSandboxID)
 	backend.ip = "172.18.0.7"
 
-	if _, err := m.DaemonURL(context.Background(), crashSandboxID); !errors.Is(err, ErrSandboxNotRunning) {
+	if _, err := runtime.DaemonURL(context.Background(), crashSandboxID); !errors.Is(err, ErrSandboxNotRunning) {
 		t.Fatalf("DaemonURL() error = %v, want %v; a restarted sandbox must not be proxied to", err, ErrSandboxNotRunning)
 	}
 
-	wake, err := m.EnsureSandboxRunning(context.Background(), crashSandboxID)
+	wake, err := runtime.EnsureSandboxRunning(context.Background(), crashSandboxID)
 	if err != nil {
 		t.Fatalf("EnsureSandboxRunning() failed: %v", err)
 	}
@@ -136,14 +136,14 @@ func TestARestartedContainerIsNotServedUntilTheRunnerHasReAdmittedIt(t *testing.
 
 	// Re-admitted: from here the sandbox is an ordinary one again, and the restart is
 	// reported once rather than to every later request.
-	url, err := m.DaemonURL(context.Background(), crashSandboxID)
+	url, err := runtime.DaemonURL(context.Background(), crashSandboxID)
 	if err != nil {
 		t.Fatalf("DaemonURL() after recovery failed: %v", err)
 	}
 	if want := "http://172.18.0.7:8081"; url != want {
 		t.Errorf("DaemonURL() = %q, want %q", url, want)
 	}
-	again, err := m.EnsureSandboxRunning(context.Background(), crashSandboxID)
+	again, err := runtime.EnsureSandboxRunning(context.Background(), crashSandboxID)
 	if err != nil {
 		t.Fatalf("second EnsureSandboxRunning() failed: %v", err)
 	}
@@ -161,16 +161,16 @@ func TestARestartedContainerIsNotServedUntilTheRunnerHasReAdmittedIt(t *testing.
 
 func TestAWakeThatCannotRepairARestartedSandboxLeavesItForTheNextRequest(t *testing.T) {
 	backend := &crashBackend{states: []containerState{runningState()}, ip: "172.18.0.2"}
-	m, _ := newCrashRuntime(t, backend)
+	runtime, _ := newCrashRuntime(t, backend)
 	rec := metrics.NewRunnerRecorder(true)
-	m.SetMetricsRecorder(rec)
-	m.applyPolicy = func(string, string, string, string, int, bool) error {
+	runtime.SetMetricsRecorder(rec)
+	runtime.applyPolicy = func(string, string, string, string, int, bool) error {
 		return errors.New("iptables failed")
 	}
 
-	m.handleContainerDeath(crashContainerID, crashSandboxID)
+	runtime.handleContainerDeath(crashContainerID, crashSandboxID)
 
-	wake, err := m.EnsureSandboxRunning(context.Background(), crashSandboxID)
+	wake, err := runtime.EnsureSandboxRunning(context.Background(), crashSandboxID)
 	if err == nil {
 		t.Fatal("expected the wake to fail")
 	}
@@ -180,7 +180,7 @@ func TestAWakeThatCannotRepairARestartedSandboxLeavesItForTheNextRequest(t *test
 	if got := rec.RecoveryCount(false); got != 1 {
 		t.Errorf("failed recovery metric = %v, want 1", got)
 	}
-	if _, err := m.DaemonURL(context.Background(), crashSandboxID); !errors.Is(err, ErrSandboxNotRunning) {
+	if _, err := runtime.DaemonURL(context.Background(), crashSandboxID); !errors.Is(err, ErrSandboxNotRunning) {
 		t.Errorf("DaemonURL() error = %v, want %v; the sandbox is still unrepaired", err, ErrSandboxNotRunning)
 	}
 }
@@ -194,11 +194,11 @@ func TestAWakeWaitsOutDockersRestartRatherThanFailingTheRequest(t *testing.T) {
 		},
 		ip: "172.18.0.2",
 	}
-	m, policyIPs := newCrashRuntime(t, backend)
+	runtime, policyIPs := newCrashRuntime(t, backend)
 
-	m.handleContainerDeath(crashContainerID, crashSandboxID)
+	runtime.handleContainerDeath(crashContainerID, crashSandboxID)
 
-	wake, err := m.EnsureSandboxRunning(context.Background(), crashSandboxID)
+	wake, err := runtime.EnsureSandboxRunning(context.Background(), crashSandboxID)
 	if err != nil {
 		t.Fatalf("EnsureSandboxRunning() failed: %v", err)
 	}
@@ -212,32 +212,32 @@ func TestAWakeWaitsOutDockersRestartRatherThanFailingTheRequest(t *testing.T) {
 
 func TestStopsAndDeletesTheRunnerAsksForAreNotCrashes(t *testing.T) {
 	tests := map[string]func(*Runtime) error{
-		"stop": func(m *Runtime) error {
-			return m.StopSandboxContainer(context.Background(), crashSandboxID)
+		"stop": func(runtime *Runtime) error {
+			return runtime.StopSandboxContainer(context.Background(), crashSandboxID)
 		},
-		"delete": func(m *Runtime) error {
-			return m.DeleteSandbox(context.Background(), crashSandboxID)
+		"delete": func(runtime *Runtime) error {
+			return runtime.DeleteSandbox(context.Background(), crashSandboxID)
 		},
-		"wake failure cleanup": func(m *Runtime) error {
-			m.cleanupWakeFailure(crashContainerID)
+		"wake failure cleanup": func(runtime *Runtime) error {
+			runtime.cleanupWakeFailure(crashContainerID)
 			return nil
 		},
 	}
 	for name, stop := range tests {
 		t.Run(name, func(t *testing.T) {
 			backend := &crashBackend{states: []containerState{runningState()}, ip: "172.18.0.2"}
-			m, _ := newCrashRuntime(t, backend)
+			runtime, _ := newCrashRuntime(t, backend)
 			rec := metrics.NewRunnerRecorder(true)
-			m.SetMetricsRecorder(rec)
+			runtime.SetMetricsRecorder(rec)
 
-			if err := stop(m); err != nil {
+			if err := stop(runtime); err != nil {
 				t.Fatalf("stop failed: %v", err)
 			}
 			// Docker reports the death of a container the runner stopped exactly as it
 			// reports a crash; only the runner knows which it asked for.
-			m.handleContainerDeath(crashContainerID, crashSandboxID)
+			runtime.handleContainerDeath(crashContainerID, crashSandboxID)
 
-			if m.wasRestarted(crashSandboxID) {
+			if runtime.wasRestarted(crashSandboxID) {
 				t.Error("a deliberate stop was read as a crash, which would refuse the next request with a 409")
 			}
 			if got := rec.GuestDeathCount(); got != 0 {
@@ -249,23 +249,23 @@ func TestStopsAndDeletesTheRunnerAsksForAreNotCrashes(t *testing.T) {
 
 func TestAStopThatNeverDiedDoesNotMaskALaterCrash(t *testing.T) {
 	backend := &crashBackend{states: []containerState{runningState()}, ip: "172.18.0.2"}
-	m, _ := newCrashRuntime(t, backend)
+	runtime, _ := newCrashRuntime(t, backend)
 
 	// A stop whose death never arrives — a container that was already exited when it
 	// was removed — leaves a mark behind, and Docker reuses nothing but the runner
 	// would keep it forever. Aged past its TTL it stops excusing deaths.
-	token := m.expectStop(crashContainerID)
-	m.mu.Lock()
-	m.expectedStops[crashContainerID] = expectedStop{token: token, at: time.Now().Add(-2 * expectedStopTTL)}
-	m.mu.Unlock()
+	token := runtime.expectStop(crashContainerID)
+	runtime.mu.Lock()
+	runtime.expectedStops[crashContainerID] = expectedStop{token: token, at: time.Now().Add(-2 * expectedStopTTL)}
+	runtime.mu.Unlock()
 
-	m.handleContainerDeath(crashContainerID, crashSandboxID)
-	if !m.wasRestarted(crashSandboxID) {
+	runtime.handleContainerDeath(crashContainerID, crashSandboxID)
+	if !runtime.wasRestarted(crashSandboxID) {
 		t.Error("a stop from another lifetime swallowed a real crash")
 	}
-	m.mu.Lock()
-	_, kept := m.expectedStops[crashContainerID]
-	m.mu.Unlock()
+	runtime.mu.Lock()
+	_, kept := runtime.expectedStops[crashContainerID]
+	runtime.mu.Unlock()
 	if kept {
 		t.Error("the expired stop was kept, so the map grows for every stop that never died")
 	}
@@ -279,49 +279,49 @@ func TestAStopThatNeverDiedDoesNotMaskALaterCrash(t *testing.T) {
 func TestAStopThatFailedDoesNotExcuseALaterCrash(t *testing.T) {
 	failed := errors.New("docker stop timed out")
 	tests := map[string]func(*crashBackend, *Runtime){
-		"stop": func(b *crashBackend, m *Runtime) {
-			b.stopErr = failed
-			if err := m.StopSandboxContainer(context.Background(), crashSandboxID); err == nil {
+		"stop": func(crashingBackend *crashBackend, runtime *Runtime) {
+			crashingBackend.stopErr = failed
+			if err := runtime.StopSandboxContainer(context.Background(), crashSandboxID); err == nil {
 				t.Fatal("expected the stop to fail")
 			}
 		},
-		"delete": func(b *crashBackend, m *Runtime) {
-			b.removeErr = failed
-			if err := m.DeleteSandbox(context.Background(), crashSandboxID); err == nil {
+		"delete": func(crashingBackend *crashBackend, runtime *Runtime) {
+			crashingBackend.removeErr = failed
+			if err := runtime.DeleteSandbox(context.Background(), crashSandboxID); err == nil {
 				t.Fatal("expected the delete to fail")
 			}
 		},
-		"wake failure cleanup": func(b *crashBackend, m *Runtime) {
-			b.stopErr = failed
-			m.cleanupWakeFailure(crashContainerID)
+		"wake failure cleanup": func(crashingBackend *crashBackend, runtime *Runtime) {
+			crashingBackend.stopErr = failed
+			runtime.cleanupWakeFailure(crashContainerID)
 		},
 	}
 	for name, failStop := range tests {
 		t.Run(name, func(t *testing.T) {
 			backend := &crashBackend{states: []containerState{runningState()}, ip: "172.18.0.2"}
-			m, policyIPs := newCrashRuntime(t, backend)
+			runtime, policyIPs := newCrashRuntime(t, backend)
 			rec := metrics.NewRunnerRecorder(true)
-			m.SetMetricsRecorder(rec)
+			runtime.SetMetricsRecorder(rec)
 
-			failStop(backend, m)
+			failStop(backend, runtime)
 
 			// The container survived the failed stop and then died on its own, well
 			// inside expectedStopTTL. Docker restarts it on a new address.
-			m.handleContainerDeath(crashContainerID, crashSandboxID)
+			runtime.handleContainerDeath(crashContainerID, crashSandboxID)
 			backend.ip = "172.18.0.9"
 
-			if !m.wasRestarted(crashSandboxID) {
+			if !runtime.wasRestarted(crashSandboxID) {
 				t.Fatal("a stop that never happened swallowed a real crash")
 			}
 			if got := rec.GuestDeathCount(); got != 1 {
 				t.Errorf("guest death metric = %v, want 1", got)
 			}
-			if _, err := m.DaemonURL(context.Background(), crashSandboxID); !errors.Is(err, ErrSandboxNotRunning) {
+			if _, err := runtime.DaemonURL(context.Background(), crashSandboxID); !errors.Is(err, ErrSandboxNotRunning) {
 				t.Errorf("DaemonURL() error = %v, want %v; the crashed sandbox must not be proxied to", err, ErrSandboxNotRunning)
 			}
 
 			backend.stopErr, backend.removeErr = nil, nil
-			wake, err := m.EnsureSandboxRunning(context.Background(), crashSandboxID)
+			wake, err := runtime.EnsureSandboxRunning(context.Background(), crashSandboxID)
 			if err != nil {
 				t.Fatalf("EnsureSandboxRunning() failed: %v", err)
 			}
@@ -351,18 +351,18 @@ func TestAStopDuringDockersRestartDoesNotExcuseALaterCrash(t *testing.T) {
 		},
 		ip: "172.18.0.2",
 	}
-	m, policyIPs := newCrashRuntime(t, backend)
+	runtime, policyIPs := newCrashRuntime(t, backend)
 	rec := metrics.NewRunnerRecorder(true)
-	m.SetMetricsRecorder(rec)
+	runtime.SetMetricsRecorder(rec)
 
 	// The crash that put it into the restart loop, reported as one.
-	m.handleContainerDeath(crashContainerID, crashSandboxID)
+	runtime.handleContainerDeath(crashContainerID, crashSandboxID)
 	if got := rec.GuestDeathCount(); got != 1 {
 		t.Fatalf("guest death metric = %v, want 1", got)
 	}
 
 	// Idle long enough to be swept up while Docker was still restarting it.
-	if err := m.StopSandboxContainer(context.Background(), crashSandboxID); err != nil {
+	if err := runtime.StopSandboxContainer(context.Background(), crashSandboxID); err != nil {
 		t.Fatalf("StopSandboxContainer() failed: %v", err)
 	}
 	if backend.stops != 1 {
@@ -370,24 +370,24 @@ func TestAStopDuringDockersRestartDoesNotExcuseALaterCrash(t *testing.T) {
 	}
 
 	// The client comes back and the sandbox is started again.
-	if _, err := m.EnsureSandboxRunning(context.Background(), crashSandboxID); err != nil {
+	if _, err := runtime.EnsureSandboxRunning(context.Background(), crashSandboxID); err != nil {
 		t.Fatalf("EnsureSandboxRunning() failed: %v", err)
 	}
 	backend.ip = "172.18.0.9"
 
 	// It crashes again, still inside expectedStopTTL of that stop.
-	m.handleContainerDeath(crashContainerID, crashSandboxID)
+	runtime.handleContainerDeath(crashContainerID, crashSandboxID)
 
-	if !m.wasRestarted(crashSandboxID) {
+	if !runtime.wasRestarted(crashSandboxID) {
 		t.Fatal("a stop that never had a death of its own swallowed a real crash")
 	}
 	if got := rec.GuestDeathCount(); got != 2 {
 		t.Errorf("guest death metric = %v, want 2", got)
 	}
-	if _, err := m.DaemonURL(context.Background(), crashSandboxID); !errors.Is(err, ErrSandboxNotRunning) {
+	if _, err := runtime.DaemonURL(context.Background(), crashSandboxID); !errors.Is(err, ErrSandboxNotRunning) {
 		t.Errorf("DaemonURL() error = %v, want %v; the crashed sandbox must not be proxied to", err, ErrSandboxNotRunning)
 	}
-	wake, err := m.EnsureSandboxRunning(context.Background(), crashSandboxID)
+	wake, err := runtime.EnsureSandboxRunning(context.Background(), crashSandboxID)
 	if err != nil {
 		t.Fatalf("second EnsureSandboxRunning() failed: %v", err)
 	}
@@ -408,23 +408,23 @@ func TestAStopDuringDockersRestartDoesNotExcuseALaterCrash(t *testing.T) {
 // for a restart that never happened.
 func TestAFailedStopDoesNotTakeBackAConcurrentStopsMark(t *testing.T) {
 	backend := &crashBackend{states: []containerState{runningState()}, ip: "172.18.0.2"}
-	m, _ := newCrashRuntime(t, backend)
+	runtime, _ := newCrashRuntime(t, backend)
 	rec := metrics.NewRunnerRecorder(true)
-	m.SetMetricsRecorder(rec)
+	runtime.SetMetricsRecorder(rec)
 
 	// One call records and is still in flight; a second records over it and its stop
 	// is the one that reaches Docker.
-	failing := m.expectStop(crashContainerID)
-	surviving := m.expectStop(crashContainerID)
+	failing := runtime.expectStop(crashContainerID)
+	surviving := runtime.expectStop(crashContainerID)
 	if failing == surviving {
 		t.Fatal("expectStop handed both calls the same token, so a failed call cannot tell its own mark from another's")
 	}
-	m.forgetExpectedStop(crashContainerID, failing)
+	runtime.forgetExpectedStop(crashContainerID, failing)
 
 	// The death the surviving stop asked for.
-	m.handleContainerDeath(crashContainerID, crashSandboxID)
+	runtime.handleContainerDeath(crashContainerID, crashSandboxID)
 
-	if m.wasRestarted(crashSandboxID) {
+	if runtime.wasRestarted(crashSandboxID) {
 		t.Error("a death the runner asked for was recorded as a crash, so the next request is served a 409 for a restart that never happened")
 	}
 	if got := rec.GuestDeathCount(); got != 0 {
@@ -448,21 +448,21 @@ func TestAStopsDeathIsStillExcusedWhenAWakeBeatsTheEvent(t *testing.T) {
 		},
 		ip: "172.18.0.2",
 	}
-	m, _ := newCrashRuntime(t, backend)
+	runtime, _ := newCrashRuntime(t, backend)
 	rec := metrics.NewRunnerRecorder(true)
-	m.SetMetricsRecorder(rec)
+	runtime.SetMetricsRecorder(rec)
 
-	if err := m.StopSandboxContainer(context.Background(), crashSandboxID); err != nil {
+	if err := runtime.StopSandboxContainer(context.Background(), crashSandboxID); err != nil {
 		t.Fatalf("StopSandboxContainer() failed: %v", err)
 	}
-	if _, err := m.EnsureSandboxRunning(context.Background(), crashSandboxID); err != nil {
+	if _, err := runtime.EnsureSandboxRunning(context.Background(), crashSandboxID); err != nil {
 		t.Fatalf("EnsureSandboxRunning() failed: %v", err)
 	}
 
 	// Only now does the stop's death come out of the pipe.
-	m.handleContainerDeath(crashContainerID, crashSandboxID)
+	runtime.handleContainerDeath(crashContainerID, crashSandboxID)
 
-	if m.wasRestarted(crashSandboxID) {
+	if runtime.wasRestarted(crashSandboxID) {
 		t.Error("an idle stop's own death was read as a crash, so the next request is refused with a 409 for a restart that never happened")
 	}
 	if got := rec.GuestDeathCount(); got != 0 {
@@ -483,23 +483,23 @@ func TestTheDeathWatcherReconnectsUntilTheRunnerStops(t *testing.T) {
 			return errors.New("stream broke")
 		},
 	}
-	m, _ := newCrashRuntime(t, backend)
-	m.watchBackoff = time.Millisecond
+	runtime, _ := newCrashRuntime(t, backend)
+	runtime.watchBackoff = time.Millisecond
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		m.watchGuestDeaths(ctx)
+		runtime.watchGuestDeaths(ctx)
 		close(done)
 	}()
 
 	// Two connects: losing the event stream is silent, so the runner has to come back
 	// to it rather than stop reporting crashes for the rest of its life.
-	for i := range 2 {
+	for index := range 2 {
 		select {
 		case <-connects:
 		case <-time.After(5 * time.Second):
-			t.Fatalf("watcher did not connect %d time(s)", i+1)
+			t.Fatalf("watcher did not connect %d time(s)", index+1)
 		}
 	}
 
@@ -509,7 +509,7 @@ func TestTheDeathWatcherReconnectsUntilTheRunnerStops(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("watcher did not stop with its context")
 	}
-	if !m.wasRestarted(crashSandboxID) {
+	if !runtime.wasRestarted(crashSandboxID) {
 		t.Error("a death read from the stream was not recorded against its sandbox")
 	}
 }

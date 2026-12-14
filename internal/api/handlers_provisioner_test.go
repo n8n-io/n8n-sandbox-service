@@ -25,23 +25,23 @@ const (
 
 func newProvisionerGateway(t *testing.T) (http.Handler, store.SandboxStore) {
 	t.Helper()
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() { _ = sqlite.Close() })
 
-	router, err := NewGatewayRouter(s, withRunnerTLS(&config.APIConfig{
+	router, err := NewGatewayRouter(sqlite, withRunnerTLS(&config.APIConfig{
 		APIKeys:             map[string]struct{}{provAdminKey: {}},
 		ProvisionerKeys:     map[string]struct{}{provKey: {}},
 		RunnerAPIKey:        "runner-key",
 		MaxFileBytes:        1024,
 		DefaultMaxSandboxes: provMaxDflt,
-	}), registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	}), registry.New(45*time.Second), metrics.NewAPIRecorder(false), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
-	return router, s
+	return router, sqlite
 }
 
 func doJSON(t *testing.T, router http.Handler, method, path, apiKey, body string) *httptest.ResponseRecorder {
@@ -94,11 +94,11 @@ func TestProvisionerCreatesTenantWhoseKeyWorks(t *testing.T) {
 }
 
 func TestProvisionerDeletesEmptyTenantOnly(t *testing.T) {
-	router, s := newProvisionerGateway(t)
+	router, sandboxStore := newProvisionerGateway(t)
 	created := provisionerCreateTenant(t, router, `{"name":"del"}`)
 
 	sandboxID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sandboxID, Status: "running", CreatedAt: 1, LastActiveAt: 1, TenantID: created.Tenant.ID,
 		Kind: store.KindGeneral,
 	}); err != nil {
@@ -108,7 +108,7 @@ func TestProvisionerDeletesEmptyTenantOnly(t *testing.T) {
 		t.Fatalf("delete with sandboxes: expected %d, got %d body=%s", http.StatusConflict, rr.Code, rr.Body.String())
 	}
 
-	if err := s.Delete(sandboxID); err != nil {
+	if err := sandboxStore.Delete(sandboxID); err != nil {
 		t.Fatalf("delete sandbox: %v", err)
 	}
 	if rr := doJSON(t, router, http.MethodDelete, "/admin/tenants/"+created.Tenant.ID, provKey, ""); rr.Code != http.StatusNoContent {
@@ -149,7 +149,7 @@ func TestProvisionerMaxSandboxesBounds(t *testing.T) {
 }
 
 func TestProvisionerUpdateMaxSandboxesBounds(t *testing.T) {
-	router, s := newProvisionerGateway(t)
+	router, sandboxStore := newProvisionerGateway(t)
 	created := provisionerCreateTenant(t, router, `{"name":"bounds","max_sandboxes":5}`)
 	path := "/admin/tenants/" + created.Tenant.ID
 
@@ -168,7 +168,7 @@ func TestProvisionerUpdateMaxSandboxesBounds(t *testing.T) {
 			t.Errorf("%s: expected %d, got %d body=%s", tc.body, tc.want, rr.Code, rr.Body.String())
 		}
 	}
-	if stored, err := s.GetTenant(created.Tenant.ID); err != nil || stored == nil || stored.MaxSandboxes != provMaxDflt {
+	if stored, err := sandboxStore.GetTenant(created.Tenant.ID); err != nil || stored == nil || stored.MaxSandboxes != provMaxDflt {
 		t.Fatalf("expected the last accepted value %d, got %+v err=%v", provMaxDflt, stored, err)
 	}
 
@@ -186,18 +186,18 @@ func TestProvisionerUpdateMaxSandboxesBounds(t *testing.T) {
 func TestMaxSandboxesBoundsApplyToEveryNonAdminRole(t *testing.T) {
 	cfg := &config.APIConfig{DefaultMaxSandboxes: provMaxDflt}
 	for _, role := range []authRole{roleProvisioner, roleTenant, authRole("")} {
-		for _, n := range []int{0, provMaxDflt + 1} {
-			if maxSandboxesError(role, n, cfg) == "" {
-				t.Errorf("role %q, max_sandboxes %d: expected a bounds error", role, n)
+		for _, maxSandboxes := range []int{0, provMaxDflt + 1} {
+			if maxSandboxesError(role, maxSandboxes, cfg) == "" {
+				t.Errorf("role %q, max_sandboxes %d: expected a bounds error", role, maxSandboxes)
 			}
 		}
 		if msg := maxSandboxesError(role, provMaxDflt, cfg); msg != "" {
 			t.Errorf("role %q, max_sandboxes %d: unexpected error %q", role, provMaxDflt, msg)
 		}
 	}
-	for _, n := range []int{0, provMaxDflt + 1, math.MaxInt32} {
-		if msg := maxSandboxesError(roleAdmin, n, cfg); msg != "" {
-			t.Errorf("admin, max_sandboxes %d: unexpected error %q", n, msg)
+	for _, maxSandboxes := range []int{0, provMaxDflt + 1, math.MaxInt32} {
+		if msg := maxSandboxesError(roleAdmin, maxSandboxes, cfg); msg != "" {
+			t.Errorf("admin, max_sandboxes %d: unexpected error %q", maxSandboxes, msg)
 		}
 	}
 }
@@ -205,7 +205,7 @@ func TestMaxSandboxesBoundsApplyToEveryNonAdminRole(t *testing.T) {
 // Updating limits hands out no credentials: the response is the bare tenant and
 // the tenant's keys are untouched.
 func TestProvisionerUpdatesTenantLimitsWithoutTouchingKeys(t *testing.T) {
-	router, s := newProvisionerGateway(t)
+	router, sandboxStore := newProvisionerGateway(t)
 	created := provisionerCreateTenant(t, router, `{"name":"inst","max_sandboxes":5}`)
 
 	rr := doJSON(t, router, http.MethodPatch, "/admin/tenants/"+created.Tenant.ID, provKey, `{"max_sandboxes":20}`)
@@ -226,13 +226,13 @@ func TestProvisionerUpdatesTenantLimitsWithoutTouchingKeys(t *testing.T) {
 	if len(raw) != len(want) {
 		t.Fatalf("response fields: got %v, want %v", raw, want)
 	}
-	for k, v := range want {
-		if raw[k] != v {
-			t.Fatalf("response %s: got %v, want %v (body=%s)", k, raw[k], v, rr.Body.String())
+	for key, value := range want {
+		if raw[key] != value {
+			t.Fatalf("response %s: got %v, want %v (body=%s)", key, raw[key], value, rr.Body.String())
 		}
 	}
 
-	keys, err := s.ListAPIKeysByTenant(created.Tenant.ID)
+	keys, err := sandboxStore.ListAPIKeysByTenant(created.Tenant.ID)
 	if err != nil {
 		t.Fatalf("list keys: %v", err)
 	}
@@ -245,13 +245,13 @@ func TestProvisionerUpdatesTenantLimitsWithoutTouchingKeys(t *testing.T) {
 }
 
 func TestProvisionerDeniedRoutes(t *testing.T) {
-	router, s := newProvisionerGateway(t)
+	router, sandboxStore := newProvisionerGateway(t)
 	created := provisionerCreateTenant(t, router, `{"name":"victim"}`)
 	tenantID := created.Tenant.ID
 	keyID := created.Key.ID
 
 	sandboxID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sandboxID, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: tenantID, RunnerHTTPBase: "https://runner.invalid",
 		Kind: store.KindGeneral,
@@ -291,7 +291,7 @@ func TestProvisionerDeniedRoutes(t *testing.T) {
 	}
 
 	// The key list is untouched: no key was minted or revoked.
-	keys, err := s.ListAPIKeysByTenant(tenantID)
+	keys, err := sandboxStore.ListAPIKeysByTenant(tenantID)
 	if err != nil {
 		t.Fatalf("list keys: %v", err)
 	}
@@ -303,13 +303,13 @@ func TestProvisionerDeniedRoutes(t *testing.T) {
 // The create handler used to fall back to the admin pseudo-tenant for any role
 // other than tenant. A provisioner must get 403 with no record written.
 func TestProvisionerCannotCreateAdminOwnedSandbox(t *testing.T) {
-	router, s := newProvisionerGateway(t)
+	router, sandboxStore := newProvisionerGateway(t)
 
 	rr := doJSON(t, router, http.MethodPost, "/sandboxes", provKey, `{}`)
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("expected %d, got %d body=%s", http.StatusForbidden, rr.Code, rr.Body.String())
 	}
-	records, err := s.List(store.KindFilter(store.AllKinds()...))
+	records, err := sandboxStore.List(store.KindFilter(store.AllKinds()...))
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -321,16 +321,16 @@ func TestProvisionerCannotCreateAdminOwnedSandbox(t *testing.T) {
 // The handler-level role checks hold on their own, without the middleware's
 // path allowlist in front of them.
 func TestSandboxHandlersRejectUnknownRoleWithoutMiddleware(t *testing.T) {
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() { _ = sqlite.Close() })
 	cfg := withRunnerTLS(&config.APIConfig{DefaultMaxSandboxes: provMaxDflt})
 
-	for name, h := range map[string]http.Handler{
-		"list":   handleListSandboxes(s),
-		"create": handleCreateSandbox(s, s, registry.New(45*time.Second), cfg, metrics.NewAPIRecorder(false), newTenantQuota(countTenantSandboxes(s)), volumes.NewAttacher(nil, nil, volume.KindTar)),
+	for name, handler := range map[string]http.Handler{
+		"list":   handleListSandboxes(sqlite),
+		"create": handleCreateSandbox(sqlite, sqlite, registry.New(45*time.Second), cfg, metrics.NewAPIRecorder(false), newTenantQuota(countTenantSandboxes(sqlite)), volumes.NewAttacher(nil, nil, volume.KindTar)),
 	} {
 		method := http.MethodGet
 		if name == "create" {
@@ -339,12 +339,12 @@ func TestSandboxHandlersRejectUnknownRoleWithoutMiddleware(t *testing.T) {
 		req := httptest.NewRequest(method, "/sandboxes", strings.NewReader(`{}`))
 		req = req.WithContext(withAuthIdentity(req.Context(), authIdentity{Role: roleProvisioner}))
 		rr := httptest.NewRecorder()
-		h.ServeHTTP(rr, req)
+		handler.ServeHTTP(rr, req)
 		if rr.Code != http.StatusForbidden {
 			t.Errorf("%s: expected %d, got %d body=%s", name, http.StatusForbidden, rr.Code, rr.Body.String())
 		}
 	}
-	records, err := s.List(store.KindFilter(store.AllKinds()...))
+	records, err := sqlite.List(store.KindFilter(store.AllKinds()...))
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}

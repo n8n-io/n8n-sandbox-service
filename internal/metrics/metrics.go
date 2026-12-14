@@ -187,8 +187,8 @@ func (c *tlsExpiryCollector) Describe(ch chan<- *prometheus.Desc) { ch <- c.desc
 func (c *tlsExpiryCollector) Collect(ch chan<- prometheus.Metric) {
 	for path, notAfter := range c.read() {
 		// Not MustNewConstMetric: a path that is not valid UTF-8 must not panic the scrape.
-		if m, err := prometheus.NewConstMetric(c.desc, prometheus.GaugeValue, float64(notAfter.Unix()), path); err == nil {
-			ch <- m
+		if metric, err := prometheus.NewConstMetric(c.desc, prometheus.GaugeValue, float64(notAfter.Unix()), path); err == nil {
+			ch <- metric
 		}
 	}
 }
@@ -365,9 +365,9 @@ func (r *APIRecorder) RequestsLimitedCount(limit string) float64 {
 	return testutil.ToFloat64(r.httpLimited.WithLabelValues(limit))
 }
 
-// SetActiveSandboxes registers a scrape-time gauge that calls f to read the
+// SetActiveSandboxes registers a scrape-time gauge that calls readValue to read the
 // current sandbox count. Safe to call exactly once per recorder.
-func (r *APIRecorder) SetActiveSandboxes(f func() float64) {
+func (r *APIRecorder) SetActiveSandboxes(readValue func() float64) {
 	if r.reg == nil {
 		return
 	}
@@ -378,13 +378,13 @@ func (r *APIRecorder) SetActiveSandboxes(f func() float64) {
 			Help:        "Current number of sandboxes tracked by the API store.",
 			ConstLabels: prometheus.Labels{"role": RoleAPI},
 		},
-		f,
+		readValue,
 	))
 }
 
-// SetRunnersRegistered registers a scrape-time gauge that calls f to read the
+// SetRunnersRegistered registers a scrape-time gauge that calls readValue to read the
 // current count of registered runners.
-func (r *APIRecorder) SetRunnersRegistered(f func() float64) {
+func (r *APIRecorder) SetRunnersRegistered(readValue func() float64) {
 	if r.reg == nil {
 		return
 	}
@@ -395,7 +395,7 @@ func (r *APIRecorder) SetRunnersRegistered(f func() float64) {
 			Help:        "Current number of runners registered with the API.",
 			ConstLabels: prometheus.Labels{"role": RoleAPI},
 		},
-		f,
+		readValue,
 	))
 }
 
@@ -806,9 +806,9 @@ func (r *RunnerRecorder) SetVolumeCache(bytes, entries, pinned func() float64) {
 	)
 }
 
-// SetActiveContainers registers a scrape-time gauge that calls f to read the
+// SetActiveContainers registers a scrape-time gauge that calls readValue to read the
 // current number of slot-blocking sandboxes on the runner.
-func (r *RunnerRecorder) SetActiveContainers(f func() float64) {
+func (r *RunnerRecorder) SetActiveContainers(readValue func() float64) {
 	if r.reg == nil {
 		return
 	}
@@ -819,12 +819,12 @@ func (r *RunnerRecorder) SetActiveContainers(f func() float64) {
 			Help:        "Current number of slot-blocking sandboxes on the runner.",
 			ConstLabels: prometheus.Labels{"role": RoleRunner},
 		},
-		f,
+		readValue,
 	))
 }
 
 // SetStoppedContainers registers a scrape-time gauge for managed stopped sandboxes.
-func (r *RunnerRecorder) SetStoppedContainers(f func() float64) {
+func (r *RunnerRecorder) SetStoppedContainers(readValue func() float64) {
 	if r.reg == nil {
 		return
 	}
@@ -835,13 +835,13 @@ func (r *RunnerRecorder) SetStoppedContainers(f func() float64) {
 			Help:        "Current number of managed stopped sandboxes not occupying a concurrent slot.",
 			ConstLabels: prometheus.Labels{"role": RoleRunner},
 		},
-		f,
+		readValue,
 	))
 }
 
-// SetCordoned registers a scrape-time gauge that calls f to read whether the
+// SetCordoned registers a scrape-time gauge that calls readValue to read whether the
 // runner is cordoned (1) or not (0).
-func (r *RunnerRecorder) SetCordoned(f func() float64) {
+func (r *RunnerRecorder) SetCordoned(readValue func() float64) {
 	if r == nil || r.reg == nil {
 		return
 	}
@@ -852,13 +852,13 @@ func (r *RunnerRecorder) SetCordoned(f func() float64) {
 			Help:        "1 while an operator has cordoned the runner from new creates, 0 otherwise.",
 			ConstLabels: prometheus.Labels{"role": RoleRunner},
 		},
-		f,
+		readValue,
 	))
 }
 
 // SetUnwiredSlots registers a scrape-time gauge for Firecracker slots whose
 // network namespace is not built. Zero in steady state.
-func (r *RunnerRecorder) SetUnwiredSlots(f func() float64) {
+func (r *RunnerRecorder) SetUnwiredSlots(readValue func() float64) {
 	if r == nil || r.reg == nil {
 		return
 	}
@@ -869,27 +869,27 @@ func (r *RunnerRecorder) SetUnwiredSlots(f func() float64) {
 			Help:        "Current number of Firecracker slots whose network namespace is not built: nonzero while the wirer is building, or after a build failed.",
 			ConstLabels: prometheus.Labels{"role": RoleRunner},
 		},
-		f,
+		readValue,
 	))
 }
 
 // SetHostMemoryBytes registers a gauge for the host's total memory, set once at startup.
-func (r *RunnerRecorder) SetHostMemoryBytes(v int64) {
-	r.setStartupGauge("host_memory_bytes", "Total memory of the host the runner is on, in bytes.", float64(v))
+func (r *RunnerRecorder) SetHostMemoryBytes(bytes int64) {
+	r.setStartupGauge("host_memory_bytes", "Total memory of the host the runner is on, in bytes.", float64(bytes))
 }
 
 // SetDataVolumeBytes registers a gauge for the total size of the filesystem
 // holding the runner data dir, set once at startup.
-func (r *RunnerRecorder) SetDataVolumeBytes(v int64) {
-	r.setStartupGauge("data_volume_bytes", "Total size of the filesystem holding the runner data dir, in bytes.", float64(v))
+func (r *RunnerRecorder) SetDataVolumeBytes(bytes int64) {
+	r.setStartupGauge("data_volume_bytes", "Total size of the filesystem holding the runner data dir, in bytes.", float64(bytes))
 }
 
 // SetCapacityTotal registers a gauge for the runner's effective capacity, set once at startup.
-func (r *RunnerRecorder) SetCapacityTotal(v int32) {
-	r.setStartupGauge("capacity_total", "Sandboxes this runner admits: the effective capacity it reports to the API (0 is unlimited).", float64(v))
+func (r *RunnerRecorder) SetCapacityTotal(capacity int32) {
+	r.setStartupGauge("capacity_total", "Sandboxes this runner admits: the effective capacity it reports to the API (0 is unlimited).", float64(capacity))
 }
 
-func (r *RunnerRecorder) setStartupGauge(name, help string, v float64) {
+func (r *RunnerRecorder) setStartupGauge(name, help string, value float64) {
 	if r == nil || r.reg == nil {
 		return
 	}
@@ -900,7 +900,7 @@ func (r *RunnerRecorder) setStartupGauge(name, help string, v float64) {
 			Help:        help,
 			ConstLabels: prometheus.Labels{"role": RoleRunner},
 		},
-		func() float64 { return v },
+		func() float64 { return value },
 	))
 }
 

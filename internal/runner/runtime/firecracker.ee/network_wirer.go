@@ -38,10 +38,10 @@ import (
 // namespace in place. Holding it through the DROP means nothing can rebuild the
 // namespace in between.
 func (r *Runtime) setupNetwork(ctx context.Context, slot int, blockEgress bool) error {
-	s := &r.slots[slot]
-	s.netMu.Lock()
-	defer s.netMu.Unlock()
-	if !s.wired.Load() {
+	slotEntry := &r.slots[slot]
+	slotEntry.netMu.Lock()
+	defer slotEntry.netMu.Unlock()
+	if !slotEntry.wired.Load() {
 		if err := r.ensureHostNATReady(ctx); err != nil {
 			return fmt.Errorf("host NAT not configured: %w", err)
 		}
@@ -49,7 +49,7 @@ func (r *Runtime) setupNetwork(ctx context.Context, slot int, blockEgress bool) 
 		if err := r.deps.run(ctx, "sudo", "/bin/sh", "-c", script); err != nil {
 			return err
 		}
-		s.wired.Store(true)
+		slotEntry.wired.Store(true)
 	}
 	if !blockEgress {
 		return nil
@@ -64,13 +64,13 @@ func (r *Runtime) setupNetwork(ctx context.Context, slot int, blockEgress bool) 
 // unwiredSlots counts the slots whose namespace is not currently built. Lock-free,
 // so a scrape never waits behind a build.
 func (r *Runtime) unwiredSlots() int {
-	n := 0
-	for i := range r.slots {
-		if !r.slots[i].wired.Load() {
-			n++
+	count := 0
+	for index := range r.slots {
+		if !r.slots[index].wired.Load() {
+			count++
 		}
 	}
-	return n
+	return count
 }
 
 // wireSlots builds the namespace of every free slot, then waits for a release
@@ -128,13 +128,13 @@ func (r *Runtime) wireSlots(ctx context.Context) {
 // skipped cleanup leaves behind is cleared by the next build on the slot, which
 // deletes both names before creating them.
 func (r *Runtime) clearSlotNetwork(ctx context.Context, slot int, state *sandboxState) error {
-	s := &r.slots[slot]
-	s.netMu.Lock()
-	defer s.netMu.Unlock()
+	slotEntry := &r.slots[slot]
+	slotEntry.netMu.Lock()
+	defer slotEntry.netMu.Unlock()
 	r.mu.Lock()
-	free := !s.occupied()
+	free := !slotEntry.occupied()
 	ours := false
-	if state != nil && s.sandboxID == state.id {
+	if state != nil && slotEntry.sandboxID == state.id {
 		current, tracked := r.sandboxes[state.id]
 		ours = !tracked || current == state
 	}
@@ -145,6 +145,6 @@ func (r *Runtime) clearSlotNetwork(ctx context.Context, slot int, state *sandbox
 	// Unwired whether or not the script succeeds: a failed cleanup leaves the
 	// namespace in an unknown state, and the next build clears the slot before
 	// building it, so treating it as gone is the safe reading either way.
-	s.wired.Store(false)
+	slotEntry.wired.Store(false)
 	return r.deps.run(ctx, "sudo", "/bin/sh", "-c", fcnetwork.CleanupScript(slot))
 }

@@ -22,15 +22,15 @@ type fieldsKey struct{}
 // WithFields returns a context carrying a fresh Fields, plus the Fields itself
 // so the caller can read it back when the request is done.
 func WithFields(ctx context.Context) (context.Context, *Fields) {
-	f := &Fields{}
-	return context.WithValue(ctx, fieldsKey{}, f), f
+	fields := &Fields{}
+	return context.WithValue(ctx, fieldsKey{}, fields), fields
 }
 
 // FieldsFrom returns the Fields carried on ctx, or nil when there is none.
 // Add on a nil *Fields is a no-op, so callers never need a nil check.
 func FieldsFrom(ctx context.Context) *Fields {
-	f, _ := ctx.Value(fieldsKey{}).(*Fields)
-	return f
+	fields, _ := ctx.Value(fieldsKey{}).(*Fields)
+	return fields
 }
 
 // Add records a key/value pair for the request's event, plus any further pairs

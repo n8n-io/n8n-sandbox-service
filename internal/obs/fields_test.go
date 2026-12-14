@@ -18,9 +18,9 @@ func TestFieldsCollectedThroughContext(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("Attrs() = %v, want %v", got, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("Attrs()[%d] = %v, want %v", i, got[i], want[i])
+	for index := range want {
+		if got[index] != want[index] {
+			t.Fatalf("Attrs()[%d] = %v, want %v", index, got[index], want[index])
 		}
 	}
 }
@@ -35,9 +35,9 @@ func TestFieldsAddManyPairsAtOnce(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("Attrs() = %v, want %v", got, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("Attrs()[%d] = %v, want %v", i, got[i], want[i])
+	for index := range want {
+		if got[index] != want[index] {
+			t.Fatalf("Attrs()[%d] = %v, want %v", index, got[index], want[index])
 		}
 	}
 }

@@ -17,14 +17,14 @@ type pgExecer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-func (s *PostgresStore) insertSandbox(e pgExecer, record *SandboxRecord) error {
-	const q = `
+func (s *PostgresStore) insertSandbox(executor pgExecer, record *SandboxRecord) error {
+	const query = `
 		INSERT INTO sandboxes
 			(` + pgSandboxCols + `)
 		VALUES
 			($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`
 
-	_, err := e.Exec(q,
+	_, err := executor.Exec(query,
 		record.ID,
 		record.Status,
 		record.CreatedAt,
@@ -84,11 +84,11 @@ func (s *PostgresStore) Create(record *SandboxRecord) error {
 		return ErrTenantNotFound
 	}
 	if maxSandboxes > 0 {
-		var n int64
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM sandboxes WHERE tenant_id = $1`, record.TenantID).Scan(&n); err != nil {
+		var sandboxCount int64
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM sandboxes WHERE tenant_id = $1`, record.TenantID).Scan(&sandboxCount); err != nil {
 			return fmt.Errorf("store: count sandboxes by tenant: %w", err)
 		}
-		if n >= int64(maxSandboxes) {
+		if sandboxCount >= int64(maxSandboxes) {
 			return ErrTenantQuotaExceeded
 		}
 	}
@@ -102,7 +102,7 @@ func (s *PostgresStore) Create(record *SandboxRecord) error {
 }
 
 // pgPlaceholder returns the placeholder of the nth query argument.
-func pgPlaceholder(n int) string { return "$" + strconv.Itoa(n) }
+func pgPlaceholder(position int) string { return "$" + strconv.Itoa(position) }
 
 func (s *PostgresStore) GetAnyKind(id string) (*SandboxRecord, error) {
 	return s.getSandbox(id, AllKinds()...)
@@ -123,8 +123,8 @@ func (s *PostgresStore) getSandbox(id string, kinds ...Kind) (*SandboxRecord, er
 	if err != nil {
 		return nil, err
 	}
-	q := `SELECT ` + pgSandboxCols + ` FROM sandboxes WHERE ` + cond
-	rec, err := scanRecord(s.db.QueryRow(q, args...))
+	query := `SELECT ` + pgSandboxCols + ` FROM sandboxes WHERE ` + cond
+	rec, err := scanRecord(s.db.QueryRow(query, args...))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
@@ -135,9 +135,9 @@ func (s *PostgresStore) getSandbox(id string, kinds ...Kind) (*SandboxRecord, er
 }
 
 func (s *PostgresStore) GetCodeSandboxByName(tenantID, name string) (*SandboxRecord, error) {
-	q := `SELECT ` + pgSandboxCols + ` FROM sandboxes
+	query := `SELECT ` + pgSandboxCols + ` FROM sandboxes
 		WHERE tenant_id = $1 AND name = $2 AND kind = 'code' AND draining_since = 0`
-	rec, err := scanRecord(s.db.QueryRow(q, tenantID, name))
+	rec, err := scanRecord(s.db.QueryRow(query, tenantID, name))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -148,15 +148,15 @@ func (s *PostgresStore) GetCodeSandboxByName(tenantID, name string) (*SandboxRec
 }
 
 func (s *PostgresStore) ListCodeSandboxesByName(tenantID, name string) ([]*SandboxRecord, error) {
-	q := `SELECT ` + pgSandboxCols + ` FROM sandboxes
+	query := `SELECT ` + pgSandboxCols + ` FROM sandboxes
 		WHERE tenant_id = $1 AND name = $2 AND kind = 'code'
 		ORDER BY created_at, id`
-	return s.querySandboxRecords(q, tenantID, name)
+	return s.querySandboxRecords(query, tenantID, name)
 }
 
 func (s *PostgresStore) UpdateStatus(id, status string) error {
-	const q = `UPDATE sandboxes SET status = $1 WHERE id = $2`
-	if _, err := s.db.Exec(q, status, id); err != nil {
+	const query = `UPDATE sandboxes SET status = $1 WHERE id = $2`
+	if _, err := s.db.Exec(query, status, id); err != nil {
 		return fmt.Errorf("store: update status for %s: %w", id, err)
 	}
 	return nil
@@ -175,7 +175,7 @@ func (s *PostgresStore) RecordActivity(ctx context.Context, lastActiveAt map[str
 	// Rows that another API pod already moved past the given time are left
 	// alone. Each API pod writes a batch like this, so the rows are locked in id
 	// order: two batches that share sandboxes then cannot deadlock.
-	const q = `
+	const query = `
 		WITH batch AS (
 			SELECT * FROM unnest($1::text[], $2::bigint[]) AS b(id, at)
 		), locked AS (
@@ -189,15 +189,15 @@ func (s *PostgresStore) RecordActivity(ctx context.Context, lastActiveAt map[str
 		   SET last_active_at = GREATEST(s.last_active_at, locked.at), status = 'running'
 		  FROM locked
 		 WHERE s.id = locked.id`
-	if _, err := s.db.ExecContext(ctx, q, ids, ats); err != nil {
+	if _, err := s.db.ExecContext(ctx, query, ids, ats); err != nil {
 		return fmt.Errorf("store: record activity for %d sandboxes: %w", len(ids), err)
 	}
 	return nil
 }
 
 func (s *PostgresStore) Delete(id string) error {
-	const q = `DELETE FROM sandboxes WHERE id = $1`
-	if _, err := s.db.Exec(q, id); err != nil {
+	const query = `DELETE FROM sandboxes WHERE id = $1`
+	if _, err := s.db.Exec(query, id); err != nil {
 		return fmt.Errorf("store: delete sandbox %s: %w", id, err)
 	}
 	return nil
@@ -226,24 +226,24 @@ func (s *PostgresStore) LockSandbox(ctx context.Context, id string) (func(), err
 }
 
 func (s *PostgresStore) ListForIdleReapDelete(cutoff int64) ([]*SandboxRecord, error) {
-	q := `SELECT ` + pgSandboxCols + `
+	query := `SELECT ` + pgSandboxCols + `
 		FROM sandboxes
 		WHERE status = 'stopped'
 		  AND last_active_at <= $1`
-	return s.querySandboxRecords(q, cutoff)
+	return s.querySandboxRecords(query, cutoff)
 }
 
 func (s *PostgresStore) ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*SandboxRecord, error) {
-	q := `SELECT ` + pgSandboxCols + `
+	query := `SELECT ` + pgSandboxCols + `
 		FROM sandboxes
 		WHERE status = 'running'
 		  AND last_active_at <= $1
 		  AND ephemeral = $2`
-	return s.querySandboxRecords(q, cutoff, ephemeral)
+	return s.querySandboxRecords(query, cutoff, ephemeral)
 }
 
-func (s *PostgresStore) querySandboxRecords(q string, args ...any) ([]*SandboxRecord, error) {
-	rows, err := s.db.Query(q, args...)
+func (s *PostgresStore) querySandboxRecords(query string, args ...any) ([]*SandboxRecord, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: query sandboxes: %w", err)
 	}
@@ -263,31 +263,31 @@ func (s *PostgresStore) querySandboxRecords(q string, args ...any) ([]*SandboxRe
 	return records, nil
 }
 
-func (s *PostgresStore) Count(f SandboxFilter) (int64, error) {
-	cond, args, err := f.where(nil, nil, pgPlaceholder)
+func (s *PostgresStore) Count(filter SandboxFilter) (int64, error) {
+	cond, args, err := filter.where(nil, nil, pgPlaceholder)
 	if err != nil {
 		return 0, err
 	}
-	q := `SELECT COUNT(*) FROM sandboxes`
+	query := `SELECT COUNT(*) FROM sandboxes`
 	if cond != "" {
-		q += ` WHERE ` + cond
+		query += ` WHERE ` + cond
 	}
-	var n int64
-	if err := s.db.QueryRow(q, args...).Scan(&n); err != nil {
+	var count int64
+	if err := s.db.QueryRow(query, args...).Scan(&count); err != nil {
 		return 0, fmt.Errorf("store: count sandboxes: %w", err)
 	}
-	return n, nil
+	return count, nil
 }
 
-func (s *PostgresStore) List(f SandboxFilter) ([]*SandboxRecord, error) {
-	cond, args, err := f.where(nil, nil, pgPlaceholder)
+func (s *PostgresStore) List(filter SandboxFilter) ([]*SandboxRecord, error) {
+	cond, args, err := filter.where(nil, nil, pgPlaceholder)
 	if err != nil {
 		return nil, err
 	}
-	q := `SELECT ` + pgSandboxCols + ` FROM sandboxes`
+	query := `SELECT ` + pgSandboxCols + ` FROM sandboxes`
 	if cond != "" {
-		q += ` WHERE ` + cond
+		query += ` WHERE ` + cond
 	}
-	q += ` ORDER BY created_at DESC`
-	return s.querySandboxRecords(q, args...)
+	query += ` ORDER BY created_at DESC`
+	return s.querySandboxRecords(query, args...)
 }

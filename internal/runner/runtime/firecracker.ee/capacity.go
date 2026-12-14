@@ -53,8 +53,8 @@ type snapshotBuild struct {
 // the kernel, and the release manifest. It also checks that the create script
 // and the daemon binary exist.
 func checkSnapshotBuild(cfg Config) error {
-	r := &Runtime{config: cfg, deps: defaultDependencies(cfg)}
-	if err := r.pinBaseAssets(); err != nil {
+	rt := &Runtime{config: cfg, deps: defaultDependencies(cfg)}
+	if err := rt.pinBaseAssets(); err != nil {
 		return err
 	}
 	if missing := missingPaths(cfg.CreateSnapshotScript, cfg.DaemonBin); len(missing) > 0 {
@@ -66,8 +66,8 @@ func checkSnapshotBuild(cfg Config) error {
 // buildGoldenSnapshot runs the snapshot build Prepare uses, before New exists.
 // ensureGoldenSnapshot needs only the config and the dependencies.
 func buildGoldenSnapshot(ctx context.Context, cfg Config) error {
-	r := &Runtime{config: cfg, deps: defaultDependencies(cfg)}
-	return r.ensureGoldenSnapshot(ctx)
+	rt := &Runtime{config: cfg, deps: defaultDependencies(cfg)}
+	return rt.ensureGoldenSnapshot(ctx)
 }
 
 func resolveConfig(ctx context.Context, runnerCfg *config.Config, meminfo string, snapshot snapshotBuild) (Config, error) {

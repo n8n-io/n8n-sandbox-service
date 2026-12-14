@@ -52,9 +52,9 @@ func (k Kinds) String() string {
 
 // ParseKinds reads a comma-separated list of kinds. The list must name at
 // least one kind.
-func ParseKinds(s string) (Kinds, error) {
+func ParseKinds(text string) (Kinds, error) {
 	kinds := Kinds{}
-	for name := range strings.SplitSeq(s, ",") {
+	for name := range strings.SplitSeq(text, ",") {
 		kind := Kind(strings.TrimSpace(name))
 		switch kind {
 		case KindGeneral, KindCode:

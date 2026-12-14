@@ -118,9 +118,9 @@ func (em *ExecManager) GetOrCreate(
 	go func() {
 		defer cancel()
 		defer func() {
-			if r := recover(); r != nil {
-				slog.Error("execution panic", "exec_id", execID, "panic", r)
-				ex.append(newErrorResponse(fmt.Sprintf("internal error: %v", r)))
+			if recovered := recover(); recovered != nil {
+				slog.Error("execution panic", "exec_id", execID, "panic", recovered)
+				ex.append(newErrorResponse(fmt.Sprintf("internal error: %v", recovered)))
 			}
 		}()
 		if err := HandleExec(ctx, command, env, workdir, func(resp Response) {

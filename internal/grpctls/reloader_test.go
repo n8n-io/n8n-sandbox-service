@@ -26,11 +26,11 @@ func TestKeyPairReloaderReloadsOnMtime(t *testing.T) {
 	keyPath := filepath.Join(dir, "key.pem")
 	writeTestPair(t, certPath, keyPath, "first")
 
-	r := &KeyPairReloader{CertPath: certPath, KeyPath: keyPath}
-	if err := r.Prime(); err != nil {
+	reloader := &KeyPairReloader{CertPath: certPath, KeyPath: keyPath}
+	if err := reloader.Prime(); err != nil {
 		t.Fatal(err)
 	}
-	c1, err := r.GetCertificate(nil)
+	c1, err := reloader.GetCertificate(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestKeyPairReloaderReloadsOnMtime(t *testing.T) {
 
 	time.Sleep(20 * time.Millisecond)
 	writeTestPair(t, certPath, keyPath, "second")
-	c2, err := r.GetCertificate(nil)
+	c2, err := reloader.GetCertificate(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,24 +58,24 @@ func TestKeyPairReloaderKeepsPreviousPairWhenReloadFails(t *testing.T) {
 	keyPath := filepath.Join(dir, "key.pem")
 	writeTestPair(t, certPath, keyPath, "first")
 
-	r := &KeyPairReloader{CertPath: certPath, KeyPath: keyPath}
-	if err := r.Prime(); err != nil {
+	reloader := &KeyPairReloader{CertPath: certPath, KeyPath: keyPath}
+	if err := reloader.Prime(); err != nil {
 		t.Fatal(err)
 	}
-	first := mustCurrentCN(t, r)
+	first := mustCurrentCN(t, reloader)
 
 	// New cert, old key.
 	second := newTestPair(t, "second")
 	time.Sleep(20 * time.Millisecond)
 	writeFile(t, certPath, second.certPEM)
-	if got := mustCurrentCN(t, r); got != first {
+	if got := mustCurrentCN(t, reloader); got != first {
 		t.Fatalf("mismatched pair: serving %q, want the previous %q", got, first)
 	}
 
 	// Empty cert.
 	time.Sleep(20 * time.Millisecond)
 	writeFile(t, certPath, nil)
-	if got := mustCurrentCN(t, r); got != first {
+	if got := mustCurrentCN(t, reloader); got != first {
 		t.Fatalf("empty cert: serving %q, want the previous %q", got, first)
 	}
 
@@ -83,7 +83,7 @@ func TestKeyPairReloaderKeepsPreviousPairWhenReloadFails(t *testing.T) {
 	if err := os.Remove(keyPath); err != nil {
 		t.Fatal(err)
 	}
-	if got := mustCurrentCN(t, r); got != first {
+	if got := mustCurrentCN(t, reloader); got != first {
 		t.Fatalf("missing key: serving %q, want the previous %q", got, first)
 	}
 
@@ -91,7 +91,7 @@ func TestKeyPairReloaderKeepsPreviousPairWhenReloadFails(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	writeFile(t, certPath, second.certPEM)
 	writeFile(t, keyPath, second.keyPEM)
-	if got := mustCurrentCN(t, r); got != "second" {
+	if got := mustCurrentCN(t, reloader); got != "second" {
 		t.Fatalf("after the key landed: serving %q, want second", got)
 	}
 }
@@ -104,8 +104,8 @@ func TestKeyPairReloaderRetriesFailedFilesWithUnchangedMtime(t *testing.T) {
 	keyPath := filepath.Join(dir, "key.pem")
 	writeTestPair(t, certPath, keyPath, "first")
 
-	r := &KeyPairReloader{CertPath: certPath, KeyPath: keyPath}
-	if err := r.Prime(); err != nil {
+	reloader := &KeyPairReloader{CertPath: certPath, KeyPath: keyPath}
+	if err := reloader.Prime(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -115,18 +115,18 @@ func TestKeyPairReloaderRetriesFailedFilesWithUnchangedMtime(t *testing.T) {
 	setMtime(t, stamp, certPath, keyPath)
 
 	setRetryInterval(t, time.Hour)
-	if got := mustCurrentCN(t, r); got != "first" {
+	if got := mustCurrentCN(t, reloader); got != "first" {
 		t.Fatalf("mismatched pair: serving %q, want first", got)
 	}
 
 	writeFile(t, keyPath, second.keyPEM)
 	setMtime(t, stamp, certPath, keyPath)
-	if got := mustCurrentCN(t, r); got != "first" {
+	if got := mustCurrentCN(t, reloader); got != "first" {
 		t.Fatalf("within the retry interval: serving %q, want first", got)
 	}
 
 	setRetryInterval(t, 0)
-	if got := mustCurrentCN(t, r); got != "second" {
+	if got := mustCurrentCN(t, reloader); got != "second" {
 		t.Fatalf("after the retry interval: serving %q, want second", got)
 	}
 }
@@ -138,11 +138,11 @@ func TestKeyPairReloaderPrimeFailsOnMismatchedPair(t *testing.T) {
 	writeFile(t, certPath, newTestPair(t, "a").certPEM)
 	writeFile(t, keyPath, newTestPair(t, "b").keyPEM)
 
-	r := &KeyPairReloader{CertPath: certPath, KeyPath: keyPath}
-	if err := r.Prime(); err == nil {
+	reloader := &KeyPairReloader{CertPath: certPath, KeyPath: keyPath}
+	if err := reloader.Prime(); err == nil {
 		t.Fatal("Prime succeeded on a cert and key that do not match")
 	}
-	if _, err := r.GetCertificate(nil); err == nil {
+	if _, err := reloader.GetCertificate(nil); err == nil {
 		t.Fatal("GetCertificate succeeded without a pair ever loading")
 	}
 }
@@ -168,11 +168,11 @@ func TestConfigsForTheSameFilesShareOneReloader(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second config for files caught mid-renewal: %v", err)
 	}
-	c, err := conf.GetClientCertificate(nil)
+	tlsCertificate, err := conf.GetClientCertificate(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.Leaf.Subject.CommonName; got != "client-1" {
+	if got := tlsCertificate.Leaf.Subject.CommonName; got != "client-1" {
 		t.Fatalf("second config presents %q, want the previous client-1", got)
 	}
 }
@@ -183,8 +183,8 @@ func TestNotePeerUnaryClientInterceptorNotesTheServerCertificate(t *testing.T) {
 	for _, callErr := range []error{nil, errors.New("runner not ready")} {
 		leaf := newTestPair(t, "runner-control").leaf
 		invoker := func(_ context.Context, _ string, _, _ any, _ *grpc.ClientConn, opts ...grpc.CallOption) error {
-			for _, o := range opts {
-				if po, ok := o.(grpc.PeerCallOption); ok {
+			for _, option := range opts {
+				if po, ok := option.(grpc.PeerCallOption); ok {
 					*po.PeerAddr = peer.Peer{AuthInfo: credentials.TLSInfo{
 						State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}},
 					}}
@@ -209,8 +209,8 @@ func TestCertificateExpiryByCertPathPicksUpRenewedFiles(t *testing.T) {
 	writeFile(t, certPath, first.certPEM)
 	writeFile(t, keyPath, first.keyPEM)
 
-	r := &KeyPairReloader{CertPath: certPath, KeyPath: keyPath}
-	if err := r.Prime(); err != nil {
+	reloader := &KeyPairReloader{CertPath: certPath, KeyPath: keyPath}
+	if err := reloader.Prime(); err != nil {
 		t.Fatal(err)
 	}
 	if got := CertificateExpiryByCertPath()[certPath]; !got.Equal(first.notAfter) {
@@ -229,27 +229,27 @@ func TestCertificateExpiryByCertPathPicksUpRenewedFiles(t *testing.T) {
 
 func TestLogLoadedLogsEachCertificateOncePerPath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cert.pem")
-	a := newTestPair(t, "a").leaf
-	b := newTestPair(t, "b").leaf
-	for i, tc := range []struct {
+	firstCertificate := newTestPair(t, "a").leaf
+	secondCertificate := newTestPair(t, "b").leaf
+	for index, tc := range []struct {
 		leaf *x509.Certificate
 		want bool
-	}{{a, true}, {a, false}, {b, true}, {b, false}, {a, true}} {
+	}{{firstCertificate, true}, {firstCertificate, false}, {secondCertificate, true}, {secondCertificate, false}, {firstCertificate, true}} {
 		if got := logLoaded(path, tc.leaf); got != tc.want {
-			t.Errorf("call %d: logLoaded = %v, want %v", i, got, tc.want)
+			t.Errorf("call %d: logLoaded = %v, want %v", index, got, tc.want)
 		}
 	}
 }
 
 func TestNotePeerLogsEachCertificateOnce(t *testing.T) {
-	a := newTestPair(t, "a").leaf
-	b := newTestPair(t, "b").leaf
-	for i, tc := range []struct {
+	firstCertificate := newTestPair(t, "a").leaf
+	secondCertificate := newTestPair(t, "b").leaf
+	for index, tc := range []struct {
 		leaf *x509.Certificate
 		want bool
-	}{{a, true}, {a, false}, {b, true}, {a, false}, {b, false}} {
+	}{{firstCertificate, true}, {firstCertificate, false}, {secondCertificate, true}, {firstCertificate, false}, {secondCertificate, false}} {
 		if got := NotePeer(tc.leaf); got != tc.want {
-			t.Errorf("call %d: NotePeer = %v, want %v", i, got, tc.want)
+			t.Errorf("call %d: NotePeer = %v, want %v", index, got, tc.want)
 		}
 	}
 }
@@ -284,8 +284,8 @@ func TestPeerCertificate(t *testing.T) {
 }
 
 func TestCertSerialMatchesOpenSSL(t *testing.T) {
-	c := &x509.Certificate{SerialNumber: new(big.Int).SetBytes([]byte{0x08, 0x53, 0xfb, 0x42})}
-	if got := CertSerial(c); got != "0853FB42" {
+	certificate := &x509.Certificate{SerialNumber: new(big.Int).SetBytes([]byte{0x08, 0x53, 0xfb, 0x42})}
+	if got := CertSerial(certificate); got != "0853FB42" {
 		t.Fatalf("CertSerial = %q, want 0853FB42", got)
 	}
 }
@@ -342,9 +342,9 @@ func newTestPairValidFor(t *testing.T, cn string, validFor time.Duration) testPa
 
 func writeTestPair(t *testing.T, certPath, keyPath, cn string) {
 	t.Helper()
-	p := newTestPair(t, cn)
-	writeFile(t, certPath, p.certPEM)
-	writeFile(t, keyPath, p.keyPEM)
+	pair := newTestPair(t, cn)
+	writeFile(t, certPath, pair.certPEM)
+	writeFile(t, keyPath, pair.keyPEM)
 }
 
 func writeFile(t *testing.T, path string, data []byte) {
@@ -356,25 +356,25 @@ func writeFile(t *testing.T, path string, data []byte) {
 
 func setMtime(t *testing.T, mtime time.Time, paths ...string) {
 	t.Helper()
-	for _, p := range paths {
-		if err := os.Chtimes(p, mtime, mtime); err != nil {
+	for _, path := range paths {
+		if err := os.Chtimes(path, mtime, mtime); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-func setRetryInterval(t *testing.T, d time.Duration) {
+func setRetryInterval(t *testing.T, interval time.Duration) {
 	t.Helper()
 	prev := reloadRetryInterval
-	reloadRetryInterval = d
+	reloadRetryInterval = interval
 	t.Cleanup(func() { reloadRetryInterval = prev })
 }
 
-func mustCurrentCN(t *testing.T, r *KeyPairReloader) string {
+func mustCurrentCN(t *testing.T, reloader *KeyPairReloader) string {
 	t.Helper()
-	c, err := r.GetCertificate(nil)
+	tlsCertificate, err := reloader.GetCertificate(nil)
 	if err != nil {
 		t.Fatalf("GetCertificate: %v", err)
 	}
-	return c.Leaf.Subject.CommonName
+	return tlsCertificate.Leaf.Subject.CommonName
 }

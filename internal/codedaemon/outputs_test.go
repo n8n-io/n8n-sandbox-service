@@ -30,12 +30,12 @@ func finishTask(t *testing.T, dec *json.Decoder, code string) decodedEvent {
 }
 
 func TestDownloadAndDeleteOutputsWithoutReusingTaskID(t *testing.T) {
-	d := testDaemon(t, Config{})
-	h := d.Handler()
+	daemon := testDaemon(t, Config{})
+	handler := daemon.Handler()
 	const spec = `{"taskId":"outputs","timeoutMs":60000,"inlineResultMaxBytes":1}`
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, taskRequest(t, spec, nil))
-	dec := json.NewDecoder(w.Body)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, taskRequest(t, spec, nil))
+	dec := json.NewDecoder(recorder.Body)
 	var ack decodedEvent
 	if err := dec.Decode(&ack); err != nil || ack.Type != "accepted" {
 		t.Fatalf("accepted = %+v, %v", ack, err)
@@ -45,27 +45,27 @@ func TestDownloadAndDeleteOutputsWithoutReusingTaskID(t *testing.T) {
 		t.Fatalf("invalid outputs metadata: %+v", done)
 	}
 	const path = "/tasks/outputs/outputs/result.json"
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"outputs"`) {
-		t.Fatalf("download status %d, body %q", w.Code, w.Body.String())
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"outputs"`) {
+		t.Fatalf("download status %d, body %q", recorder.Code, recorder.Body.String())
 	}
 	for range 2 {
-		w = httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/tasks/outputs", nil))
-		if w.Code != http.StatusNoContent {
-			t.Fatalf("cleanup status = %d", w.Code)
+		recorder = httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodDelete, "/tasks/outputs", nil))
+		if recorder.Code != http.StatusNoContent {
+			t.Fatalf("cleanup status = %d", recorder.Code)
 		}
 	}
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("download after cleanup status = %d", w.Code)
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("download after cleanup status = %d", recorder.Code)
 	}
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, taskRequest(t, spec, nil))
-	if w.Code != http.StatusConflict {
-		t.Fatalf("duplicate after cleanup status = %d", w.Code)
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, taskRequest(t, spec, nil))
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("duplicate after cleanup status = %d", recorder.Code)
 	}
 }
 
@@ -85,14 +85,14 @@ func TestOutputExpiryLeavesOpenDownloadReadable(t *testing.T) {
 		root.Close()
 		t.Fatal(err)
 	}
-	f, size := store.open("task", "result.json")
-	if f == nil || size != 3 {
+	file, size := store.open("task", "result.json")
+	if file == nil || size != 3 {
 		t.Fatal("could not open download")
 	}
-	defer f.Close()
+	defer file.Close()
 	<-time.After(time.Until(expires))
-	if f, _ := store.open("task", "result.json"); f != nil {
-		f.Close()
+	if expiredFile, _ := store.open("task", "result.json"); expiredFile != nil {
+		expiredFile.Close()
 		t.Fatal("new download opened after expiry")
 	}
 	for deadline := time.Now().Add(time.Second); ; {
@@ -104,20 +104,20 @@ func TestOutputExpiryLeavesOpenDownloadReadable(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if data, err := io.ReadAll(f); err != nil || string(data) != "123" {
+	if data, err := io.ReadAll(file); err != nil || string(data) != "123" {
 		t.Fatalf("open download interrupted: %q, %v", data, err)
 	}
 }
 
 func TestTaskOutputRetentionCapacity(t *testing.T) {
-	d := testDaemon(t, Config{RetainedBytes: 128})
-	h := d.Handler()
+	daemon := testDaemon(t, Config{RetainedBytes: 128})
+	handler := daemon.Handler()
 	submit := func(id, code string) decodedEvent {
 		t.Helper()
-		w := httptest.NewRecorder()
+		recorder := httptest.NewRecorder()
 		inputs := map[string]string{"bin/0": strings.Repeat("x", 80)}
-		h.ServeHTTP(w, taskRequest(t, `{"taskId":"`+id+`","timeoutMs":60000}`, inputs))
-		dec := json.NewDecoder(w.Body)
+		handler.ServeHTTP(recorder, taskRequest(t, `{"taskId":"`+id+`","timeoutMs":60000}`, inputs))
+		dec := json.NewDecoder(recorder.Body)
 		var ack decodedEvent
 		if err := dec.Decode(&ack); err != nil || ack.Type != "accepted" {
 			t.Fatalf("accepted = %+v, %v", ack, err)
@@ -125,9 +125,9 @@ func TestTaskOutputRetentionCapacity(t *testing.T) {
 		return finishTask(t, dec, code)
 	}
 	download := func(id string) int {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/tasks/"+id+"/outputs/result.json", nil))
-		return w.Code
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/tasks/"+id+"/outputs/result.json", nil))
+		return recorder.Code
 	}
 
 	submit("first", "")
@@ -139,11 +139,11 @@ func TestTaskOutputRetentionCapacity(t *testing.T) {
 	}
 
 	// Simulate an elapsed expiry time whose timer callback has not run yet.
-	d.outputs.mu.Lock()
-	first := d.outputs.outputsByTaskID["first"]
+	daemon.outputs.mu.Lock()
+	first := daemon.outputs.outputsByTaskID["first"]
 	first.timer.Stop()
 	first.expiresAt = time.Now().Add(-time.Second)
-	d.outputs.mu.Unlock()
+	daemon.outputs.mu.Unlock()
 
 	submit("after_expiry", "")
 	if _, err := os.Stat(first.dir); !os.IsNotExist(err) {
@@ -153,18 +153,18 @@ func TestTaskOutputRetentionCapacity(t *testing.T) {
 		t.Fatalf("new output download status = %d", code)
 	}
 
-	d.outputs.close()
+	daemon.outputs.close()
 	if event := submit("shutdown", "crashed"); event.Message != "daemon shut down before retaining outputs" || !hasResult(event) {
 		t.Fatalf("shutdown event = %+v", event)
 	}
 }
 
 func TestTaskWithoutOutputsSkipsRetention(t *testing.T) {
-	d := testDaemon(t, Config{})
-	d.outputs.close() // A store that keeps nothing must not fail the task.
-	w := httptest.NewRecorder()
-	d.Handler().ServeHTTP(w, taskRequest(t, `{"taskId":"no-outputs","timeoutMs":60000}`, nil))
-	dec := json.NewDecoder(w.Body)
+	daemon := testDaemon(t, Config{})
+	daemon.outputs.close() // A store that keeps nothing must not fail the task.
+	recorder := httptest.NewRecorder()
+	daemon.Handler().ServeHTTP(recorder, taskRequest(t, `{"taskId":"no-outputs","timeoutMs":60000}`, nil))
+	dec := json.NewDecoder(recorder.Body)
 	var ack decodedEvent
 	if err := dec.Decode(&ack); err != nil || ack.Type != "accepted" {
 		t.Fatalf("accepted = %+v, %v", ack, err)

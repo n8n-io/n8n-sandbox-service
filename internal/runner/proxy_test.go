@@ -57,11 +57,11 @@ func TestProxyHandlersRefuseARecoveryThenServeTheRetry(t *testing.T) {
 	for name, newHandler := range wakingHandlers {
 		t.Run(name, func(t *testing.T) {
 			var daemonHits atomic.Int32
-			daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 				daemonHits.Add(1)
-				w.Header().Set("Content-Type", "application/x-ndjson")
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write([]byte(exitEvent(1) + "\n"))
+				writer.Header().Set("Content-Type", "application/x-ndjson")
+				writer.WriteHeader(http.StatusOK)
+				_, _ = writer.Write([]byte(exitEvent(1) + "\n"))
 			}))
 			defer daemon.Close()
 
@@ -122,10 +122,10 @@ func TestProxyHandlersRefuseARecoveryThenServeTheRetry(t *testing.T) {
 func TestProxyHandlersDoNotRefuseAnOrdinaryWake(t *testing.T) {
 	for name, newHandler := range wakingHandlers {
 		t.Run(name, func(t *testing.T) {
-			daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "application/x-ndjson")
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write([]byte(exitEvent(1) + "\n"))
+			daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+				writer.Header().Set("Content-Type", "application/x-ndjson")
+				writer.WriteHeader(http.StatusOK)
+				_, _ = writer.Write([]byte(exitEvent(1) + "\n"))
 			}))
 			defer daemon.Close()
 
@@ -166,8 +166,8 @@ func proxyCases() map[string]proxyCase {
 		"delete execution": {DeleteExecutionHandler, deleteExecutionRequest},
 		"delete task":      {DeleteTaskHandler, deleteTaskRequest},
 	}
-	for name, h := range wakingHandlers {
-		cases[name] = proxyCase{h, proxyTestRequest}
+	for name, newHandler := range wakingHandlers {
+		cases[name] = proxyCase{newHandler, proxyTestRequest}
 	}
 	return cases
 }
@@ -218,9 +218,9 @@ func TestDeleteExecutionDoesNotWakeOrSpendTheRestartReport(t *testing.T) {
 	for name, dieOnLook := range crashAt {
 		t.Run(name, func(t *testing.T) {
 			var daemonHits atomic.Int32
-			daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 				daemonHits.Add(1)
-				w.WriteHeader(http.StatusNoContent)
+				writer.WriteHeader(http.StatusNoContent)
 			}))
 			defer daemon.Close()
 
@@ -260,9 +260,9 @@ func TestDeleteExecutionDoesNotWakeOrSpendTheRestartReport(t *testing.T) {
 // other request.
 func TestDeleteExecutionIsProxiedWhenTheSandboxIsRunning(t *testing.T) {
 	var daemonHits atomic.Int32
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		daemonHits.Add(1)
-		w.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 	defer daemon.Close()
 
@@ -280,9 +280,9 @@ func TestDeleteExecutionIsProxiedWhenTheSandboxIsRunning(t *testing.T) {
 
 func TestDeleteTaskIsProxiedToTheDaemon(t *testing.T) {
 	var gotMethod, gotPath string
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod, gotPath = r.Method, r.URL.Path
-		w.WriteHeader(http.StatusAccepted)
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		gotMethod, gotPath = request.Method, request.URL.Path
+		writer.WriteHeader(http.StatusAccepted)
 	}))
 	defer daemon.Close()
 
@@ -338,9 +338,9 @@ func TestProxyHandlersRefuseDaemonRedirects(t *testing.T) {
 				defer target.Close()
 
 				var daemonHits atomic.Int32
-				daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 					daemonHits.Add(1)
-					http.Redirect(w, r, target.URL+r.URL.Path, code)
+					http.Redirect(writer, request, target.URL+request.URL.Path, code)
 				}))
 				defer daemon.Close()
 
@@ -375,12 +375,12 @@ func TestProxyHandlersRefuseDaemonRedirects(t *testing.T) {
 // daemon's status and body still reach the caller.
 func TestProxyHandlersStripDaemonSignalHeaders(t *testing.T) {
 	const body = `{"error":"sandbox not found"}`
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		sandboxproxy.MarkSandboxGone(w.Header())
-		sandboxproxy.MarkSandboxRestarted(w.Header())
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(body))
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		sandboxproxy.MarkSandboxGone(writer.Header())
+		sandboxproxy.MarkSandboxRestarted(writer.Header())
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusNotFound)
+		_, _ = writer.Write([]byte(body))
 	}))
 	defer daemon.Close()
 
@@ -392,9 +392,9 @@ func TestProxyHandlersStripDaemonSignalHeaders(t *testing.T) {
 			if rec.Code != http.StatusNotFound || rec.Body.String() != body {
 				t.Fatalf("got %d %q, want the daemon's 404 %q", rec.Code, rec.Body.String(), body)
 			}
-			for _, h := range []string{sandboxproxy.SandboxGoneHeader, sandboxproxy.SandboxRestartedHeader} {
-				if got := rec.Header().Get(h); got != "" {
-					t.Errorf("%s = %q relayed from the daemon", h, got)
+			for _, header := range []string{sandboxproxy.SandboxGoneHeader, sandboxproxy.SandboxRestartedHeader} {
+				if got := rec.Header().Get(header); got != "" {
+					t.Errorf("%s = %q relayed from the daemon", header, got)
 				}
 			}
 		})
@@ -409,10 +409,10 @@ func TestProxyHandlersForwardOnlyContentTypeToDaemon(t *testing.T) {
 	for name, tc := range proxyCases() {
 		t.Run(name, func(t *testing.T) {
 			var got, gotTrailer http.Header
-			daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				got, gotTrailer = r.Header.Clone(), r.Trailer.Clone()
-				w.Header().Set("Content-Type", "application/x-ndjson")
-				_, _ = w.Write([]byte(exitEvent(1) + "\n"))
+			daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				got, gotTrailer = request.Header.Clone(), request.Trailer.Clone()
+				writer.Header().Set("Content-Type", "application/x-ndjson")
+				_, _ = writer.Write([]byte(exitEvent(1) + "\n"))
 			}))
 			defer daemon.Close()
 
@@ -433,9 +433,9 @@ func TestProxyHandlersForwardOnlyContentTypeToDaemon(t *testing.T) {
 			if ct := got.Get("Content-Type"); ct != "application/json" {
 				t.Errorf("Content-Type = %q, want application/json", ct)
 			}
-			for h, v := range got {
-				if !allowed[h] {
-					t.Errorf("%s = %q reached the daemon", h, v)
+			for header, values := range got {
+				if !allowed[header] {
+					t.Errorf("%s = %q reached the daemon", header, values)
 				}
 			}
 			if len(gotTrailer) != 0 {

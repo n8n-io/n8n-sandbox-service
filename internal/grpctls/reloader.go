@@ -42,8 +42,8 @@ type fileStamp struct {
 	cert, key time.Time
 }
 
-func (a fileStamp) equal(b fileStamp) bool {
-	return a.cert.Equal(b.cert) && a.key.Equal(b.key)
+func (a fileStamp) equal(other fileStamp) bool {
+	return a.cert.Equal(other.cert) && a.key.Equal(other.key)
 }
 
 func (k *KeyPairReloader) stamp() (fileStamp, error) {
@@ -158,15 +158,15 @@ func reloaderFor(certPath, keyPath string) (*KeyPairReloader, error) {
 	reloaders.mu.Lock()
 	defer reloaders.mu.Unlock()
 	files := filePair{certPath, keyPath}
-	if k, ok := reloaders.byFiles[files]; ok {
-		return k, nil
+	if reloader, ok := reloaders.byFiles[files]; ok {
+		return reloader, nil
 	}
-	k := &KeyPairReloader{CertPath: certPath, KeyPath: keyPath}
-	if err := k.prime(); err != nil {
+	reloader := &KeyPairReloader{CertPath: certPath, KeyPath: keyPath}
+	if err := reloader.prime(); err != nil {
 		return nil, err
 	}
-	reloaders.byFiles[files] = k
-	return k, nil
+	reloaders.byFiles[files] = reloader
+	return reloader, nil
 }
 
 type filePair struct{ cert, key string }
@@ -182,8 +182,8 @@ func allReloaders() []*KeyPairReloader {
 	reloaders.mu.Lock()
 	defer reloaders.mu.Unlock()
 	out := make([]*KeyPairReloader, 0, len(reloaders.byFiles))
-	for _, k := range reloaders.byFiles {
-		out = append(out, k)
+	for _, reloader := range reloaders.byFiles {
+		out = append(out, reloader)
 	}
 	return out
 }
@@ -194,12 +194,12 @@ func allReloaders() []*KeyPairReloader {
 // does not hold the value back.
 func CertificateExpiryByCertPath() map[string]time.Time {
 	out := map[string]time.Time{}
-	for _, k := range allReloaders() {
-		cert, err := k.current()
+	for _, reloader := range allReloaders() {
+		cert, err := reloader.current()
 		if err != nil {
 			continue
 		}
-		out[k.CertPath] = cert.Leaf.NotAfter
+		out[reloader.CertPath] = cert.Leaf.NotAfter
 	}
 	return out
 }

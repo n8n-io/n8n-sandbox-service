@@ -25,13 +25,13 @@ type runtimeLogLine struct {
 // newRuntimeLogger starts logging queued lines until close is called. It
 // samples at most maxWrites writes per stream.
 func newRuntimeLogger(maxWrites int) *runtimeLogger {
-	l := &runtimeLogger{queue: make(chan runtimeLogLine, 32), maxWrites: maxWrites}
+	logger := &runtimeLogger{queue: make(chan runtimeLogLine, 32), maxWrites: maxWrites}
 	go func() {
-		for line := range l.queue {
+		for line := range logger.queue {
 			slog.Info("code runtime output", "stream", line.stream, "text", line.text)
 		}
 	}()
-	return l
+	return logger
 }
 
 // writer returns the writer for one stream. Each writer must have a single
@@ -54,13 +54,13 @@ type runtimeLogWriter struct {
 
 // Write samples at most the first maxWrites writes and 1 KiB per write,
 // dropping output rather than blocking the runtime when the log queue is full.
-func (w *runtimeLogWriter) Write(p []byte) (int, error) {
+func (w *runtimeLogWriter) Write(data []byte) (int, error) {
 	if w.writes < w.maxWrites {
 		w.writes++
 		select {
-		case w.queue <- runtimeLogLine{stream: w.stream, text: string(p[:min(len(p), 1024)])}:
+		case w.queue <- runtimeLogLine{stream: w.stream, text: string(data[:min(len(data), 1024)])}:
 		default:
 		}
 	}
-	return len(p), nil
+	return len(data), nil
 }

@@ -15,13 +15,13 @@ import (
 // found, even by its owner, and nothing reaches its runner.
 func TestGeneralRoutesDoNotServeCodeSandboxes(t *testing.T) {
 	var upstreamHits atomic.Int64
-	runner := newTestRunnerServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		upstreamHits.Add(1)
-		w.WriteHeader(http.StatusOK)
+		writer.WriteHeader(http.StatusOK)
 	}))
 	defer runner.Close()
 
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	codeID, generalID := "c0de0000-0000-0000-0000-000000000001", "def00000-0000-0000-0000-000000000001"
 	for _, rec := range []*store.SandboxRecord{
 		{ID: codeID, Kind: store.KindCode, Name: "n"},
@@ -29,7 +29,7 @@ func TestGeneralRoutesDoNotServeCodeSandboxes(t *testing.T) {
 	} {
 		rec.Status, rec.CreatedAt, rec.LastActiveAt = "running", 1, 1
 		rec.TenantID, rec.RunnerHTTPBase = store.AdminTenantID, runner.URL
-		if err := s.Create(rec); err != nil {
+		if err := sandboxStore.Create(rec); err != nil {
 			t.Fatalf("create %s: %v", rec.ID, err)
 		}
 	}
@@ -58,7 +58,7 @@ func TestGeneralRoutesDoNotServeCodeSandboxes(t *testing.T) {
 	if hits := upstreamHits.Load(); hits != 0 {
 		t.Fatalf("%d requests for a code sandbox reached its runner", hits)
 	}
-	if got, err := s.GetCodeSandbox(codeID); err != nil || got == nil {
+	if got, err := sandboxStore.GetCodeSandbox(codeID); err != nil || got == nil {
 		t.Fatalf("code sandbox after DELETE /sandboxes/{id}: %+v err=%v, want kept", got, err)
 	}
 

@@ -161,9 +161,9 @@ func TestDockerLimitArgs(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("dockerLimitArgs() = %#v, want %#v", got, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("dockerLimitArgs()[%d] = %q, want %q", i, got[i], want[i])
+	for index := range want {
+		if got[index] != want[index] {
+			t.Fatalf("dockerLimitArgs()[%d] = %q, want %q", index, got[index], want[index])
 		}
 	}
 }
@@ -215,10 +215,10 @@ func TestDockerContainerCreateArgs(t *testing.T) {
 func TestDockerContainerCreateArgsSkipIPv6SysctlsOnIPv4OnlyHost(t *testing.T) {
 	sysctls := func(args []string) []string {
 		var got []string
-		for i := 0; i+1 < len(args); i++ {
-			if args[i] == "--sysctl" {
-				got = append(got, args[i+1])
-				i++
+		for index := 0; index+1 < len(args); index++ {
+			if args[index] == "--sysctl" {
+				got = append(got, args[index+1])
+				index++
 			}
 		}
 		return got
@@ -308,15 +308,15 @@ func TestDockerContainerCreateArgsAlwaysApplySecurityPolicy(t *testing.T) {
 	for _, enableCgroups := range []bool{false, true} {
 		gotArgs := dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerBridgeNetwork, enableCgroups: enableCgroups, kind: sandboxKindGeneral}, nil, false)
 		var got []string
-		for i := 0; i < len(gotArgs); i++ {
-			if gotArgs[i] != "--cap-drop" && gotArgs[i] != "--cap-add" && gotArgs[i] != "--security-opt" {
+		for index := 0; index < len(gotArgs); index++ {
+			if gotArgs[index] != "--cap-drop" && gotArgs[index] != "--cap-add" && gotArgs[index] != "--security-opt" {
 				continue
 			}
-			if i+1 >= len(gotArgs) {
-				t.Fatalf("security flag %q has no value", gotArgs[i])
+			if index+1 >= len(gotArgs) {
+				t.Fatalf("security flag %q has no value", gotArgs[index])
 			}
-			got = append(got, gotArgs[i], gotArgs[i+1])
-			i++
+			got = append(got, gotArgs[index], gotArgs[index+1])
+			index++
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("security args with enableCgroups=%v = %#v, want %#v", enableCgroups, got, want)
@@ -340,9 +340,9 @@ func TestDockerDiskQuotaArgs(t *testing.T) {
 			if len(got) != len(tc.want) {
 				t.Fatalf("dockerDiskQuotaArgs() = %#v, want %#v", got, tc.want)
 			}
-			for i := range tc.want {
-				if got[i] != tc.want[i] {
-					t.Fatalf("dockerDiskQuotaArgs()[%d] = %q, want %q", i, got[i], tc.want[i])
+			for index := range tc.want {
+				if got[index] != tc.want[index] {
+					t.Fatalf("dockerDiskQuotaArgs()[%d] = %q, want %q", index, got[index], tc.want[index])
 				}
 			}
 		})
@@ -363,14 +363,14 @@ func TestDefaultLimitsAppliesDiskQuotaOnlyWhenActive(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			m := &Runtime{
+			runtime := &Runtime{
 				runnerConfig: &config.Config{SandboxKinds: generalKind},
 				config: Config{
 					DiskQuotaActive:    tc.active,
 					DefaultDiskQuotaMB: 1024,
 				},
 			}
-			if got := m.defaultLimits().DiskMB; got != tc.want {
+			if got := runtime.defaultLimits().DiskMB; got != tc.want {
 				t.Errorf("defaultLimits().DiskMB = %d, want %d", got, tc.want)
 			}
 		})
@@ -433,12 +433,12 @@ func TestContainerStatePredicates(t *testing.T) {
 // container would be left behind.
 func TestDeleteSandboxCompletesAfterCallerContextCanceled(t *testing.T) {
 	events := []string{}
-	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{events: &events, containerID: "container-1"})
-	m.teardownRules = func(string) error { return nil }
+	runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{events: &events, containerID: "container-1"})
+	runtime.teardownRules = func(string) error { return nil }
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := m.DeleteSandbox(ctx, "sandbox-id"); err != nil {
+	if err := runtime.DeleteSandbox(ctx, "sandbox-id"); err != nil {
 		t.Fatalf("DeleteSandbox() with a canceled caller context failed: %v", err)
 	}
 	if want := []string{"find", "remove"}; !reflect.DeepEqual(events, want) {
@@ -478,27 +478,27 @@ func TestEnsureSandboxRunningCleansUpStartedContainerOnWakeFailures(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			events := []string{}
 			const containerID = "container-1"
-			m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
+			runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 				events:         &events,
 				containerID:    containerID,
 				ip:             tc.containerIP,
 				containerIPErr: tc.ipErr,
 			})
-			m.applyPolicy = func(bridgeIface, gotID, sourceIP, gatewayIP string, port int, _ bool) error {
+			runtime.applyPolicy = func(bridgeIface, gotID, sourceIP, gatewayIP string, port int, _ bool) error {
 				events = append(events, "applyPolicy")
 				if gotID != containerID {
 					t.Fatalf("applyPolicy containerID = %q, want %q", gotID, containerID)
 				}
 				return tc.policyErr
 			}
-			m.teardownRules = func(gotID string) error {
+			runtime.teardownRules = func(gotID string) error {
 				events = append(events, "teardown")
 				if gotID != containerID {
 					t.Fatalf("teardownRules containerID = %q, want %q", gotID, containerID)
 				}
 				return nil
 			}
-			m.waitForDaemon = func(context.Context, string) error {
+			runtime.waitForDaemon = func(context.Context, string) error {
 				events = append(events, "waitForDaemon")
 				if tc.waitErr != nil {
 					return tc.waitErr
@@ -506,7 +506,7 @@ func TestEnsureSandboxRunningCleansUpStartedContainerOnWakeFailures(t *testing.T
 				return nil
 			}
 
-			_, err := m.ensureSandboxRunningOnce(context.Background(), "sandbox-id")
+			_, err := runtime.ensureSandboxRunningOnce(context.Background(), "sandbox-id")
 			if err == nil {
 				t.Fatal("expected wake to fail")
 			}
@@ -520,29 +520,29 @@ func TestEnsureSandboxRunningCleansUpStartedContainerOnWakeFailures(t *testing.T
 func TestCreateContainerCleansUpAfterContextCancellation(t *testing.T) {
 	events := []string{}
 	const containerID = "container-1"
-	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
+	runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 		events:      &events,
 		containerID: containerID,
 		ip:          "172.18.0.2",
 	})
-	m.imagesReady.Store(true)
-	m.applyPolicy = func(string, string, string, string, int, bool) error {
+	runtime.imagesReady.Store(true)
+	runtime.applyPolicy = func(string, string, string, string, int, bool) error {
 		events = append(events, "applyPolicy")
 		return nil
 	}
-	m.teardownRules = func(string) error {
+	runtime.teardownRules = func(string) error {
 		events = append(events, "teardown")
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	m.waitForDaemon = func(ctx context.Context, _ string) error {
+	runtime.waitForDaemon = func(ctx context.Context, _ string) error {
 		events = append(events, "waitForDaemon")
 		cancel()
 		return ctx.Err()
 	}
 
-	if _, err := m.CreateContainer(ctx, "sandbox-id-1234", nil); !errors.Is(err, context.Canceled) {
+	if _, err := runtime.CreateContainer(ctx, "sandbox-id-1234", nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("CreateContainer() error = %v, want %v", err, context.Canceled)
 	}
 	wantEvents := []string{"create", "start", "containerIP", "applyPolicy", "waitForDaemon", "remove", "teardown"}
@@ -581,25 +581,25 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			events := []string{}
 			backend := &fakeDockerBackend{events: &events, containerID: "container-1", ip: "172.18.0.2"}
-			m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, backend)
-			m.publicNetwork.iface, m.publicNetwork.gatewayIP = "runner-bridge", "172.18.0.1"
-			m.noEgressNetwork.iface, m.noEgressNetwork.gatewayIP = runnerNoEgressBridge, "172.19.0.1"
-			m.imagesReady.Store(true)
+			runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, backend)
+			runtime.publicNetwork.iface, runtime.publicNetwork.gatewayIP = "runner-bridge", "172.18.0.1"
+			runtime.noEgressNetwork.iface, runtime.noEgressNetwork.gatewayIP = runnerNoEgressBridge, "172.19.0.1"
+			runtime.imagesReady.Store(true)
 			var policies []policyCall
-			m.applyPolicy = func(bridgeIface, _, _, gatewayIP string, _ int, blockEgress bool) error {
+			runtime.applyPolicy = func(bridgeIface, _, _, gatewayIP string, _ int, blockEgress bool) error {
 				policies = append(policies, policyCall{bridgeIface, gatewayIP, blockEgress})
 				return nil
 			}
-			m.teardownRules = func(string) error { return nil }
-			m.waitForDaemon = func(context.Context, string) error { return nil }
+			runtime.teardownRules = func(string) error { return nil }
+			runtime.waitForDaemon = func(context.Context, string) error { return nil }
 
-			if _, err := m.CreateContainer(context.Background(), "sandbox-id-1234", tc.opts); err != nil {
+			if _, err := runtime.CreateContainer(context.Background(), "sandbox-id-1234", tc.opts); err != nil {
 				t.Fatalf("CreateContainer() failed: %v", err)
 			}
 			if backend.network != tc.wantNetwork {
 				t.Fatalf("created on network %q, want %q", backend.network, tc.wantNetwork)
 			}
-			if _, err := m.ensureSandboxRunningOnce(context.Background(), "sandbox-id-1234"); err != nil {
+			if _, err := runtime.ensureSandboxRunningOnce(context.Background(), "sandbox-id-1234"); err != nil {
 				t.Fatalf("ensureSandboxRunningOnce() failed: %v", err)
 			}
 			want := []policyCall{tc.wantPolicy, tc.wantPolicy}
@@ -613,7 +613,7 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 func TestEnsureSandboxRunningFailedWakeAfterNetworkDetachStopsContainerAndRemovesRules(t *testing.T) {
 	events := []string{}
 	const containerID = "container-1"
-	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
+	runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 		events:      &events,
 		containerID: containerID,
 		containerIPErr: fmt.Errorf(
@@ -622,21 +622,21 @@ func TestEnsureSandboxRunningFailedWakeAfterNetworkDetachStopsContainerAndRemove
 			containerID,
 		),
 	})
-	m.applyPolicy = func(string, string, string, string, int, bool) error {
+	runtime.applyPolicy = func(string, string, string, string, int, bool) error {
 		return fmt.Errorf("unexpected applyPolicy")
 	}
-	m.teardownRules = func(gotID string) error {
+	runtime.teardownRules = func(gotID string) error {
 		events = append(events, "teardown")
 		if gotID != containerID {
 			t.Fatalf("teardownRules containerID = %q, want %q", gotID, containerID)
 		}
 		return nil
 	}
-	m.waitForDaemon = func(context.Context, string) error {
+	runtime.waitForDaemon = func(context.Context, string) error {
 		return fmt.Errorf("unexpected waitForDaemon")
 	}
 
-	_, err := m.ensureSandboxRunningOnce(context.Background(), "sandbox-id")
+	_, err := runtime.ensureSandboxRunningOnce(context.Background(), "sandbox-id")
 	if !errors.Is(err, ErrSandboxNetworkUnavailable) {
 		t.Fatalf("ensureSandboxRunningOnce() error = %v, want %v", err, ErrSandboxNetworkUnavailable)
 	}
@@ -649,18 +649,18 @@ func TestEnsureSandboxRunningFailedWakeAfterNetworkDetachStopsContainerAndRemove
 func TestEnsureSandboxRunningLeavesRulesWhenWakeCleanupCannotStopContainer(t *testing.T) {
 	events := []string{}
 	const containerID = "container-1"
-	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
+	runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 		events:         &events,
 		containerID:    containerID,
 		containerIPErr: errors.New("no container ip"),
 		stopErr:        errors.New("stop failed"),
 	})
-	m.teardownRules = func(string) error {
+	runtime.teardownRules = func(string) error {
 		events = append(events, "teardown")
 		return nil
 	}
 
-	_, err := m.ensureSandboxRunningOnce(context.Background(), "sandbox-id")
+	_, err := runtime.ensureSandboxRunningOnce(context.Background(), "sandbox-id")
 	if err == nil {
 		t.Fatal("expected wake to fail")
 	}
@@ -673,24 +673,24 @@ func TestEnsureSandboxRunningLeavesRulesWhenWakeCleanupCannotStopContainer(t *te
 func TestEnsureSandboxRunningDoesNotCleanUpAfterSuccessfulWake(t *testing.T) {
 	events := []string{}
 	const containerID = "container-1"
-	m := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
+	runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, &fakeDockerBackend{
 		events:      &events,
 		containerID: containerID,
 		ip:          "172.18.0.2",
 	})
-	m.applyPolicy = func(string, string, string, string, int, bool) error {
+	runtime.applyPolicy = func(string, string, string, string, int, bool) error {
 		events = append(events, "applyPolicy")
 		return nil
 	}
-	m.teardownRules = func(string) error {
+	runtime.teardownRules = func(string) error {
 		return fmt.Errorf("unexpected teardown")
 	}
-	m.waitForDaemon = func(context.Context, string) error {
+	runtime.waitForDaemon = func(context.Context, string) error {
 		events = append(events, "waitForDaemon")
 		return nil
 	}
 
-	if _, err := m.ensureSandboxRunningOnce(context.Background(), "sandbox-id"); err != nil {
+	if _, err := runtime.ensureSandboxRunningOnce(context.Background(), "sandbox-id"); err != nil {
 		t.Fatalf("ensureSandboxRunningOnce() failed: %v", err)
 	}
 	wantEvents := []string{"find", "inspect", "start", "containerIP", "applyPolicy", "waitForDaemon"}
@@ -745,15 +745,15 @@ func TestIsDockerNotFound(t *testing.T) {
 // waitForDaemon waiting. The 307 would carry the exec body along if followed.
 func TestWaitForDaemonRefusesRedirects(t *testing.T) {
 	var targetHits atomic.Int32
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	target := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		targetHits.Add(1)
-		_, _ = w.Write([]byte(`{"seq":0,"type":"exit","exit_code":0}` + "\n"))
+		_, _ = writer.Write([]byte(`{"seq":0,"type":"exit","exit_code":0}` + "\n"))
 	}))
 	defer target.Close()
 	var daemonHits atomic.Int32
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		daemonHits.Add(1)
-		http.Redirect(w, r, target.URL+r.URL.Path, http.StatusTemporaryRedirect)
+		http.Redirect(writer, request, target.URL+request.URL.Path, http.StatusTemporaryRedirect)
 	}))
 	defer daemon.Close()
 

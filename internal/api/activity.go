@@ -62,18 +62,18 @@ type sandboxActivity struct {
 	unwritten bool
 }
 
-// activeAt records use at t, a unix second. A second already collected for a
+// activeAt records use at unixSecond, a unix second. A second already collected for a
 // write is not collected again.
-func (e *sandboxActivity) activeAt(t int64) {
-	if t > e.lastActiveAt {
-		e.lastActiveAt = t
+func (e *sandboxActivity) activeAt(unixSecond int64) {
+	if unixSecond > e.lastActiveAt {
+		e.lastActiveAt = unixSecond
 		e.unwritten = true
 	}
 }
 
-func NewActivityRecorder(s activityStore, cfg *config.APIConfig) *ActivityRecorder {
+func NewActivityRecorder(activityRecords activityStore, cfg *config.APIConfig) *ActivityRecorder {
 	return &ActivityRecorder{
-		store:               s,
+		store:               activityRecords,
 		interval:            activityWriteInterval(cfg),
 		maxResponseActivity: maxResponseActivity(cfg),
 		now:                 time.Now,
@@ -123,9 +123,9 @@ func (a *ActivityRecorder) write() (ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for id, at := range batch {
-		e := a.entryLocked(id)
-		e.lastActiveAt = max(e.lastActiveAt, at)
-		e.unwritten = true
+		activityEntry := a.entryLocked(id)
+		activityEntry.lastActiveAt = max(activityEntry.lastActiveAt, at)
+		activityEntry.unwritten = true
 	}
 	return false
 }
@@ -137,15 +137,15 @@ func (a *ActivityRecorder) takeUnwritten() map[string]int64 {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	batch := make(map[string]int64)
-	for id, e := range a.bySandboxID {
-		if e.numActiveRequests > 0 {
-			e.activeAt(now)
+	for id, activityEntry := range a.bySandboxID {
+		if activityEntry.numActiveRequests > 0 {
+			activityEntry.activeAt(now)
 		}
 		switch {
-		case e.unwritten:
-			batch[id] = e.lastActiveAt
-			e.unwritten = false
-		case e.numActiveRequests == 0:
+		case activityEntry.unwritten:
+			batch[id] = activityEntry.lastActiveAt
+			activityEntry.unwritten = false
+		case activityEntry.numActiveRequests == 0:
 			delete(a.bySandboxID, id)
 		}
 	}
@@ -157,9 +157,9 @@ func (a *ActivityRecorder) takeUnwritten() map[string]int64 {
 func (a *ActivityRecorder) trackResponse(rec *store.SandboxRecord) (end func()) {
 	now := a.now().Unix()
 	a.mu.Lock()
-	e := a.entryLocked(rec.ID)
-	e.numActiveRequests++
-	e.activeAt(now)
+	activityEntry := a.entryLocked(rec.ID)
+	activityEntry.numActiveRequests++
+	activityEntry.activeAt(now)
 	a.mu.Unlock()
 
 	// A wake, or the first request after a quiet spell (the row is older than
@@ -173,15 +173,15 @@ func (a *ActivityRecorder) trackResponse(rec *store.SandboxRecord) (end func()) 
 		}
 	}
 
-	// e stays in bySandboxID while numActiveRequests counts this response.
+	// activityEntry stays in bySandboxID while numActiveRequests counts this response.
 	var once sync.Once
 	finish := func(ended bool) {
 		once.Do(func() {
 			a.mu.Lock()
 			defer a.mu.Unlock()
-			e.numActiveRequests--
+			activityEntry.numActiveRequests--
 			if ended {
-				e.activeAt(a.now().Unix())
+				activityEntry.activeAt(a.now().Unix())
 			}
 		})
 	}
@@ -194,12 +194,12 @@ func (a *ActivityRecorder) trackResponse(rec *store.SandboxRecord) (end func()) 
 }
 
 func (a *ActivityRecorder) entryLocked(id string) *sandboxActivity {
-	e, ok := a.bySandboxID[id]
+	activityEntry, ok := a.bySandboxID[id]
 	if !ok {
-		e = &sandboxActivity{}
-		a.bySandboxID[id] = e
+		activityEntry = &sandboxActivity{}
+		a.bySandboxID[id] = activityEntry
 	}
-	return e
+	return activityEntry
 }
 
 // The reverse proxy always closes the body, so end always runs.

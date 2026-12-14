@@ -27,19 +27,19 @@ func codeRuntime(t *testing.T, kinds runnerruntime.Kinds) (*Runtime, *fakeDocker
 	events := []string{}
 	backend := &fakeDockerBackend{events: &events, containerID: "container-1", ip: "172.19.0.2"}
 	runnerConfig := &config.Config{SandboxKinds: kinds, CodeCPUPercent: 50, CodeMaxMemoryMB: 2048}
-	m := newRuntime(runnerConfig, Config{SandboxImage: "sandbox-image", CodeImage: "code-image", DefaultMemoryMB: 512, DefaultCPUPercent: 100, DefaultPidsMax: 256}, backend)
-	m.imagesReady.Store(true)
-	m.applyPolicy = func(string, string, string, string, int, bool) error { return nil }
-	m.teardownRules = func(string) error { return nil }
-	m.waitForDaemon = func(context.Context, string) error {
+	runtime := newRuntime(runnerConfig, Config{SandboxImage: "sandbox-image", CodeImage: "code-image", DefaultMemoryMB: 512, DefaultCPUPercent: 100, DefaultPidsMax: 256}, backend)
+	runtime.imagesReady.Store(true)
+	runtime.applyPolicy = func(string, string, string, string, int, bool) error { return nil }
+	runtime.teardownRules = func(string) error { return nil }
+	runtime.waitForDaemon = func(context.Context, string) error {
 		events = append(events, "waitForDaemon")
 		return nil
 	}
-	m.waitForCodeDaemon = func(context.Context, string) error {
+	runtime.waitForCodeDaemon = func(context.Context, string) error {
 		events = append(events, "waitForCodeDaemon")
 		return nil
 	}
-	return m, backend, &events
+	return runtime, backend, &events
 }
 
 func codeOptions() *runnerruntime.CreateOptions {
@@ -47,9 +47,9 @@ func codeOptions() *runnerruntime.CreateOptions {
 }
 
 func TestCreateCodeSandboxUsesCodeImageAndLimits(t *testing.T) {
-	m, backend, events := codeRuntime(t, codeKind)
+	runtime, backend, events := codeRuntime(t, codeKind)
 
-	if _, err := m.CreateSandbox(context.Background(), "sandbox-id-1234", codeOptions()); err != nil {
+	if _, err := runtime.CreateSandbox(context.Background(), "sandbox-id-1234", codeOptions()); err != nil {
 		t.Fatalf("CreateSandbox() failed: %v", err)
 	}
 	if backend.image != "code-image" || backend.kind != sandboxKindCode {
@@ -62,7 +62,7 @@ func TestCreateCodeSandboxUsesCodeImageAndLimits(t *testing.T) {
 	if backend.network != runnerNoEgressNetwork {
 		t.Fatalf("network = %q, want %q", backend.network, runnerNoEgressNetwork)
 	}
-	if _, err := m.ensureSandboxRunningOnce(context.Background(), "sandbox-id-1234"); err != nil {
+	if _, err := runtime.ensureSandboxRunningOnce(context.Background(), "sandbox-id-1234"); err != nil {
 		t.Fatalf("ensureSandboxRunningOnce() failed: %v", err)
 	}
 	var waits []string
@@ -77,9 +77,9 @@ func TestCreateCodeSandboxUsesCodeImageAndLimits(t *testing.T) {
 }
 
 func TestCreateGeneralSandboxIgnoresCodeSettings(t *testing.T) {
-	m, backend, _ := codeRuntime(t, generalCodeKind)
+	runtime, backend, _ := codeRuntime(t, generalCodeKind)
 
-	if _, err := m.CreateSandbox(context.Background(), "sandbox-id-1234", nil); err != nil {
+	if _, err := runtime.CreateSandbox(context.Background(), "sandbox-id-1234", nil); err != nil {
 		t.Fatalf("CreateSandbox() failed: %v", err)
 	}
 	want := ResourceLimits{MemoryMB: 512, CPUPercent: 100, PidsMax: 256}
@@ -102,10 +102,10 @@ func TestCreateCodeSandboxRefusedBeforeCreate(t *testing.T) {
 		{"code disabled, images not ready", generalKind, codeOptions(), false, runnerruntime.ErrCodeSandboxesUnsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, backend, _ := codeRuntime(t, tc.kinds)
-			m.imagesReady.Store(tc.imagesReady)
+			runtime, backend, _ := codeRuntime(t, tc.kinds)
+			runtime.imagesReady.Store(tc.imagesReady)
 
-			if _, err := m.CreateSandbox(context.Background(), "sandbox-id-1234", tc.options); !errors.Is(err, tc.want) {
+			if _, err := runtime.CreateSandbox(context.Background(), "sandbox-id-1234", tc.options); !errors.Is(err, tc.want) {
 				t.Fatalf("CreateSandbox() error = %v, want %v", err, tc.want)
 			}
 			if backend.isCreated() {
@@ -235,9 +235,9 @@ func TestPreparePullsTheImagesOfTheEnabledKinds(t *testing.T) {
 		{generalCodeKind, []string{"code-image", "sandbox-image"}},
 	} {
 		backend := &pullRecorder{fakeDockerBackend: &fakeDockerBackend{events: &[]string{}}}
-		m := newRuntime(&config.Config{SandboxKinds: tc.kinds}, Config{SandboxImage: "sandbox-image", CodeImage: "code-image"}, backend)
+		runtime := newRuntime(&config.Config{SandboxKinds: tc.kinds}, Config{SandboxImage: "sandbox-image", CodeImage: "code-image"}, backend)
 		ctx, cancel := context.WithCancel(context.Background())
-		m.Prepare(ctx)
+		runtime.Prepare(ctx)
 		cancel()
 
 		got := backend.images()
@@ -245,11 +245,11 @@ func TestPreparePullsTheImagesOfTheEnabledKinds(t *testing.T) {
 		if !reflect.DeepEqual(got, tc.want) {
 			t.Fatalf("kinds = %s: pulled %v, want %v", tc.kinds, got, tc.want)
 		}
-		if err := m.Ready(context.Background()); err != nil {
+		if err := runtime.Ready(context.Background()); err != nil {
 			t.Fatalf("kinds = %s: Ready() = %v", tc.kinds, err)
 		}
 		select {
-		case <-m.ReadyCh():
+		case <-runtime.ReadyCh():
 		default:
 			t.Fatalf("kinds = %s: ReadyCh() is not closed", tc.kinds)
 		}
@@ -261,11 +261,11 @@ func TestPreparePullsTheImagesOfTheEnabledKinds(t *testing.T) {
 func TestReadyWaitsForEveryImage(t *testing.T) {
 	for _, blocked := range []string{"sandbox-image", "code-image"} {
 		backend := &pullRecorder{fakeDockerBackend: &fakeDockerBackend{events: &[]string{}}, blocked: map[string]bool{blocked: true}}
-		m := newRuntime(&config.Config{SandboxKinds: generalCodeKind}, Config{SandboxImage: "sandbox-image", CodeImage: "code-image"}, backend)
+		runtime := newRuntime(&config.Config{SandboxKinds: generalCodeKind}, Config{SandboxImage: "sandbox-image", CodeImage: "code-image"}, backend)
 		ctx, cancel := context.WithCancel(context.Background())
 		prepared := make(chan struct{})
 		go func() {
-			m.Prepare(ctx)
+			runtime.Prepare(ctx)
 			close(prepared)
 		}()
 
@@ -274,12 +274,12 @@ func TestReadyWaitsForEveryImage(t *testing.T) {
 			t.Fatalf("blocked %s: Prepare() returned before every pull finished", blocked)
 		case <-time.After(50 * time.Millisecond):
 		}
-		if err := m.Ready(context.Background()); !errors.Is(err, errImagesNotReady) {
+		if err := runtime.Ready(context.Background()); !errors.Is(err, errImagesNotReady) {
 			t.Fatalf("blocked %s: Ready() = %v, want %v", blocked, err, errImagesNotReady)
 		}
 		cancel()
 		<-prepared
-		if err := m.Ready(context.Background()); !errors.Is(err, errImagesNotReady) {
+		if err := runtime.Ready(context.Background()); !errors.Is(err, errImagesNotReady) {
 			t.Fatalf("blocked %s: Ready() after a canceled pull = %v, want %v", blocked, err, errImagesNotReady)
 		}
 	}
@@ -288,12 +288,12 @@ func TestReadyWaitsForEveryImage(t *testing.T) {
 func TestWaitForCodeDaemonChecksHealthOnly(t *testing.T) {
 	var paths []string
 	var mu sync.Mutex
-	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		mu.Lock()
-		paths = append(paths, r.URL.Path)
+		paths = append(paths, request.URL.Path)
 		mu.Unlock()
-		if r.URL.Path != "/healthz" {
-			w.WriteHeader(http.StatusNotFound)
+		if request.URL.Path != "/healthz" {
+			writer.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	defer daemon.Close()

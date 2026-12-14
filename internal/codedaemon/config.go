@@ -136,21 +136,21 @@ func (l Limits) withDefaults() Limits {
 
 // loadLimits validates environment overrides and uses defaults for unset limits.
 func loadLimits() (Limits, error) {
-	l := (Limits{}).withDefaults()
+	limits := (Limits{}).withDefaults()
 	for _, item := range []struct {
 		key   string
 		value *int
 		max   int
 	}{
-		{"CODE_DAEMON_MAX_INPUT_BYTES", &l.InputBytes, 1 << 30},   // 1 GiB
-		{"CODE_DAEMON_MAX_OUTPUT_BYTES", &l.OutputBytes, 1 << 30}, // 1 GiB
-		{"CODE_DAEMON_MAX_FILES", &l.Files, 4096},
+		{"CODE_DAEMON_MAX_INPUT_BYTES", &limits.InputBytes, 1 << 30},   // 1 GiB
+		{"CODE_DAEMON_MAX_OUTPUT_BYTES", &limits.OutputBytes, 1 << 30}, // 1 GiB
+		{"CODE_DAEMON_MAX_FILES", &limits.Files, 4096},
 	} {
 		if err := envvar.IntBetween(item.key, item.value, 1, item.max); err != nil {
 			return Limits{}, err
 		}
 	}
-	return l, nil
+	return limits, nil
 }
 
 // loadMaxTaskTimeout returns the service cap on the execution duration.

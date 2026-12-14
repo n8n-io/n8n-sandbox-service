@@ -11,48 +11,48 @@ import (
 // would let a burst of callers all pass the check.
 func TestKeyedLimiterNeverAdmitsMoreThanCapConcurrently(t *testing.T) {
 	const max = 5
-	k := NewKeyedLimiter(max)
+	limiter := NewKeyedLimiter(max)
 	var holders, peak atomic.Int64
 	var wg sync.WaitGroup
 	for range 200 {
 		wg.Go(func() {
-			if !k.TryAcquire("a") {
+			if !limiter.TryAcquire("a") {
 				return
 			}
-			n := holders.Add(1)
+			holderCount := holders.Add(1)
 			for {
-				p := peak.Load()
-				if n <= p || peak.CompareAndSwap(p, n) {
+				currentPeak := peak.Load()
+				if holderCount <= currentPeak || peak.CompareAndSwap(currentPeak, holderCount) {
 					break
 				}
 			}
 			time.Sleep(time.Millisecond)
 			holders.Add(-1)
-			k.Release("a")
+			limiter.Release("a")
 		})
 	}
 	wg.Wait()
-	if p := peak.Load(); p > max {
-		t.Fatalf("peak holders = %d, want at most %d", p, max)
+	if currentPeak := peak.Load(); currentPeak > max {
+		t.Fatalf("peak holders = %d, want at most %d", currentPeak, max)
 	}
-	if len(k.counts) != 0 {
-		t.Fatalf("counts after all released = %v, want empty", k.counts)
+	if len(limiter.counts) != 0 {
+		t.Fatalf("counts after all released = %v, want empty", limiter.counts)
 	}
 }
 
 func TestKeyedLimiterCapsEachKeySeparately(t *testing.T) {
-	k := NewKeyedLimiter(1)
-	if !k.TryAcquire("a") {
+	limiter := NewKeyedLimiter(1)
+	if !limiter.TryAcquire("a") {
 		t.Fatal("expected the first acquire for a to succeed")
 	}
-	if k.TryAcquire("a") {
+	if limiter.TryAcquire("a") {
 		t.Fatal("expected the second acquire for a to be turned away")
 	}
-	if !k.TryAcquire("b") {
+	if !limiter.TryAcquire("b") {
 		t.Fatal("a full key must not affect another key")
 	}
-	k.Release("a")
-	if !k.TryAcquire("a") {
+	limiter.Release("a")
+	if !limiter.TryAcquire("a") {
 		t.Fatal("expected a released slot for a to be available again")
 	}
 }
@@ -60,33 +60,33 @@ func TestKeyedLimiterCapsEachKeySeparately(t *testing.T) {
 // Keys are sandbox and tenant IDs, which come and go; a limiter that kept every
 // key it ever saw would grow for the life of the process.
 func TestKeyedLimiterForgetsKeysWithNothingInProgress(t *testing.T) {
-	k := NewKeyedLimiter(3)
-	k.TryAcquire("a")
-	k.TryAcquire("a")
-	k.TryAcquire("b")
-	k.Release("a")
-	k.Release("b")
-	if _, ok := k.counts["b"]; ok {
+	limiter := NewKeyedLimiter(3)
+	limiter.TryAcquire("a")
+	limiter.TryAcquire("a")
+	limiter.TryAcquire("b")
+	limiter.Release("a")
+	limiter.Release("b")
+	if _, ok := limiter.counts["b"]; ok {
 		t.Error("key b is still tracked with nothing in progress")
 	}
-	if got := k.counts["a"]; got != 1 {
+	if got := limiter.counts["a"]; got != 1 {
 		t.Errorf("counts[a] = %d, want 1", got)
 	}
-	k.Release("a")
-	if len(k.counts) != 0 {
-		t.Errorf("counts = %v, want empty", k.counts)
+	limiter.Release("a")
+	if len(limiter.counts) != 0 {
+		t.Errorf("counts = %v, want empty", limiter.counts)
 	}
 }
 
 func TestKeyedLimiterWithoutCapTracksNothing(t *testing.T) {
-	k := NewKeyedLimiter(0)
+	limiter := NewKeyedLimiter(0)
 	for range 10 {
-		if !k.TryAcquire("a") {
+		if !limiter.TryAcquire("a") {
 			t.Fatal("turned away with no cap")
 		}
 	}
-	k.Release("a")
-	if len(k.counts) != 0 {
-		t.Errorf("counts = %v, want empty with no cap", k.counts)
+	limiter.Release("a")
+	if len(limiter.counts) != 0 {
+		t.Errorf("counts = %v, want empty with no cap", limiter.counts)
 	}
 }

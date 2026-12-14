@@ -73,37 +73,37 @@ func startWorker(cfg Config, startupTimeout time.Duration) (*worker, error) {
 		_ = conn.Close()
 		return nil, err
 	}
-	w := newWorker(cmd, conn)
+	runtimeWorker := newWorker(cmd, conn)
 	controlDone := make(chan struct{})
 	go func() {
 		defer close(controlDone)
-		w.readControl()
+		runtimeWorker.readControl()
 	}()
 	go func() {
 		timer := time.NewTimer(startupTimeout)
 		defer timer.Stop()
 		select {
-		case <-w.ready:
-		case <-w.stopped:
+		case <-runtimeWorker.ready:
+		case <-runtimeWorker.stopped:
 		case <-timer.C:
-			w.kill()
+			runtimeWorker.kill()
 		}
 	}()
 	go func() {
 		waitWorkerExit(cmd.Process.Pid)
 		// The unreaped leader reserves the group ID. Any other caller of kill
 		// either signals it first or waits for this call via stopOnce.
-		w.kill()
+		runtimeWorker.kill()
 		_ = cmd.Wait()
 		logs.close()
 		<-controlDone
 		_ = conn.Close()
-		close(w.done)
+		close(runtimeWorker.done)
 		// Close result channels after the control reader has queued any final
 		// messages so the handler can receive them before detecting the exit.
-		w.releaseExecutions()
+		runtimeWorker.releaseExecutions()
 	}()
-	return w, nil
+	return runtimeWorker, nil
 }
 
 // kill releases pending result waiters and signals the runtime's process group once.
@@ -143,9 +143,9 @@ func (w *worker) register(id string, deadline time.Time) (*execution, error) {
 	if _, exists := w.executionsByTaskID[id]; exists {
 		return nil, errDuplicateTask
 	}
-	x := newExecution(w, id, deadline)
-	w.executionsByTaskID[id] = x
-	return x, nil
+	taskExecution := newExecution(w, id, deadline)
+	w.executionsByTaskID[id] = taskExecution
+	return taskExecution, nil
 }
 
 // unregister removes the task's result receiver without stopping the worker.
@@ -159,8 +159,8 @@ func (w *worker) unregister(id string) {
 func (w *worker) deliver(msg workerMessage) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if x := w.executionsByTaskID[msg.TaskID]; x != nil {
-		x.deliver(msg)
+	if taskExecution := w.executionsByTaskID[msg.TaskID]; taskExecution != nil {
+		taskExecution.deliver(msg)
 	}
 }
 
@@ -169,16 +169,16 @@ func (w *worker) deliver(msg workerMessage) {
 func (w *worker) acknowledgeCancel(id string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if x := w.executionsByTaskID[id]; x != nil {
-		x.acknowledgeCancel()
+	if taskExecution := w.executionsByTaskID[id]; taskExecution != nil {
+		taskExecution.acknowledgeCancel()
 	}
 }
 
 // markCancelSent lets the task accept the runtime's cancel reply.
-func (w *worker) markCancelSent(x *execution) {
+func (w *worker) markCancelSent(taskExecution *execution) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	x.cancelSent = true
+	taskExecution.cancelSent = true
 }
 
 // requestCancel signals a running task. It returns false if the task is not
@@ -186,11 +186,11 @@ func (w *worker) markCancelSent(x *execution) {
 func (w *worker) requestCancel(id string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	x := w.executionsByTaskID[id]
-	if x == nil || x.finished {
+	taskExecution := w.executionsByTaskID[id]
+	if taskExecution == nil || taskExecution.finished {
 		return false
 	}
-	x.requestCancel()
+	taskExecution.requestCancel()
 	return true
 }
 
@@ -198,8 +198,8 @@ func (w *worker) requestCancel(id string) bool {
 func (w *worker) releaseExecutions() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for _, x := range w.executionsByTaskID {
-		x.workerExited()
+	for _, taskExecution := range w.executionsByTaskID {
+		taskExecution.workerExited()
 	}
 	clear(w.executionsByTaskID)
 }

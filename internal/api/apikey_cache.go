@@ -43,16 +43,16 @@ func (c *apiKeyCache) lookup(keyHash string, load func() (string, error)) (strin
 		return load()
 	}
 	c.mu.Lock()
-	e, ok := c.byKeyHash[keyHash]
+	cacheEntry, ok := c.byKeyHash[keyHash]
 	gen := c.gen
 	c.mu.Unlock()
-	if ok && c.now().Before(e.expires) {
-		return e.tenantID, nil
+	if ok && c.now().Before(cacheEntry.expires) {
+		return cacheEntry.tenantID, nil
 	}
 
 	// Keyed by gen, so a lookup started after a revoke neither waits for nor
 	// caches the answer of one started before it.
-	v, err, _ := c.group.Do(strconv.FormatUint(gen, 10)+":"+keyHash, func() (any, error) {
+	result, err, _ := c.group.Do(strconv.FormatUint(gen, 10)+":"+keyHash, func() (any, error) {
 		// Expiry counts from before the read, so a slow read cannot keep a key
 		// revoked meanwhile on another replica for longer than the TTL.
 		started := c.now()
@@ -73,15 +73,15 @@ func (c *apiKeyCache) lookup(keyHash string, load func() (string, error)) (strin
 	if err != nil {
 		return "", err
 	}
-	return v.(string), nil
+	return result.(string), nil
 }
 
 // makeRoom drops the expired entries, or all of them when that would free
 // less than a quarter, so a flood of made-up keys cannot make every lookup
 // scan the whole cache. Called with mu held.
 func (c *apiKeyCache) makeRoom(now time.Time) {
-	maps.DeleteFunc(c.byKeyHash, func(_ string, e apiKeyCacheEntry) bool {
-		return !now.Before(e.expires)
+	maps.DeleteFunc(c.byKeyHash, func(_ string, cacheEntry apiKeyCacheEntry) bool {
+		return !now.Before(cacheEntry.expires)
 	})
 	if len(c.byKeyHash) > maxAPIKeyCacheEntries*3/4 {
 		clear(c.byKeyHash)
@@ -107,8 +107,8 @@ func (c *apiKeyCache) invalidateTenant(tenantID string) {
 	// Even when nothing of the tenant's is cached: a lookup of one of its keys
 	// may be reading the store right now.
 	c.gen++
-	for hash, e := range c.byKeyHash {
-		if e.tenantID == tenantID {
+	for hash, cacheEntry := range c.byKeyHash {
+		if cacheEntry.tenantID == tenantID {
 			delete(c.byKeyHash, hash)
 		}
 	}

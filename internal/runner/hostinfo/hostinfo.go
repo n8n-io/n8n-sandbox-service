@@ -21,13 +21,13 @@ const MeminfoPath = "/proc/meminfo"
 
 // MemTotal returns MemTotal from a /proc/meminfo-formatted file, in bytes.
 func MemTotal(path string) (int64, error) {
-	f, err := os.Open(path)
+	file, err := os.Open(path) //nolint:gosec // Production callers pass MeminfoPath; only tests pass another path.
 	if err != nil {
 		return 0, fmt.Errorf("read host memory: %w", err)
 	}
-	defer func() { _ = f.Close() }()
+	defer func() { _ = file.Close() }()
 
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(file)
 	for sc.Scan() {
 		rest, found := strings.CutPrefix(sc.Text(), "MemTotal:")
 		if !found {

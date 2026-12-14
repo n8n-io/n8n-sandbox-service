@@ -132,7 +132,7 @@ type codeSandboxSettings struct {
 // optionsHash is the hex SHA-256 of the JSON of req's codeSandboxSettings.
 func (req *createCodeSandboxRequest) optionsHash() string {
 	// Marshalling a struct of strings and ints cannot fail.
-	b, _ := json.Marshal(codeSandboxSettings{
+	encoded, _ := json.Marshal(codeSandboxSettings{
 		Runtime:        req.Runtime,
 		RuntimeVersion: req.RuntimeVersion,
 		MaxConcurrency: req.MaxConcurrency,
@@ -140,7 +140,7 @@ func (req *createCodeSandboxRequest) optionsHash() string {
 		IdleTimeoutMs:  req.IdleTimeoutMs,
 		MaxAgeMs:       req.MaxAgeMs,
 	})
-	sum := sha256.Sum256(b)
+	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:])
 }
 
@@ -189,18 +189,18 @@ type codeCreateError struct {
 
 func (e *codeCreateError) Error() string { return e.msg }
 
-func writeCodeCreateError(w http.ResponseWriter, err error) {
+func writeCodeCreateError(writer http.ResponseWriter, err error) {
 	var cerr *codeCreateError
 	switch {
 	case errors.As(err, &cerr):
 		if cerr.retryAfter != "" {
-			w.Header().Set("Retry-After", cerr.retryAfter)
+			writer.Header().Set("Retry-After", cerr.retryAfter)
 		}
-		writeErrorReason(w, cerr.code, cerr.msg, cerr.reason)
+		writeErrorReason(writer, cerr.code, cerr.msg, cerr.reason)
 	case errors.Is(err, registry.ErrNoRunners), errors.Is(err, errRunnersAtCapacity):
-		writeNoCapacity(w, err)
+		writeNoCapacity(writer, err)
 	default:
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(writer, http.StatusInternalServerError, err.Error())
 	}
 }
 
@@ -227,12 +227,12 @@ func createInTurn(ctx context.Context, flight *singleflight.Group, key, hash str
 	for {
 		ran := false
 		// The error is in the outcome, so that a failure comes with its hash.
-		v, _, _ := flight.Do(key, func() (any, error) {
+		result, _, _ := flight.Do(key, func() (any, error) {
 			ran = true
 			res, err := create()
 			return &codeCreateOutcome{hash: hash, res: res, err: err}, nil
 		})
-		outcome := v.(*codeCreateOutcome)
+		outcome := result.(*codeCreateOutcome)
 		if outcome.err == nil || outcome.hash == hash {
 			return outcome.res, ran, outcome.err
 		}
@@ -247,36 +247,36 @@ func createInTurn(ctx context.Context, flight *singleflight.Group, key, hash str
 // name on this pod run one at a time through flight; across pods the store's
 // unique name index decides, and a create that loses deletes its runner
 // sandbox and returns the one that was saved.
-func handleCreateCodeSandbox(s codeSandboxStore, tenants tenantGetter, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, quota *tenantQuota, flight *singleflight.Group, attacher *volumes.Attacher) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+func handleCreateCodeSandbox(sandboxStore codeSandboxStore, tenants tenantGetter, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, quota *tenantQuota, flight *singleflight.Group, attacher *volumes.Attacher) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
 		success := false
 		defer func() { mrec.ObserveSandboxOp(metrics.OpCreate, success) }()
 
-		authID, ok := authFromContext(r.Context())
+		authID, ok := authFromContext(request.Context())
 		if !ok {
-			writeError(w, http.StatusUnauthorized, "invalid API key")
+			writeError(writer, http.StatusUnauthorized, "invalid API key")
 			return
 		}
 		// Before any work: the tenant resolution below defaults to the admin
 		// pseudo-tenant, which must never apply to a role other than admin.
 		if authID.Role != roleAdmin && authID.Role != roleTenant {
-			writeError(w, http.StatusForbidden, "sandbox access requires an admin or tenant API key")
+			writeError(writer, http.StatusForbidden, "sandbox access requires an admin or tenant API key")
 			return
 		}
 
 		var req createCodeSandboxRequest
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCodeCreateBody))
+		decoder := json.NewDecoder(http.MaxBytesReader(writer, request.Body, maxCodeCreateBody))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			writeError(writer, http.StatusBadRequest, "invalid request body")
 			return
 		}
 		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			writeError(writer, http.StatusBadRequest, "invalid request body")
 			return
 		}
 		if err := req.validate(); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			writeError(writer, http.StatusBadRequest, err.Error())
 			return
 		}
 
@@ -285,11 +285,11 @@ func handleCreateCodeSandbox(s codeSandboxStore, tenants tenantGetter, reg regis
 		if authID.Role == roleTenant {
 			tenant, err := tenants.GetTenant(authID.TenantID)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
+				writeError(writer, http.StatusInternalServerError, err.Error())
 				return
 			}
 			if tenant == nil {
-				writeError(w, http.StatusUnauthorized, "invalid API key")
+				writeError(writer, http.StatusUnauthorized, "invalid API key")
 				return
 			}
 			owner = codeSandboxOwner{tenantID: tenant.ID, maxSandboxes: tenant.MaxSandboxes}
@@ -300,17 +300,17 @@ func handleCreateCodeSandbox(s codeSandboxStore, tenants tenantGetter, reg regis
 		// The shared create goes on when this client leaves: the others
 		// waiting for it must not fail with it, and a runner create in
 		// progress finishes anyway (see runnerCreateBudget).
-		shared := r.WithContext(context.WithoutCancel(r.Context()))
-		res, ran, err := createInTurn(r.Context(), flight, tenantID+"\x00"+req.Name, hash, func() (*codeCreateResult, error) {
-			return createCodeSandbox(shared, s, reg, cfg, mrec, quota, attacher, owner, &req, hash)
+		shared := request.WithContext(context.WithoutCancel(request.Context()))
+		res, ran, err := createInTurn(request.Context(), flight, tenantID+"\x00"+req.Name, hash, func() (*codeCreateResult, error) {
+			return createCodeSandbox(shared, sandboxStore, reg, cfg, mrec, quota, attacher, owner, &req, hash)
 		})
 		if err != nil {
-			writeCodeCreateError(w, err)
+			writeCodeCreateError(writer, err)
 			return
 		}
-		obs.FieldsFrom(r.Context()).Add("sandbox_id", res.rec.ID)
+		obs.FieldsFrom(request.Context()).Add("sandbox_id", res.rec.ID)
 		if res.rec.OptionsHash != hash {
-			writeErrorReason(w, http.StatusConflict, "sandbox name exists with other settings", reasonSettingsMismatch)
+			writeErrorReason(writer, http.StatusConflict, "sandbox name exists with other settings", reasonSettingsMismatch)
 			return
 		}
 		code := http.StatusOK
@@ -319,7 +319,7 @@ func handleCreateCodeSandbox(s codeSandboxStore, tenants tenantGetter, reg regis
 			code = http.StatusCreated
 		}
 		// The settings of the sandbox are those of req: their hashes are equal.
-		writeJSON(w, code, &codeSandboxResponse{ID: res.rec.ID, Name: res.rec.Name, Created: created, State: "ready", Limits: req.appliedLimits(cfg)})
+		writeJSON(writer, code, &codeSandboxResponse{ID: res.rec.ID, Name: res.rec.Name, Created: created, State: "ready", Limits: req.appliedLimits(cfg)})
 		success = true
 	}
 }
@@ -378,11 +378,11 @@ type codeSandboxOwner struct {
 
 // createCodeSandbox returns the current code sandbox of the name, or creates
 // it with req's settings.
-func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, quota *tenantQuota, attacher *volumes.Attacher, owner codeSandboxOwner, req *createCodeSandboxRequest, hash string) (*codeCreateResult, error) {
-	ctx := r.Context()
+func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, quota *tenantQuota, attacher *volumes.Attacher, owner codeSandboxOwner, req *createCodeSandboxRequest, hash string) (*codeCreateResult, error) {
+	ctx := request.Context()
 	tenantID := owner.tenantID
 
-	existing, err := s.GetCodeSandboxByName(tenantID, req.Name)
+	existing, err := sandboxStore.GetCodeSandboxByName(tenantID, req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -397,7 +397,7 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 	if existing != nil {
 		// Past its idle window the sandbox is as good as gone, and its name
 		// would keep pointing to it until the sweeper ran.
-		if err := deleteIdleCodeSandbox(ctx, s, reg, cfg, existing); err != nil {
+		if err := deleteIdleCodeSandbox(ctx, sandboxStore, reg, cfg, existing); err != nil {
 			return nil, err
 		}
 	}
@@ -434,7 +434,7 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 	}
 
 	now := time.Now().Unix()
-	placed, err := placeSandbox(r, reg, cfg, mrec, sandboxID, string(createOptionsJSON),
+	placed, err := placeSandbox(request, reg, cfg, mrec, sandboxID, string(createOptionsJSON),
 		"tenant_id", tenantID, "kind", store.KindCode)
 	if err != nil {
 		return nil, codePlacementError(err)
@@ -498,11 +498,11 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 		IdleTimeoutMs:         req.IdleTimeoutMs,
 		MaxAgeMs:              req.MaxAgeMs,
 	}
-	err = s.Create(record)
+	err = sandboxStore.Create(record)
 	if errors.Is(err, store.ErrSandboxNameTaken) {
 		// Another API pod saved a sandbox for the name first.
 		rollbackRunnerCreate()
-		winner, getErr := s.GetCodeSandboxByName(tenantID, req.Name)
+		winner, getErr := sandboxStore.GetCodeSandboxByName(tenantID, req.Name)
 		if getErr != nil {
 			return nil, getErr
 		}
@@ -524,7 +524,7 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 		// The row may have been saved anyway, say when a commit's reply was
 		// lost. A saved row must keep its runner sandbox, or the name would
 		// point to a sandbox that is gone.
-		saved, getErr := s.GetCodeSandbox(sandboxID)
+		saved, getErr := sandboxStore.GetCodeSandbox(sandboxID)
 		if getErr == nil && saved != nil {
 			releaseQuota(true)
 			slog.WarnContext(ctx, "create code sandbox: record saved despite store error",
@@ -535,7 +535,7 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 		if getErr != nil {
 			// Unknown whether the row is saved: remove it if it is, and count
 			// it as saved for the quota, the safe side.
-			if delErr := s.Delete(sandboxID); delErr != nil {
+			if delErr := sandboxStore.Delete(sandboxID); delErr != nil {
 				slog.ErrorContext(ctx, "create code sandbox failed: removing a possibly saved record",
 					"sandbox_id", sandboxID, "error", delErr)
 			}
@@ -552,10 +552,10 @@ func createCodeSandbox(r *http.Request, s codeSandboxStore, reg registry.RunnerR
 
 // deleteIdleCodeSandbox deletes found, a code sandbox past its idle window,
 // unless it has been deleted or become active since.
-func deleteIdleCodeSandbox(ctx context.Context, s codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, found *store.SandboxRecord) error {
+func deleteIdleCodeSandbox(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, found *store.SandboxRecord) error {
 	ctx, cancel := context.WithTimeout(ctx, runnerCreateBudget)
 	defer cancel()
-	_, err := deleteCodeSandbox(ctx, s, reg, cfg, found.ID, func(rec *store.SandboxRecord) bool {
+	_, err := deleteCodeSandbox(ctx, sandboxStore, reg, cfg, found.ID, func(rec *store.SandboxRecord) bool {
 		return rec.TenantID == found.TenantID && rec.Name == found.Name &&
 			isPastIdleDeleteWindow(rec, cfg, time.Now().Unix())
 	})

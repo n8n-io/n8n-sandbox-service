@@ -115,9 +115,9 @@ func (r *MemoryRegistry) Remove(id string) {
 	delete(r.runners, id)
 	r.removedAt[id] = time.Now()
 	out := r.order[:0]
-	for _, x := range r.order {
-		if x != id {
-			out = append(out, x)
+	for _, runnerID := range r.order {
+		if runnerID != id {
+			out = append(out, runnerID)
 		}
 	}
 	r.order = out
@@ -162,7 +162,7 @@ func (r *MemoryRegistry) List() ([]Runner, error) {
 		out = append(out, *run)
 	}
 	r.mu.Unlock()
-	slices.SortFunc(out, func(a, b Runner) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(out, func(first, second Runner) int { return strings.Compare(first.ID, second.ID) })
 	return out, nil
 }
 

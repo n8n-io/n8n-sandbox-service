@@ -14,12 +14,12 @@ import (
 // router plus the two tenant keys and ids.
 func newListFixture(t *testing.T) (router http.Handler, tenantA, tenantB, keyA, keyB string) {
 	t.Helper()
-	router, s := newTestGateway(t, "admin-key")
-	a := mintTenantKey(t, router, `{"name":"a"}`)
-	b := mintTenantKey(t, router, `{"name":"b"}`)
+	router, sandboxStore := newTestGateway(t, "admin-key")
+	createdA := mintTenantKey(t, router, `{"name":"a"}`)
+	createdB := mintTenantKey(t, router, `{"name":"b"}`)
 
 	seed := func(id, tenantID string, createdAt int64) {
-		if err := s.Create(&store.SandboxRecord{
+		if err := sandboxStore.Create(&store.SandboxRecord{
 			ID: id, Status: "running", CreatedAt: createdAt, LastActiveAt: createdAt,
 			TenantID: tenantID, Egress: "public", RunnerHTTPBase: "http://127.0.0.1:9",
 			Kind: store.KindGeneral,
@@ -27,10 +27,10 @@ func newListFixture(t *testing.T) (router http.Handler, tenantA, tenantB, keyA, 
 			t.Fatalf("create sandbox %s: %v", id, err)
 		}
 	}
-	seed(sidA, a.Tenant.ID, 1)
-	seed(sidB, b.Tenant.ID, 2)
+	seed(sidA, createdA.Tenant.ID, 1)
+	seed(sidB, createdB.Tenant.ID, 2)
 	seed(sidAdmin, store.AdminTenantID, 3)
-	return router, a.Tenant.ID, b.Tenant.ID, a.Key.APIKey, b.Key.APIKey
+	return router, createdA.Tenant.ID, createdB.Tenant.ID, createdA.Key.APIKey, createdB.Key.APIKey
 }
 
 const (
@@ -56,8 +56,8 @@ func listSandboxes(t *testing.T, router http.Handler, path, apiKey string) (*htt
 
 func ownersByID(rows []SandboxResponse) map[string]string {
 	out := make(map[string]string, len(rows))
-	for _, r := range rows {
-		out[r.ID] = r.TenantID
+	for _, resp := range rows {
+		out[resp.ID] = resp.TenantID
 	}
 	return out
 }
@@ -116,9 +116,9 @@ func TestSandboxResponseCanonicalisesAdminTenantID(t *testing.T) {
 // a row seeded with "" is a legacy row, and both list and get must still report
 // the admin marker over the wire.
 func TestListAndGetSandboxCanonicaliseLegacyTenantID(t *testing.T) {
-	router, s := newTestGateway(t, "admin-key")
+	router, sandboxStore := newTestGateway(t, "admin-key")
 	const legacy = "dddddddd-0000-4000-8000-000000000004"
-	if err := s.Create(&store.SandboxRecord{
+	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: legacy, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: "", Egress: "public", RunnerHTTPBase: "http://127.0.0.1:9",
 		Kind: store.KindGeneral,

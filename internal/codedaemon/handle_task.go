@@ -15,12 +15,12 @@ import (
 const uploadTimeout = 2 * time.Minute // Total time for reading the request body.
 
 // handleTask admits and stages the upload before dispatching and streaming events.
-func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
-	rc := http.NewResponseController(w)
+func (d *Daemon) handleTask(writer http.ResponseWriter, request *http.Request) {
+	rc := http.NewResponseController(writer)
 	// Multipart EOF does not imply HTTP body EOF. Keep the deadline in place
 	// for any unread body that net/http drains after the handler returns.
 	_ = rc.SetReadDeadline(time.Now().Add(uploadTimeout))
-	task, mr := d.admit(w, r)
+	task, mr := d.admit(writer, request)
 	if mr == nil {
 		return
 	}
@@ -29,11 +29,11 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 	spec := task.spec
 	dir, err := d.stageInputs(mr)
 	if err != nil {
-		stopUnreadUpload(w, r)
+		stopUnreadUpload(writer, request)
 		if errors.Is(err, errInputLimit) {
-			writeTaskRejection(w, http.StatusRequestEntityTooLarge, "input_limit", "input limit exceeded")
+			writeTaskRejection(writer, http.StatusRequestEntityTooLarge, "input_limit", "input limit exceeded")
 		} else {
-			writeTaskRejection(w, http.StatusBadRequest, "invalid", "could not stage inputs")
+			writeTaskRejection(writer, http.StatusBadRequest, "invalid", "could not stage inputs")
 		}
 		return
 	}
@@ -46,13 +46,13 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 	}()
 	taskRoot, err := os.OpenRoot(dir)
 	if err != nil {
-		writeTaskRejection(w, http.StatusServiceUnavailable, "crashed", "could not open task directory")
+		writeTaskRejection(writer, http.StatusServiceUnavailable, "crashed", "could not open task directory")
 		return
 	}
 	defer taskRoot.Close()
 	root, err := taskRoot.OpenRoot("out")
 	if err != nil {
-		writeTaskRejection(w, http.StatusServiceUnavailable, "crashed", "could not open output directory")
+		writeTaskRejection(writer, http.StatusServiceUnavailable, "crashed", "could not open output directory")
 		return
 	}
 	defer func() {
@@ -60,14 +60,14 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 			_ = root.Close()
 		}
 	}()
-	stream := newTaskStream(w)
-	x, err := d.dispatch(r.Context(), task, dir)
+	stream := newTaskStream(writer)
+	taskExecution, err := d.dispatch(request.Context(), task, dir)
 	if err != nil {
 		slog.Warn("dispatch code task", "task_id", spec.TaskID, "error", err)
 		_ = stream.emit(newErrorEvent(spec.TaskID, "crashed", "runtime unavailable"))
 		return
 	}
-	event, ok := d.runTask(r.Context(), spec, stream, x, root)
+	event, ok := d.runTask(request.Context(), spec, stream, taskExecution, root)
 	if !ok {
 		return
 	}
@@ -79,15 +79,15 @@ func (d *Daemon) handleTask(w http.ResponseWriter, r *http.Request) {
 // command. The task counts as dispatched once it is registered, so its ID
 // stays used even if the send fails.
 func (d *Daemon) dispatch(ctx context.Context, task *admittedTask, dir string) (*execution, error) {
-	x, err := d.supervisor.register(ctx, task.id, d.cfg.taskTimeout(task.spec.TimeoutMs))
+	taskExecution, err := d.supervisor.register(ctx, task.id, d.cfg.taskTimeout(task.spec.TimeoutMs))
 	if err != nil {
 		return nil, err
 	}
 	task.dispatched()
-	if err := x.start(dir); err != nil {
+	if err := taskExecution.start(dir); err != nil {
 		return nil, err
 	}
-	return x, nil
+	return taskExecution, nil
 }
 
 // publishOutcome retains the outputs of a done task unless a DELETE asked to
@@ -117,9 +117,9 @@ func (d *Daemon) publishOutcome(task *admittedTask, dir string, taskRoot, root *
 func (d *Daemon) retainOutputs(dir string, taskRoot, root *os.Root, done doneEvent) (taskEvent, bool) {
 	// Retain the task directory only after its staged inputs are removed.
 	if err := taskRoot.RemoveAll("in"); err != nil {
-		e := newErrorEvent(done.TaskID, "crashed", "could not clean up task inputs")
-		e.Result = inlinedResult(done.Result)
-		return e, false
+		taskError := newErrorEvent(done.TaskID, "crashed", "could not clean up task inputs")
+		taskError.Result = inlinedResult(done.Result)
+		return taskError, false
 	}
 	expiresAt, err := d.outputs.add(done.TaskID, dir, root, done.Outputs, d.cfg.OutputTTL)
 	if err == nil {
@@ -130,21 +130,21 @@ func (d *Daemon) retainOutputs(dir string, taskRoot, root *os.Root, done doneEve
 	if errors.Is(err, errOutputRetentionLimit) {
 		code = "output_limit"
 	}
-	e := newErrorEvent(done.TaskID, code, err.Error())
-	e.Result = inlinedResult(done.Result)
-	return e, false
+	taskError := newErrorEvent(done.TaskID, code, err.Error())
+	taskError.Result = inlinedResult(done.Result)
+	return taskError, false
 }
 
 // runTask streams updates while the execution watcher runs. It releases the
 // execution before returning a terminal event, or returns false if the stream breaks.
-func (d *Daemon) runTask(ctx context.Context, spec taskSpec, stream taskStream, x *execution, root *os.Root) (taskEvent, bool) {
-	defer x.close()
+func (d *Daemon) runTask(ctx context.Context, spec taskSpec, stream taskStream, taskExecution *execution, root *os.Root) (taskEvent, bool) {
+	defer taskExecution.close()
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	// Start monitoring before the first HTTP write. The buffered result lets the
 	// watcher finish even when the response is blocked.
 	finished := make(chan executionOutcome, 1)
-	go func() { finished <- x.watch(ctx) }()
+	go func() { finished <- taskExecution.watch(ctx) }()
 	if stream.emit(newAcceptedEvent(spec.TaskID)) != nil {
 		stop()
 		<-finished

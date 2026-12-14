@@ -38,9 +38,9 @@ func (s *supervisor) isHealthy() bool {
 // no worker runs the task.
 func (s *supervisor) requestCancel(id string) bool {
 	s.workerMu.Lock()
-	w := s.worker
+	runtimeWorker := s.worker
 	s.workerMu.Unlock()
-	return w != nil && w.requestCancel(id)
+	return runtimeWorker != nil && runtimeWorker.requestCancel(id)
 }
 
 // getWorker starts the shared runtime on demand and waits until it is ready to accept commands.
@@ -51,27 +51,27 @@ func (s *supervisor) getWorker(ctx context.Context) (*worker, error) {
 		return nil, errWorkerUnavailable
 	}
 	if s.worker == nil {
-		w, err := startWorker(s.cfg, s.startupTimeout)
+		runtimeWorker, err := startWorker(s.cfg, s.startupTimeout)
 		if err != nil {
 			// Like a runtime that stops, a failed start is not retried.
 			s.startFailed = true
 			s.workerMu.Unlock()
 			return nil, fmt.Errorf("start runtime: %w", err)
 		}
-		s.worker = w
+		s.worker = runtimeWorker
 	}
-	w := s.worker
+	runtimeWorker := s.worker
 	s.workerMu.Unlock()
 	select {
-	case <-w.stopped:
+	case <-runtimeWorker.stopped:
 		return nil, errWorkerUnavailable
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case <-w.ready:
-		if w.isStopped() {
+	case <-runtimeWorker.ready:
+		if runtimeWorker.isStopped() {
 			return nil, errWorkerUnavailable
 		}
-		return w, nil
+		return runtimeWorker, nil
 	}
 }
 
@@ -79,11 +79,11 @@ func (s *supervisor) getWorker(ctx context.Context) (*worker, error) {
 func (s *supervisor) close() {
 	s.workerMu.Lock()
 	s.closed = true
-	w := s.worker
+	runtimeWorker := s.worker
 	s.workerMu.Unlock()
-	if w != nil {
-		w.kill()
-		<-w.done
+	if runtimeWorker != nil {
+		runtimeWorker.kill()
+		<-runtimeWorker.done
 	}
 }
 
@@ -91,12 +91,12 @@ func (s *supervisor) close() {
 // receiver for the task. The caller then sends the start command with
 // execution.start.
 func (s *supervisor) register(ctx context.Context, id string, timeout time.Duration) (*execution, error) {
-	w, err := s.getWorker(ctx)
+	runtimeWorker, err := s.getWorker(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return w.register(id, time.Now().Add(timeout))
+	return runtimeWorker.register(id, time.Now().Add(timeout))
 }

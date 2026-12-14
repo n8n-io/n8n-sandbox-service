@@ -9,12 +9,12 @@ import (
 
 // countTenantSandboxes counts a tenant's sandboxes of every kind, which share
 // max_sandboxes.
-func countTenantSandboxes(s store.SandboxStore) func(tenantID string) (int64, error) {
+func countTenantSandboxes(sandboxStore store.SandboxStore) func(tenantID string) (int64, error) {
 	return func(tenantID string) (int64, error) {
 		if tenantID == "" {
 			return 0, errors.New("api: count sandboxes without a tenant")
 		}
-		return s.Count(store.SandboxFilter{Kinds: store.AllKinds(), TenantID: tenantID})
+		return sandboxStore.Count(store.SandboxFilter{Kinds: store.AllKinds(), TenantID: tenantID})
 	}
 }
 
@@ -57,43 +57,43 @@ func (q *tenantQuota) reserve(tenantID string, limit int) (release func(saved bo
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	e := q.tenants[tenantID]
-	if e == nil {
-		e = &tenantCreates{}
-		q.tenants[tenantID] = e
+	createsEntry := q.tenants[tenantID]
+	if createsEntry == nil {
+		createsEntry = &tenantCreates{}
+		q.tenants[tenantID] = createsEntry
 	}
-	e.reading++
+	createsEntry.reading++
 	defer func() {
-		e.reading--
-		q.forgetIfIdle(tenantID, e)
+		createsEntry.reading--
+		q.forgetIfIdle(tenantID, createsEntry)
 	}()
 
 	const maxReads = 3
 	for read := 1; ; read++ {
-		savedBefore := e.saved
-		n, err := q.countUnlocked(tenantID)
+		savedBefore := createsEntry.saved
+		storedCount, err := q.countUnlocked(tenantID)
 		if err != nil {
 			return nil, false, err
 		}
 		// A create saved during the read is no longer in inProgress, and may
-		// not be in n if it was saved after the read started: count it too.
-		savedDuring := e.saved - savedBefore
-		if n+int64(e.inProgress)+savedDuring < int64(limit) {
-			e.inProgress++
+		// not be in storedCount if it was saved after the read started: count it too.
+		savedDuring := createsEntry.saved - savedBefore
+		if storedCount+int64(createsEntry.inProgress)+savedDuring < int64(limit) {
+			createsEntry.inProgress++
 			var once sync.Once
 			return func(saved bool) {
 				once.Do(func() {
 					q.mu.Lock()
 					defer q.mu.Unlock()
-					e.inProgress--
+					createsEntry.inProgress--
 					if saved {
-						e.saved++
+						createsEntry.saved++
 					}
-					q.forgetIfIdle(tenantID, e)
+					q.forgetIfIdle(tenantID, createsEntry)
 				})
 			}, true, nil
 		}
-		// Those creates may be in n as well, and refuse a create below the
+		// Those creates may be in storedCount as well, and refuse a create below the
 		// limit. A new read sees them, unless creates keep being saved during
 		// every read.
 		if savedDuring == 0 || read == maxReads {
@@ -110,10 +110,10 @@ func (q *tenantQuota) countUnlocked(tenantID string) (int64, error) {
 	return q.count(tenantID)
 }
 
-// forgetIfIdle drops e once no create is in progress and no reserve is reading,
+// forgetIfIdle drops createsEntry once no create is in progress and no reserve is reading,
 // so saved never restarts under a reading reserve. Call with q.mu held.
-func (q *tenantQuota) forgetIfIdle(tenantID string, e *tenantCreates) {
-	if e.inProgress == 0 && e.reading == 0 {
+func (q *tenantQuota) forgetIfIdle(tenantID string, createsEntry *tenantCreates) {
+	if createsEntry.inProgress == 0 && createsEntry.reading == 0 {
 		delete(q.tenants, tenantID)
 	}
 }

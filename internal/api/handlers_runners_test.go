@@ -25,14 +25,14 @@ const (
 
 func newRunnersGateway(t *testing.T) (http.Handler, *registry.MemoryRegistry) {
 	t.Helper()
-	s, err := store.New(":memory:")
+	sqlite, err := store.New(":memory:")
 	if err != nil {
 		t.Fatalf("create store: %v", err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() { _ = sqlite.Close() })
 
 	reg := registry.New(45 * time.Second)
-	router, err := NewGatewayRouter(s, withRunnerTLS(&config.APIConfig{
+	router, err := NewGatewayRouter(sqlite, withRunnerTLS(&config.APIConfig{
 		APIKeys:             map[string]struct{}{provAdminKey: {}},
 		ProvisionerKeys:     map[string]struct{}{provKey: {}},
 		ScalerKeys:          map[string]struct{}{scalerKey: {}},
@@ -41,7 +41,7 @@ func newRunnersGateway(t *testing.T) (http.Handler, *registry.MemoryRegistry) {
 		MaxFileBytes:        1024,
 		DefaultMaxSandboxes: provMaxDflt,
 		HeartbeatGrace:      45 * time.Second,
-	}), reg, metrics.NewAPIRecorder(false), NewActivityRecorder(s, nil))
+	}), reg, metrics.NewAPIRecorder(false), NewActivityRecorder(sqlite, nil))
 	if err != nil {
 		t.Fatalf("create gateway router: %v", err)
 	}
@@ -67,15 +67,15 @@ func TestListRunnersAsAdmin(t *testing.T) {
 	if len(got.Runners) != 2 {
 		t.Fatalf("expected 2 runners, got %+v", got.Runners)
 	}
-	a, b := got.Runners[0], got.Runners[1]
-	if a.ID != "r-a" || !a.Healthy || a.Cordoned || a.CapacityTotal != 8 || a.CapacityUsed != 2 || a.CapacityStopped != 0 {
-		t.Fatalf("r-a = %+v", a)
+	firstRunner, secondRunner := got.Runners[0], got.Runners[1]
+	if firstRunner.ID != "r-a" || !firstRunner.Healthy || firstRunner.Cordoned || firstRunner.CapacityTotal != 8 || firstRunner.CapacityUsed != 2 || firstRunner.CapacityStopped != 0 {
+		t.Fatalf("r-a = %+v", firstRunner)
 	}
-	if b.ID != "r-b" || b.Healthy || !b.Cordoned || b.CapacityTotal != 10 || b.CapacityUsed != 4 || b.CapacityStopped != 1 {
-		t.Fatalf("r-b = %+v", b)
+	if secondRunner.ID != "r-b" || secondRunner.Healthy || !secondRunner.Cordoned || secondRunner.CapacityTotal != 10 || secondRunner.CapacityUsed != 4 || secondRunner.CapacityStopped != 1 {
+		t.Fatalf("r-b = %+v", secondRunner)
 	}
-	if age := time.Now().Unix() - a.LastSeen; age < 0 || age > 5 {
-		t.Fatalf("r-a last_seen = %d, want about now", a.LastSeen)
+	if age := time.Now().Unix() - firstRunner.LastSeen; age < 0 || age > 5 {
+		t.Fatalf("r-a last_seen = %d, want about now", firstRunner.LastSeen)
 	}
 }
 
@@ -363,17 +363,17 @@ func TestListRunnersReportsTheCordonOwner(t *testing.T) {
 	}
 
 	// The runner hasn't reported the cordon yet.
-	if a := list()["r-a"]; a.Cordoned || a.CordonedBy != "" || a.CordonedAt != 0 {
-		t.Fatalf("before the heartbeat: r-a = %+v", a)
+	if runnerA := list()["r-a"]; runnerA.Cordoned || runnerA.CordonedBy != "" || runnerA.CordonedAt != 0 {
+		t.Fatalf("before the heartbeat: r-a = %+v", runnerA)
 	}
 	reg.Upsert("r-a", "https://127.0.0.1:9", control, true, true, 8, 0, 0)
 	runners := list()
-	if a := runners["r-a"]; !a.Cordoned || a.CordonedBy != "scaler" || time.Now().Unix()-a.CordonedAt > 5 {
-		t.Fatalf("after the heartbeat: r-a = %+v, want cordoned by scaler about now", a)
+	if runnerA := runners["r-a"]; !runnerA.Cordoned || runnerA.CordonedBy != "scaler" || time.Now().Unix()-runnerA.CordonedAt > 5 {
+		t.Fatalf("after the heartbeat: r-a = %+v, want cordoned by scaler about now", runnerA)
 	}
 	// Cordoned on the runner directly.
-	if b := runners["r-b"]; !b.Cordoned || b.CordonedBy != "" || b.CordonedAt != 0 {
-		t.Fatalf("r-b = %+v, want cordoned without owner", b)
+	if runnerB := runners["r-b"]; !runnerB.Cordoned || runnerB.CordonedBy != "" || runnerB.CordonedAt != 0 {
+		t.Fatalf("r-b = %+v, want cordoned without owner", runnerB)
 	}
 }
 

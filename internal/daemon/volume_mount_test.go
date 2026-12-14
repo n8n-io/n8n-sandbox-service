@@ -66,19 +66,19 @@ func requireCalls(t *testing.T, sys *fakeSys, want ...string) {
 func newRootHandler(t *testing.T, sys *fakeSys) *Handler {
 	t.Helper()
 	var euid atomic.Int32
-	h := NewHandler(DefaultExecConfig())
-	h.euid = func() int { return int(euid.Load()) }
-	h.volumes = volumedrives.NewMounter(sys)
-	h.dropRoot = func() error {
+	handler := NewHandler(DefaultExecConfig())
+	handler.euid = func() int { return int(euid.Load()) }
+	handler.volumes = volumedrives.NewMounter(sys)
+	handler.dropRoot = func() error {
 		if err := sys.record("drop root"); err != nil {
 			return err
 		}
 		euid.Store(1000)
 		return nil
 	}
-	h.exit = func(code int) { _ = sys.record(fmt.Sprintf("exit %d", code)) }
-	t.Cleanup(h.Close)
-	return h
+	handler.exit = func(code int) { _ = sys.record(fmt.Sprintf("exit %d", code)) }
+	t.Cleanup(handler.Close)
+	return handler
 }
 
 func volumesBody(t *testing.T, volumes ...volumedrives.Volume) string {
@@ -288,9 +288,9 @@ func TestRootDaemonServesOnlyTheVolumeMountRequestUntilItDropsRoot(t *testing.T)
 		{http.MethodPost, "/volumes%2Fmount"},
 		{http.MethodGet, "/no-such-route"},
 	}
-	for _, r := range refused {
-		if rr := serve(handler, r.method, r.target, `{"command":"true"}`); rr.Code != http.StatusServiceUnavailable {
-			t.Fatalf("%s %s before the volume mount request: status %d, want 503", r.method, r.target, rr.Code)
+	for _, refusedRequest := range refused {
+		if rr := serve(handler, refusedRequest.method, refusedRequest.target, `{"command":"true"}`); rr.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s %s before the volume mount request: status %d, want 503", refusedRequest.method, refusedRequest.target, rr.Code)
 		}
 	}
 	if rr := serve(handler, http.MethodGet, "/healthz", ""); rr.Code != http.StatusOK {
