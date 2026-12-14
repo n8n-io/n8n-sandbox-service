@@ -1,0 +1,22 @@
+internal/codedaemon/doc.go
+  h_8fb27e0cdf6d1e 5-6
+internal/codedaemon/handle_cancel.go
+  h_8fb27e0cdf6d1e 14,20-26,31-32
+internal/codedaemon/handle_cancel_test.go
+  h_8fb27e0cdf6d1e 94-129
+internal/codedaemon/tasks.go
+  h_8fb27e0cdf6d1e 28-29,47-48,64,95-96,98-110,146,156,160-164,167,170
+internal/codedaemon/tasks_test.go
+  h_8fb27e0cdf6d1e 43-44,47-50,58-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f9cc4416511221920519cc17020b5852b41d7980",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
