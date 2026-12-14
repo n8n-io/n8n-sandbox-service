@@ -5,6 +5,7 @@ package codedaemon
 
 import (
 	"context"
+	"sync"
 	"time"
 )
 
@@ -12,16 +13,19 @@ import (
 const cancelGrace = 5 * time.Second
 
 // execution is one task dispatched to the shared runtime. It receives the
-// task's "done" or "error" message until close unregisters it.
+// task's "done" or "error" message until close unregisters it. The worker
+// finds it under worker.mu, but calls its methods without that lock.
 type execution struct {
 	worker          *worker
 	id              string
 	result          chan workerMessage // closed on worker failure; any buffered result is still readable
 	deadline        time.Time          // Set at dispatch, after the worker is ready.
-	cancelRequested chan struct{}      // closed when an explicit cancel is requested; protected by worker.mu
+	cancelRequested chan struct{}      // closed when an explicit cancel is requested
 	cancelAck       chan struct{}      // buffers the runtime's acknowledgement without blocking the reader
-	finished        bool               // set when the runtime reports the task's end; protected by worker.mu
-	cancelSent      bool               // set before the cancel command is sent; protected by worker.mu
+
+	mu         sync.Mutex
+	finished   bool // the runtime sent a result, the execution closed, or the worker exited
+	cancelSent bool // accept a cancel reply only after we initiate cancellation
 }
 
 func newExecution(runtimeWorker *worker, id string, deadline time.Time) *execution {
@@ -96,7 +100,7 @@ func resultOutcome(msg workerMessage, ok bool) executionOutcome {
 // the grace period.
 func (x *execution) sendCancel() (workerMessage, bool) {
 	runtimeWorker := x.worker
-	runtimeWorker.markCancelSent(x)
+	x.markCancelSent()
 	deadline := time.Now().Add(cancelGrace)
 	if runtimeWorker.send(workerMessage{Type: messageTypeCancel, TaskID: x.id}, deadline) == nil {
 		timer := time.NewTimer(time.Until(deadline))
@@ -130,20 +134,36 @@ func (x *execution) bufferedResult() (workerMessage, bool) {
 	}
 }
 
-// deliver keeps the first terminal message and drops any later one. The
-// worker calls it with its lock held, so it cannot race with workerExited.
+// markCancelSent lets the execution accept the runtime's cancel reply.
+func (x *execution) markCancelSent() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.cancelSent = true
+}
+
+// isFinished reports whether the task ended or the worker exited.
+func (x *execution) isFinished() bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.finished
+}
+
+// deliver keeps the first terminal message and drops any later one.
 func (x *execution) deliver(msg workerMessage) {
-	x.finished = true
-	select {
-	case x.result <- msg:
-	default:
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.finished {
+		return
 	}
+	x.finished = true
+	x.result <- msg // Only the first result uses the single buffer slot.
 }
 
 // acknowledgeCancel records the runtime's cancel reply. It ignores a reply
-// to a cancel that the daemon did not send. The worker calls it with its lock
-// held.
+// to a cancel that the daemon did not send.
 func (x *execution) acknowledgeCancel() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
 	if !x.cancelSent {
 		return
 	}
@@ -153,25 +173,36 @@ func (x *execution) acknowledgeCancel() {
 	}
 }
 
-// requestCancel signals watch to stop the task. The worker calls it with its
-// lock held. It returns true only for the first request.
+// requestCancel signals watch to stop the task. It rejects requests after
+// completion or worker shutdown. Repeated requests have no effect.
 func (x *execution) requestCancel() bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.finished || x.worker.isStopped() {
+		return false
+	}
 	select {
 	case <-x.cancelRequested:
-		return false
 	default:
 		close(x.cancelRequested)
-		return true
 	}
+	return true
 }
 
-// workerExited tells watch that no result will come. The worker calls it once,
-// with its lock held, after the control reader has delivered any final message.
+// workerExited tells watch that no result will come. The worker calls it once
+// after the control reader has delivered any final message.
 func (x *execution) workerExited() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.finished = true
 	close(x.result)
 }
 
 // close unregisters the result receiver.
 func (x *execution) close() {
+	// A caller can still hold a reference from an earlier lookup.
+	x.mu.Lock()
+	x.finished = true
+	x.mu.Unlock()
 	x.worker.unregister(x.id)
 }

@@ -105,7 +105,7 @@ func TestCancelAfterTaskFinishedKeepsRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for start := time.Now(); !isFinished(taskExecution); time.Sleep(time.Millisecond) {
+	for start := time.Now(); !taskExecution.isFinished(); time.Sleep(time.Millisecond) {
 		if time.Since(start) > 5*time.Second {
 			t.Fatal("the runtime did not report the result")
 		}
@@ -120,12 +120,6 @@ func TestCancelAfterTaskFinishedKeepsRuntime(t *testing.T) {
 	if !daemon.supervisor.isHealthy() || taskExecution.worker.isStopped() {
 		t.Fatal("late cancel stopped the runtime")
 	}
-}
-
-func isFinished(taskExecution *execution) bool {
-	taskExecution.worker.mu.Lock()
-	defer taskExecution.worker.mu.Unlock()
-	return taskExecution.finished
 }
 
 func TestTaskThatFinishesDuringCancelReportsResult(t *testing.T) {
@@ -179,13 +173,55 @@ func TestSendCancelKeepsResultAfterRuntimeExit(t *testing.T) {
 	}
 }
 
+func TestExecutionRejectsCancelAfterClose(t *testing.T) {
+	runtimeWorker := newWorker(nil, nil)
+	taskExecution, err := runtimeWorker.register("task", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := runtimeWorker.lookupExecution("task")
+	taskExecution.close()
+	if pending.requestCancel() {
+		t.Fatal("accepted cancellation after close")
+	}
+}
+
+func TestExecutionRejectsCancelDuringWorkerShutdown(t *testing.T) {
+	runtimeWorker := newWorker(nil, nil)
+	taskExecution, err := runtimeWorker.register("task", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(runtimeWorker.stopped)
+	if taskExecution.requestCancel() {
+		t.Fatal("accepted cancellation while the worker drained results")
+	}
+}
+
+func TestExecutionIgnoresResultsAfterCompletion(t *testing.T) {
+	taskExecution := newExecution(nil, "task", time.Now())
+	taskExecution.deliver(workerMessage{Type: messageTypeDone})
+	if msg, ok := taskExecution.bufferedResult(); !ok || msg.Type != messageTypeDone {
+		t.Fatal("missing first result")
+	}
+	taskExecution.deliver(workerMessage{Type: messageTypeError})
+	if _, ok := taskExecution.bufferedResult(); ok {
+		t.Fatal("accepted a second result after the first was read")
+	}
+	taskExecution.workerExited()
+	taskExecution.deliver(workerMessage{Type: messageTypeDone})
+	if _, ok := <-taskExecution.result; ok {
+		t.Fatal("accepted a result after worker exit")
+	}
+}
+
 func TestUnsolicitedCancelReplyIsIgnored(t *testing.T) {
 	taskExecution := newExecution(nil, "task", time.Now())
 	taskExecution.acknowledgeCancel()
 	if len(taskExecution.cancelAck) != 0 {
 		t.Fatal("kept a cancel reply before the cancel was sent")
 	}
-	taskExecution.cancelSent = true
+	taskExecution.markCancelSent()
 	taskExecution.acknowledgeCancel()
 	if len(taskExecution.cancelAck) != 1 {
 		t.Fatal("dropped the reply to a sent cancel")
