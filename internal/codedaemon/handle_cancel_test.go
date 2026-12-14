@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -217,6 +218,36 @@ func TestCancelFinishedTaskRemovesOutputsAfterPublication(t *testing.T) {
 }
 
 func TestCancelDuringPublicationWaitsForTerminalEvent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := New(Config{})
+		task, err := d.tasks.reserve(taskSpec{TaskID: "publishing"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		task.dispatched()
+		task.beginPublication()
+
+		status := make(chan int, 1)
+		go func() {
+			response := httptest.NewRecorder()
+			d.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodDelete, "/tasks/"+task.id, nil))
+			status <- response.Code
+		}()
+		synctest.Wait()
+		select {
+		case code := <-status:
+			t.Fatalf("DELETE returned %d before publication ended", code)
+		default:
+		}
+
+		task.end()
+		if code := <-status; code != http.StatusNoContent {
+			t.Fatalf("DELETE status after publication = %d, want 204", code)
+		}
+	})
+}
+
+func TestCancelDuringPublicationStopsOnContextCancellation(t *testing.T) {
 	d := testDaemon(t, Config{})
 	h := d.Handler()
 	task, err := d.tasks.reserve(taskSpec{TaskID: "publishing"})
