@@ -13,8 +13,8 @@ option go_package = "github.com/n8n-io/sandbox-service/internal/runner/runtime/r
 // tasks, need no work in the adapter.
 //
 // Auth: TLS, and the metadata key "authorization" with "Bearer <token>".
-// Deadlines: each call has a time budget. The runner repeats a call after 
-// UNAVAILABLE or DEADLINE_EXCEEDED while its budget lasts. 
+// Deadlines: each call has a time budget. The runner repeats a call after
+// UNAVAILABLE or DEADLINE_EXCEEDED while its budget lasts.
 // Errors carry a google.rpc.ErrorInfo with the domain "remote-runtime.n8n.io":
 //   - RESOURCE_EXHAUSTED, reason CAPACITY_EXHAUSTED: no room. Nothing is created.
 //   - NOT_FOUND: the sandbox is gone.
@@ -81,6 +81,7 @@ enum SandboxKind {
 }
 
 enum Egress {
+  // The runner never sends it. The adapter refuses it with INVALID_ARGUMENT.
   EGRESS_UNSPECIFIED = 0;
   // No connection that starts in the sandbox, DNS included.
   EGRESS_NONE = 1;
@@ -114,7 +115,9 @@ message CreateSandboxRequest {
   Image image = 3;
   Resources resources = 4;
   Egress egress = 5;
-  // IPv4 CIDRs that EGRESS_PUBLIC must block. The sandbox gets no IPv6.
+  // IPv4 CIDRs that EGRESS_PUBLIC must block, all of them. The runner always
+  // sends the private, loopback, link-local (cloud metadata included) and other
+  // internal ranges. The sandbox gets no IPv6.
   repeated string blocked_cidrs = 6;
   // Holds SANDBOX_DAEMON_TOKEN: set it in the sandbox and never log it.
   map<string, string> env = 7;

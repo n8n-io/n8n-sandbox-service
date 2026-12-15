@@ -42,9 +42,8 @@ const (
 // tasks, need no work in the adapter.
 //
 // Auth: TLS, and the metadata key "authorization" with "Bearer <token>".
-// Deadlines: each call has a time budget (CreateSandbox 3 minutes, stop, start
-// and delete 2 minutes). The runner repeats a call after UNAVAILABLE or
-// DEADLINE_EXCEEDED while its budget lasts. PutVolume restarts from the start.
+// Deadlines: each call has a time budget. The runner repeats a call after
+// UNAVAILABLE or DEADLINE_EXCEEDED while its budget lasts.
 // Errors carry a google.rpc.ErrorInfo with the domain "remote-runtime.n8n.io":
 //   - RESOURCE_EXHAUSTED, reason CAPACITY_EXHAUSTED: no room. Nothing is created.
 //   - NOT_FOUND: the sandbox is gone.
@@ -193,9 +192,8 @@ type RemoteRuntime_PutVolumeClient = grpc.ClientStreamingClient[PutVolumeRequest
 // tasks, need no work in the adapter.
 //
 // Auth: TLS, and the metadata key "authorization" with "Bearer <token>".
-// Deadlines: each call has a time budget (CreateSandbox 3 minutes, stop, start
-// and delete 2 minutes). The runner repeats a call after UNAVAILABLE or
-// DEADLINE_EXCEEDED while its budget lasts. PutVolume restarts from the start.
+// Deadlines: each call has a time budget. The runner repeats a call after
+// UNAVAILABLE or DEADLINE_EXCEEDED while its budget lasts.
 // Errors carry a google.rpc.ErrorInfo with the domain "remote-runtime.n8n.io":
 //   - RESOURCE_EXHAUSTED, reason CAPACITY_EXHAUSTED: no room. Nothing is created.
 //   - NOT_FOUND: the sandbox is gone.

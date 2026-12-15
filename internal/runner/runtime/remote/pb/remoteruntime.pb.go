@@ -127,6 +127,7 @@ func (SandboxKind) EnumDescriptor() ([]byte, []int) {
 type Egress int32
 
 const (
+	// The runner never sends it. The adapter refuses it with INVALID_ARGUMENT.
 	Egress_EGRESS_UNSPECIFIED Egress = 0
 	// No connection that starts in the sandbox, DNS included.
 	Egress_EGRESS_NONE Egress = 1
@@ -349,7 +350,9 @@ type CreateSandboxRequest struct {
 	Image     *Image                 `protobuf:"bytes,3,opt,name=image,proto3" json:"image,omitempty"`
 	Resources *Resources             `protobuf:"bytes,4,opt,name=resources,proto3" json:"resources,omitempty"`
 	Egress    Egress                 `protobuf:"varint,5,opt,name=egress,proto3,enum=remoteruntime.v1.Egress" json:"egress,omitempty"`
-	// IPv4 CIDRs that EGRESS_PUBLIC must block. The sandbox gets no IPv6.
+	// IPv4 CIDRs that EGRESS_PUBLIC must block, all of them. The runner always
+	// sends the private, loopback, link-local (cloud metadata included) and other
+	// internal ranges. The sandbox gets no IPv6.
 	BlockedCidrs []string `protobuf:"bytes,6,rep,name=blocked_cidrs,json=blockedCidrs,proto3" json:"blocked_cidrs,omitempty"`
 	// Holds SANDBOX_DAEMON_TOKEN: set it in the sandbox and never log it.
 	Env map[string]string `protobuf:"bytes,7,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
