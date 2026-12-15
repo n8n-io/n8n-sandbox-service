@@ -186,8 +186,8 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
   async function client(status: number): Promise<HttpClient> {
     server = await startTestServer((req, res) => {
       requests.push({ method: req.method, url: req.url });
-      if (status === 204) {
-        res.writeHead(204);
+      if (status === 204 || status === 202) {
+        res.writeHead(status);
         res.end();
         return;
       }
@@ -202,6 +202,17 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
 
     await expect(deleteCodeSandbox(http, sandbox.id)).resolves.toBeUndefined();
     expect(requests).toEqual([{ method: "DELETE", url: `/code/sandboxes/${sandbox.id}` }]);
+  });
+
+  it.each([0, 300])("deletes by id with a grace period of %d seconds", async (seconds) => {
+    const http = await client(seconds === 0 ? 204 : 202);
+
+    await expect(
+      deleteCodeSandbox(http, sandbox.id, { gracePeriodSeconds: seconds }),
+    ).resolves.toBeUndefined();
+    expect(requests).toEqual([
+      { method: "DELETE", url: `/code/sandboxes/${sandbox.id}?gracePeriodSeconds=${seconds}` },
+    ]);
   });
 
   it("deletes by name and encodes the name", async () => {
@@ -231,6 +242,9 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
     const http = await client(404);
 
     await expect(deleteCodeSandbox(http, sandbox.id)).resolves.toBeUndefined();
+    await expect(
+      deleteCodeSandbox(http, sandbox.id, { gracePeriodSeconds: 300 }),
+    ).resolves.toBeUndefined();
     await expect(deleteCodeSandboxByName(http, "scope-1")).resolves.toBeUndefined();
   });
 
@@ -238,6 +252,9 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
     const http = await client(502);
 
     await expect(deleteCodeSandbox(http, sandbox.id)).rejects.toMatchObject({ status: 502 });
+    await expect(
+      deleteCodeSandbox(http, sandbox.id, { gracePeriodSeconds: 300 }),
+    ).rejects.toMatchObject({ status: 502 });
     await expect(deleteCodeSandboxByName(http, "scope-1")).rejects.toMatchObject({ status: 502 });
   });
 
