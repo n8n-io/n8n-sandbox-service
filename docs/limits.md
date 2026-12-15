@@ -78,7 +78,7 @@ Output arrives in pieces of at most 64 KiB; there is no limit on total output.
 | `GET /sandboxes` | no paging | | |
 | Body of a create | 16 KiB | fixed | `400` |
 | Body of a code sandbox create | 4 KiB | fixed | `400` |
-| Grace period of a code sandbox delete by group | 30 min | fixed | `400` |
+| Grace period of a code sandbox delete by group or by id | 30 min | fixed | `400` |
 | Body of a tenant create or update | 4 KiB | fixed | `400` |
 | Body of an exec, copy or move | 1 MiB | fixed | `400` |
 
@@ -129,7 +129,7 @@ The tar and image limits keep a runner's download within `SANDBOX_RUNNER_VOLUME_
 | Stopping, waking or deleting a sandbox on the runner | 2 min; the sweeper waits up to 3 min |
 | A started or woken sandbox's daemon to answer | 60 s |
 | `PUT`/`DELETE /admin/runners/{id}/cordon`, `GET /admin/scaler` | 10 s, 5 s |
-| The database call that makes the code sandboxes of a group draining | 10 s, then `500` |
+| The database call that makes code sandboxes draining | 10 s, then `500` |
 
 The API sets no deadline on its other request-path database calls or on a runner's response headers, so a database or runner that hangs holds requests until their clients give up.
 
