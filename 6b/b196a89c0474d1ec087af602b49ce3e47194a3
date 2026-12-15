@@ -1,0 +1,14 @@
+renovate.json
+  h_8fb27e0cdf6d1e 3,6,50,56-62,65-71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6bb196a89c0474d1ec087af602b49ce3e47194a3",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
