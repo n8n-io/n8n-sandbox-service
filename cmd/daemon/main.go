@@ -12,6 +12,7 @@ import (
 
 	"github.com/n8n-io/sandbox-service/internal/daemon"
 	"github.com/n8n-io/sandbox-service/internal/daemon/volumebuild"
+	"github.com/n8n-io/sandbox-service/internal/daemontoken"
 	"github.com/n8n-io/sandbox-service/internal/envvar"
 	"github.com/n8n-io/sandbox-service/internal/logging"
 )
@@ -19,6 +20,8 @@ import (
 func main() {
 	listenAddr := flag.String("listen-addr", ":8081", "TCP address to listen on")
 	flag.Parse()
+
+	token := daemontoken.TakeFromEnv()
 
 	var logLevel slog.LevelVar
 	logLevel.Set(slog.LevelInfo)
@@ -48,7 +51,7 @@ func main() {
 
 	// A daemon started as root keeps it until the runner's volume mount
 	// request; see daemon.NewHandler.
-	if err := daemon.Run(*listenAddr, execCfg); err != nil {
+	if err := daemon.Run(*listenAddr, execCfg, token); err != nil {
 		slog.Error("daemon exited with error", "error", err)
 		os.Exit(1)
 	}

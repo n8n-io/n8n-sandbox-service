@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/n8n-io/sandbox-service/internal/codedaemon"
+	"github.com/n8n-io/sandbox-service/internal/daemontoken"
 	"github.com/n8n-io/sandbox-service/internal/envvar"
 	"github.com/n8n-io/sandbox-service/internal/logging"
 )
@@ -25,11 +26,13 @@ func main() {
 		}
 	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})))
+	token := daemontoken.TakeFromEnv()
 	cfg, err := codedaemon.LoadConfig()
 	if err != nil {
 		slog.Error("load code daemon config", "error", err)
 		os.Exit(1)
 	}
+	cfg.Token = token
 	if err := cfg.LoadRuntime(); err != nil {
 		slog.Error("load code runtime", "error", err)
 		os.Exit(1)

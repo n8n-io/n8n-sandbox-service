@@ -93,6 +93,7 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 			return
 		}
 		upReq.Header.Set("Content-Type", "application/json")
+		setDaemonAuthorization(upReq.Header, rt, request.PathValue("id"))
 
 		upResp, err := client.Do(upReq)
 		if err != nil {
@@ -154,6 +155,8 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 				slog.Warn("exec proxy: failed to build resume request", "exec_id", execID, "err", err)
 				continue
 			}
+
+			setDaemonAuthorization(resumeReq.Header, rt, request.PathValue("id"))
 
 			resumeResp, err := client.Do(resumeReq)
 			if err != nil {

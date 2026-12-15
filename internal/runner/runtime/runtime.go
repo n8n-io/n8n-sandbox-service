@@ -190,6 +190,14 @@ type VolumeAttacher interface {
 	SetVolumeCache(cache VolumeCache)
 }
 
+// DaemonTokenProvider is a runtime whose sandbox daemons require a bearer
+// token. The runner's proxies send it; the runtime sends it on its own daemon
+// requests, such as health checks.
+type DaemonTokenProvider interface {
+	// FindDaemonToken must not block: the proxies call it for each request.
+	FindDaemonToken(sandboxID string) (token string, found bool)
+}
+
 // Runtime is the sandbox backend contract used by the shared runner process.
 type Runtime interface {
 	Prepare(ctx context.Context)

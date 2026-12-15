@@ -92,14 +92,16 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 	proxy := &httputil.ReverseProxy{
 		Transport: runnerruntime.NoProxyTransport,
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			// The daemon runs in the guest and reads no request headers, so of the
-			// incoming ones it gets Content-Type alone: never the fleet X-Api-Key
-			// the API sends, nor anything else a caller set.
+			// Of the incoming headers the daemon gets Content-Type alone: never the
+			// fleet X-Api-Key the API sends, nor an Authorization a caller set, nor
+			// anything else. Its own token, if any, is added below.
 			pr.Out.Header = http.Header{}
 			pr.Out.Trailer = nil
 			if ct := pr.In.Header.Get("Content-Type"); ct != "" {
 				pr.Out.Header.Set("Content-Type", ct)
 			}
+
+			setDaemonAuthorization(pr.Out.Header, rt, pr.In.PathValue("id"))
 
 			// Comma-ok assertion: the context key is missing when
 			// httputil.ReverseProxy replays Rewrite on a internally-constructed
@@ -176,6 +178,17 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 			path: daemonPath,
 		})
 		proxy.ServeHTTP(writer, request.WithContext(ctx))
+	}
+}
+
+// setDaemonAuthorization adds the sandbox's daemon token, if its runtime has one.
+func setDaemonAuthorization(header http.Header, rt runnerruntime.Runtime, sandboxID string) {
+	provider, ok := rt.(runnerruntime.DaemonTokenProvider)
+	if !ok {
+		return
+	}
+	if token, found := provider.FindDaemonToken(sandboxID); found && token != "" {
+		header.Set("Authorization", "Bearer "+token)
 	}
 }
 

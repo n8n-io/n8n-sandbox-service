@@ -42,3 +42,24 @@ func TestDaemonShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDaemonRequiresItsToken(t *testing.T) {
+	for _, testCase := range []struct {
+		token, authorization string
+		want                 int
+	}{
+		{"", "", http.StatusOK},
+		{"daemon-token", "", http.StatusUnauthorized},
+		{"daemon-token", "Bearer wrong", http.StatusUnauthorized},
+		{"daemon-token", "Bearer daemon-token", http.StatusOK},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		request.RemoteAddr = "192.0.2.1:123"
+		request.Header.Set("Authorization", testCase.authorization)
+		recorder := httptest.NewRecorder()
+		New(Config{Token: testCase.token}).Handler().ServeHTTP(recorder, request)
+		if recorder.Code != testCase.want || (testCase.want == http.StatusUnauthorized) != (recorder.Header().Get("WWW-Authenticate") == "Bearer") {
+			t.Errorf("token %q, %q: status %d, WWW-Authenticate %q; want %d", testCase.token, testCase.authorization, recorder.Code, recorder.Header().Get("WWW-Authenticate"), testCase.want)
+		}
+	}
+}
