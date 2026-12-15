@@ -187,8 +187,8 @@ test.describe('Exec', () => {
     expect(after.stdout).toBe('still-here\n');
   });
 
-  // Docker's init (--init) reaps orphans. In a Firecracker guest the daemon is
-  // PID 1 and does not, and there is no /proc to check.
+  // The image's tini (with Docker's --init) reaps orphans. In a Firecracker
+  // guest the daemon is PID 1 and does not, and there is no /proc to check.
   test('orphaned processes leave no zombie', DOCKER_ONLY, async () => {
     // The third field of /proc/<pid>/stat is the process state; Z is a zombie.
     const expectNoZombie = async () => {

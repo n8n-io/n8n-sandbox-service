@@ -214,8 +214,9 @@ func dockerContainerCreateArgs(spec containerSpec, dnsServers []string, onlyIPv4
 		"--name", spec.name,
 		"--hostname", "sandbox",
 		"--restart", "unless-stopped",
-		// Docker's init runs as PID 1 and reaps orphaned processes. The daemon
-		// does not, so as zombies they would use up the pids limit.
+		// Docker's init runs as PID 1 and reaps orphaned processes, also for an
+		// image without its own init. The daemon does not reap them, so as
+		// zombies they would use up the pids limit.
 		"--init",
 		"--network", spec.network,
 		"--label", containerLabelManaged + "=" + containerLabelManagedVal,
