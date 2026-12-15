@@ -47,6 +47,9 @@ func TestTokenIsRequiredOnEveryRoute(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil || body.Code != http.StatusUnauthorized || body.Error == "" {
 		t.Errorf("body = %q, want the error shape with code 401", recorder.Body.String())
 	}
+	if recorder.Header().Get("WWW-Authenticate") != "Bearer" {
+		t.Errorf("WWW-Authenticate = %q, want Bearer", recorder.Header().Get("WWW-Authenticate"))
+	}
 	if recorder.Header().Get("Content-Type") != "application/json" {
 		t.Errorf("Content-Type = %q, want application/json", recorder.Header().Get("Content-Type"))
 	}

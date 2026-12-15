@@ -81,6 +81,7 @@ type Handler struct {
 
 func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	if !daemontoken.IsAuthorized(request, h.token) {
+		writer.Header().Set("WWW-Authenticate", "Bearer")
 		writeError(writer, http.StatusUnauthorized, "unauthorized")
 		return
 	}

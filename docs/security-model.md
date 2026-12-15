@@ -490,8 +490,9 @@ including `/healthz` and `POST /volumes/mount`. It compares in constant time and
 removes the variable from its own environment at startup, so no command or task
 worker it starts inherits it. Without the variable it behaves as described
 above. A runtime that implements `runtime.DaemonTokenProvider` has the runner
-send the token with every request it makes to that sandbox's daemon; a caller's
-own `Authorization` header never reaches the daemon. The token keeps other
+send the token on each proxied request; the runtime adds it to its own daemon
+requests, such as health checks. A caller's `Authorization` header never reaches
+the daemon. The token keeps other
 peers on the network out. It does not hide from code in the sandbox, which
 runs as the daemon's own user and could read it from the daemon's `/proc`
 entry. The Docker and Firecracker runtimes don't implement the interface and

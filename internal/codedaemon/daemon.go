@@ -53,6 +53,7 @@ func (d *Daemon) Handler() http.Handler {
 	}
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if !daemontoken.IsAuthorized(request, d.cfg.Token) {
+			writer.Header().Set("WWW-Authenticate", "Bearer")
 			rejectAdmission(writer, request, "unauthorized", http.StatusUnauthorized)
 			return
 		}

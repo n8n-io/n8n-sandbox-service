@@ -70,6 +70,9 @@ func TestDaemonRequiresItsToken(t *testing.T) {
 			if recorder.Code != testCase.want {
 				t.Fatalf("status = %d, want %d", recorder.Code, testCase.want)
 			}
+			if challenge := recorder.Header().Get("WWW-Authenticate"); (testCase.want == http.StatusUnauthorized) != (challenge == "Bearer") {
+				t.Fatalf("WWW-Authenticate = %q on status %d", challenge, recorder.Code)
+			}
 		})
 	}
 }

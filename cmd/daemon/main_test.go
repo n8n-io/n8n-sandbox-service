@@ -72,6 +72,9 @@ func TestDaemonRequiresItsTokenAndKeepsItFromCommands(t *testing.T) {
 		main()
 		return
 	}
+	if os.Geteuid() == 0 {
+		t.Skip("a daemon started as root serves only the volume mount until it gets one")
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
