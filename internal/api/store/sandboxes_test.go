@@ -463,6 +463,58 @@ func testCodeSandboxNames(t *testing.T, sandboxStore SandboxStore, tenantA, tena
 	}
 }
 
+func TestListCodeSandboxesByGroup(t *testing.T) {
+	sqlite, err := New(":memory:")
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	defer sqlite.Close()
+	testListCodeSandboxesByGroup(t, sqlite, "22222222-2020-2020-2020-202020202020", "23232323-2121-2121-2121-212121212121")
+}
+
+// testListCodeSandboxesByGroup runs on both backends. The tenants must not
+// exist before it runs.
+func testListCodeSandboxesByGroup(t *testing.T, sandboxStore SandboxStore, tenantA, tenantB string) {
+	t.Helper()
+	now := time.Now().Unix()
+	for _, id := range []string{tenantA, tenantB} {
+		if err := sandboxStore.CreateTenant(&Tenant{ID: id, Name: "t", CreatedAt: now}); err != nil {
+			t.Fatalf("create tenant: %v", err)
+		}
+		t.Cleanup(func() { _ = sandboxStore.DeleteTenant(id) })
+	}
+	create := func(id string, createdAt int64, rec SandboxRecord) string {
+		t.Helper()
+		rec.ID = id + "-" + tenantA
+		rec.Status, rec.CreatedAt, rec.LastActiveAt, rec.OptionsHash = "running", createdAt, createdAt, "h"
+		if err := sandboxStore.Create(&rec); err != nil {
+			t.Fatalf("create %s: %v", rec.ID, err)
+		}
+		t.Cleanup(func() { _ = sandboxStore.Delete(rec.ID) })
+		return rec.ID
+	}
+	// The ids sort the other way, so an order by id fails.
+	older := create("group-b", now-10, SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n1", Group: "g1", DrainingSince: now, DrainDeadline: now + 60})
+	newer := create("group-a", now, SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n1", Group: "g1"})
+	create("group-c", now, SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n2", Group: "g2"})
+	create("group-d", now, SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n3"})
+	create("group-e", now, SandboxRecord{TenantID: tenantA, Kind: KindGeneral, Group: "g1"})
+	create("group-f", now, SandboxRecord{TenantID: tenantB, Kind: KindCode, Name: "n1", Group: "g1"})
+
+	// The list holds the draining sandboxes too, oldest first, but no general
+	// sandbox, no sandbox of another group and none of another tenant.
+	recs, err := sandboxStore.ListCodeSandboxesByGroup(tenantA, "g1")
+	if err != nil || len(recs) != 2 || recs[0].ID != older || recs[1].ID != newer {
+		t.Fatalf("ListCodeSandboxesByGroup(g1) = %v err=%v, want [%s %s]", recs, err, older, newer)
+	}
+	// The empty group selects no sandbox, also not the one with no group.
+	for _, group := range []string{"", "missing"} {
+		if recs, err := sandboxStore.ListCodeSandboxesByGroup(tenantA, group); err != nil || len(recs) != 0 {
+			t.Fatalf("ListCodeSandboxesByGroup(%q) = %v err=%v, want none", group, recs, err)
+		}
+	}
+}
+
 func TestSetCodeSandboxGroupsDraining(t *testing.T) {
 	sqlite, err := New(":memory:")
 	if err != nil {
