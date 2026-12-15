@@ -202,6 +202,19 @@ func (s *PostgresStore) SetCodeSandboxDraining(ctx context.Context, id string, d
 	return newPostgresDialect(s).changedSandboxes(ctx, query, drainingSince, drainDeadline, id)
 }
 
+func (s *PostgresStore) SetCodeSandboxDrainingByName(ctx context.Context, tenantID, name string, drainingSince, drainDeadline int64) ([]*SandboxRecord, error) {
+	if err := checkDrainTimes(drainingSince, drainDeadline); err != nil {
+		return nil, err
+	}
+	// The transaction is READ COMMITTED, as in SetCodeSandboxDraining. A
+	// name has at most one sandbox that is not draining, so the statement
+	// locks at most one row.
+	query := `UPDATE sandboxes SET draining_since = $1, drain_deadline = $2
+		 WHERE tenant_id = $3 AND name = $4 AND kind = 'code' AND draining_since = 0
+		RETURNING ` + pgSandboxCols
+	return newPostgresDialect(s).changedSandboxes(ctx, query, drainingSince, drainDeadline, tenantID, name)
+}
+
 func (s *PostgresStore) UpdateStatus(id, status string) error {
 	const query = `UPDATE sandboxes SET status = $1 WHERE id = $2`
 	if _, err := s.db.Exec(query, status, id); err != nil {

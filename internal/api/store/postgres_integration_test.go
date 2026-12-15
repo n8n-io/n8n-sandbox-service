@@ -299,6 +299,55 @@ func TestPostgresSetCodeSandboxDrainingConcurrentCalls(t *testing.T) {
 	}
 }
 
+func TestPostgresSetCodeSandboxDrainingByName(t *testing.T) {
+	testSetCodeSandboxDrainingByName(t, openTestPostgresStore(t), uuid.New().String(), uuid.New().String())
+}
+
+// API pods can make the sandbox of one name draining at the same time. No
+// call must fail, and only one call makes the sandbox draining.
+func TestPostgresSetCodeSandboxDrainingByNameConcurrentCalls(t *testing.T) {
+	postgres := openTestPostgresStore(t)
+	tenantID := uuid.New().String()
+	if err := postgres.CreateTenant(&Tenant{ID: tenantID, Name: "t", CreatedAt: 1}); err != nil {
+		t.Fatalf("create tenant: %v", err)
+	}
+	t.Cleanup(func() { _ = postgres.DeleteTenant(tenantID) })
+
+	const pods, rounds = 4, 50
+	for round := range rounds {
+		id := tenantID + "-" + strconv.Itoa(round)
+		// Each round uses the same name, which the round before made free.
+		if err := postgres.Create(&SandboxRecord{
+			Kind: KindCode, ID: id, Status: "running", CreatedAt: 1, LastActiveAt: 1,
+			TenantID: tenantID, Name: "n",
+		}); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		t.Cleanup(func() { _ = postgres.Delete(id) })
+
+		madeDrainingByPod := make([][]*SandboxRecord, pods)
+		errs := make(chan error, pods)
+		var wg sync.WaitGroup
+		for pod := range pods {
+			wg.Go(func() {
+				recs, err := postgres.SetCodeSandboxDrainingByName(context.Background(), tenantID, "n", int64(1+pod), int64(101+pod))
+				if err != nil {
+					errs <- err
+				}
+				madeDrainingByPod[pod] = recs
+			})
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		if madeDraining := slices.Concat(madeDrainingByPod...); len(madeDraining) != 1 || madeDraining[0].ID != id {
+			t.Fatalf("round %d: calls made %v draining, want %s one time", round, madeDraining, id)
+		}
+	}
+}
+
 func TestPostgresListCodeSandboxesPastDrainDeadline(t *testing.T) {
 	testListCodeSandboxesPastDrainDeadline(t, openTestPostgresStore(t), "pg-draining-"+uuid.New().String())
 }
