@@ -195,6 +195,7 @@ type VolumeAttacher interface {
 // requests, such as health checks.
 type DaemonTokenProvider interface {
 	// FindDaemonToken must not block: the proxies call it for each request.
+	// found is false when the sandbox has no daemon token; an empty token counts as none.
 	FindDaemonToken(sandboxID string) (token string, found bool)
 }
 

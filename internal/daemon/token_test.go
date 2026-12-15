@@ -3,6 +3,7 @@ package daemon
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -42,6 +43,15 @@ func TestTokenIsRequiredOnEveryRoute(t *testing.T) {
 		}
 	}
 	requireCalls(t, sys)
+
+	request := httptest.NewRequest(http.MethodPost, "/volumes/mount", strings.NewReader(volumesBody(t, oneVolume)))
+	request.Header.Set("Authorization", "Bearer daemon-token")
+	recorder := httptest.NewRecorder()
+	rootHandler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("mount with the token: status = %d: %s", recorder.Code, recorder.Body.String())
+	}
+	requireCalls(t, sys, "flush /dev/vdb", "mkdir /mnt/a", "mount /dev/vdb /mnt/a", "drop root")
 
 	noTokenHandler := NewHandler(DefaultExecConfig())
 	t.Cleanup(noTokenHandler.Close)

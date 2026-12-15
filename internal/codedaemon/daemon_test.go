@@ -44,22 +44,28 @@ func TestDaemonShutdown(t *testing.T) {
 }
 
 func TestDaemonRequiresItsToken(t *testing.T) {
+	const remote, local = "192.0.2.1:123", "127.0.0.1:123"
 	for _, testCase := range []struct {
-		token, authorization string
-		want                 int
+		method, path, remoteAddr, token, authorization string
+		want                                           int
 	}{
-		{"", "", http.StatusOK},
-		{"daemon-token", "", http.StatusUnauthorized},
-		{"daemon-token", "Bearer wrong", http.StatusUnauthorized},
-		{"daemon-token", "Bearer daemon-token", http.StatusOK},
+		{http.MethodGet, "/healthz", remote, "", "", http.StatusOK},
+		{http.MethodGet, "/healthz", remote, "daemon-token", "", http.StatusUnauthorized},
+		{http.MethodGet, "/healthz", remote, "daemon-token", "Bearer wrong", http.StatusUnauthorized},
+		{http.MethodGet, "/healthz", remote, "daemon-token", "Bearer daemon-token", http.StatusOK},
+		{http.MethodPost, "/tasks", remote, "daemon-token", "", http.StatusUnauthorized},
+		{http.MethodGet, "/no-such-route", remote, "daemon-token", "", http.StatusUnauthorized},
+		// The token check runs before the local-client check, which still applies.
+		{http.MethodGet, "/healthz", local, "daemon-token", "Bearer daemon-token", http.StatusForbidden},
+		{http.MethodGet, "/healthz", local, "daemon-token", "", http.StatusUnauthorized},
 	} {
-		request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
-		request.RemoteAddr = "192.0.2.1:123"
+		request := httptest.NewRequest(testCase.method, testCase.path, nil)
+		request.RemoteAddr = testCase.remoteAddr
 		request.Header.Set("Authorization", testCase.authorization)
 		recorder := httptest.NewRecorder()
 		New(Config{Token: testCase.token}).Handler().ServeHTTP(recorder, request)
 		if recorder.Code != testCase.want || (testCase.want == http.StatusUnauthorized) != (recorder.Header().Get("WWW-Authenticate") == "Bearer") {
-			t.Errorf("token %q, %q: status %d, WWW-Authenticate %q; want %d", testCase.token, testCase.authorization, recorder.Code, recorder.Header().Get("WWW-Authenticate"), testCase.want)
+			t.Errorf("%s %s from %s, token %q, %q: status %d, WWW-Authenticate %q; want %d", testCase.method, testCase.path, testCase.remoteAddr, testCase.token, testCase.authorization, recorder.Code, recorder.Header().Get("WWW-Authenticate"), testCase.want)
 		}
 	}
 }

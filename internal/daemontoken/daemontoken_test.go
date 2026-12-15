@@ -20,6 +20,8 @@ func TestIsAuthorized(t *testing.T) {
 		{"extra spaces before the token", "secret", "Bearer   secret", true},
 		{"missing header", "secret", "", false},
 		{"wrong token", "secret", "Bearer other", false},
+		{"token with extra bytes", "secret", "Bearer secrets", false},
+		{"empty bearer value", "secret", "Bearer   ", false},
 		{"other scheme", "secret", "Basic secret", false},
 		{"no scheme", "secret", "secret", false},
 	} {
@@ -49,5 +51,14 @@ func TestTakeFromEnvTrimsAndHidesTheTokenFromChildren(t *testing.T) {
 	}
 	if _, set := os.LookupEnv(EnvName); set {
 		t.Fatal("variable is still set")
+	}
+}
+
+func TestTakeFromEnvTreatsABlankValueAsNoToken(t *testing.T) {
+	for _, value := range []string{"", " \t\n"} {
+		t.Setenv(EnvName, value)
+		if got := TakeFromEnv(); got != "" {
+			t.Errorf("TakeFromEnv with %q = %q, want empty", value, got)
+		}
 	}
 }

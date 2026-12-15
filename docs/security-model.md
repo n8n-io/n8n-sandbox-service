@@ -483,9 +483,9 @@ drops a sandbox's row on that header alone, never on a response body.
 ### Daemon token
 
 On a network the service doesn't control, reachability is not enough, so a
-runtime can give each sandbox's daemon a bearer token. A daemon started with
-`SANDBOX_DAEMON_TOKEN` answers `401` to every request without `Authorization:
-Bearer <token>`, including `/healthz` and `POST /volumes/mount`, and removes the
+runtime can give each sandbox's daemon a bearer token. A daemon started with a
+non-blank `SANDBOX_DAEMON_TOKEN` answers `401` to every request without
+`Authorization: Bearer <token>`, including `/healthz` and `POST /volumes/mount`, and removes the
 variable from its environment so the commands it starts don't inherit it. Only a
 runtime that implements `runtime.DaemonTokenProvider` turns it on, and none does
 today. The runner adds the token to each proxied request and never forwards a

@@ -31,7 +31,7 @@ type Config struct {
 	// the sandbox. Only for debugging and local development.
 	AllowLocalClients bool
 	MaxConcurrency    int // Number of lanes. Each running or uploading task holds one.
-	// Token is required as a bearer token when not empty.
+	// Token, when not empty, gates every route, /healthz included.
 	Token string
 
 	WorkDir        string   // root for task directories and the runtime's working directory
