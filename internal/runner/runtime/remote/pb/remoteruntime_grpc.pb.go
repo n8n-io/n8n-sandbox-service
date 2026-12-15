@@ -41,6 +41,9 @@ const (
 // talks to its daemon directly. So new n8n features, such as volumes and code
 // tasks, need no work in the adapter.
 //
+// Experimental: this contract can still change in incompatible ways until it
+// is marked stable.
+//
 // Auth: TLS, and the metadata key "authorization" with "Bearer <token>".
 // Deadlines: each call has a time budget. The runner repeats a call after
 // UNAVAILABLE or DEADLINE_EXCEEDED while its budget lasts.
@@ -50,7 +53,7 @@ const (
 //   - FAILED_PRECONDITION, reason VOLUMES_MISSING: see CreateSandbox.
 //   - Any other code is final: the runner does not repeat the call.
 //
-// Evolution: fields, enum values and RPCs are only added. Ignore unknown ones.
+// Ignore fields and enum values that you do not know.
 // The platform runs the image with:
 //   - user and group 1000, no capabilities, no-new-privileges;
 //   - the entrypoint and command of the image, unchanged (it has its own init);
@@ -198,6 +201,9 @@ type RemoteRuntime_PutVolumeClient = grpc.ClientStreamingClient[PutVolumeRequest
 // talks to its daemon directly. So new n8n features, such as volumes and code
 // tasks, need no work in the adapter.
 //
+// Experimental: this contract can still change in incompatible ways until it
+// is marked stable.
+//
 // Auth: TLS, and the metadata key "authorization" with "Bearer <token>".
 // Deadlines: each call has a time budget. The runner repeats a call after
 // UNAVAILABLE or DEADLINE_EXCEEDED while its budget lasts.
@@ -207,7 +213,7 @@ type RemoteRuntime_PutVolumeClient = grpc.ClientStreamingClient[PutVolumeRequest
 //   - FAILED_PRECONDITION, reason VOLUMES_MISSING: see CreateSandbox.
 //   - Any other code is final: the runner does not repeat the call.
 //
-// Evolution: fields, enum values and RPCs are only added. Ignore unknown ones.
+// Ignore fields and enum values that you do not know.
 // The platform runs the image with:
 //   - user and group 1000, no capabilities, no-new-privileges;
 //   - the entrypoint and command of the image, unchanged (it has its own init);
