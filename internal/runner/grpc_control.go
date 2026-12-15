@@ -6,8 +6,10 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
@@ -16,6 +18,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/grpc/pb"
 	"github.com/n8n-io/sandbox-service/internal/api/runnerctl"
 	"github.com/n8n-io/sandbox-service/internal/grpctls"
+	"github.com/n8n-io/sandbox-service/internal/limits"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
 	"github.com/n8n-io/sandbox-service/internal/obs"
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
@@ -33,6 +36,13 @@ type SandboxControlGRPC struct {
 
 	// now is time.Now unless a test sets it.
 	now func() time.Time
+
+	// drainWaits caps the DeleteSandbox calls that wait for the daemon of one
+	// sandbox. Read it through drainWaitLimiter.
+	drainWaits     *limits.KeyedLimiter
+	drainWaitsOnce sync.Once
+	// removals makes the removals of one sandbox that overlap share one run.
+	removals singleflight.Group
 }
 
 func (s *SandboxControlGRPC) clock() func() time.Time {
@@ -187,7 +197,9 @@ func (s *SandboxControlGRPC) StopSandbox(ctx context.Context, req *pb.StopSandbo
 	return &pb.StopSandboxResponse{}, nil
 }
 
-// DeleteSandbox removes the sandbox if it exists.
+// DeleteSandbox removes the sandbox if it exists. A grace period above 0
+// first gives the tasks of a running code sandbox that time to end. A caller
+// that leaves during the grace period gets an error, and the sandbox stays.
 func (s *SandboxControlGRPC) DeleteSandbox(ctx context.Context, req *pb.DeleteSandboxRequest) (*pb.DeleteSandboxResponse, error) {
 	if err := s.checkAPIKey(ctx); err != nil {
 		return nil, err
@@ -197,19 +209,15 @@ func (s *SandboxControlGRPC) DeleteSandbox(ctx context.Context, req *pb.DeleteSa
 		return nil, status.Error(codes.InvalidArgument, "invalid sandbox id")
 	}
 	ctx = withTrace(ctx)
-	start := time.Now()
-	// Without the caller's deadline or cancellation, each runtime under its own
-	// budget: an API that stops waiting may already have dropped its record,
-	// and a delete cut short would leave the sandbox behind.
-	err := s.Runtime.DeleteSandbox(context.WithoutCancel(ctx), sandboxID)
-	s.Rec.ObserveContainerOp(metrics.OpDelete, err == nil, time.Since(start))
+	drained, err := s.awaitDrain(ctx, sandboxID, time.Duration(req.GetGracePeriodSeconds())*time.Second)
 	if err != nil {
-		if errors.Is(err, runnerruntime.ErrSandboxNotFound) {
-			return &pb.DeleteSandboxResponse{}, nil
-		}
+		return nil, err
+	}
+	removed, err := s.removeSandbox(ctx, sandboxID)
+	if err != nil {
 		return nil, toGRPCError(err)
 	}
-	return &pb.DeleteSandboxResponse{}, nil
+	return &pb.DeleteSandboxResponse{Drained: drained || !removed}, nil
 }
 
 // GetCordon reports whether the runner is cordoned.
