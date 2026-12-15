@@ -52,6 +52,8 @@ linters:
       rules:
         # forbidigo cannot match interface{}, but use-any reports it.
         - name: use-any
+        # A boolean parameter that switches behaviour is unclear at the call site.
+        - name: flag-parameter
 
     varnamelen:
       # Report names of one letter. Receivers, type parameters and
