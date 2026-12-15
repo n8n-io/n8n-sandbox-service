@@ -100,9 +100,9 @@ The API gateway is the single public-facing service. It exposes a REST API for s
 
 ### Runner
 
-**Source:** `cmd/runner-docker/`, `cmd/runner-firecracker.ee/`, `internal/runner/`
+**Source:** `cmd/runner-docker/`, `cmd/runner-firecracker.ee/`, `cmd/runner-remote/`, `internal/runner/`
 
-Each runner hosts sandboxes through the shared `runtime.Runtime` contract. The Docker runner manages containers via an inner Docker daemon (Docker-in-Docker), while the Firecracker runner manages microVM sandboxes. Runners are stateless — persistent sandbox metadata lives in the API store (SQLite or Postgres).
+Each runner hosts sandboxes through the shared `runtime.Runtime` contract. The Docker runner manages containers via an inner Docker daemon (Docker-in-Docker), while the Firecracker runner manages microVM sandboxes. The remote runner creates sandboxes through a customer's gRPC runtime adapter ([Remote runtime](remote-runtime.md)). Runners are stateless — persistent sandbox metadata lives in the API store (SQLite or Postgres).
 
 | Subcomponent | Location | Responsibility |
 | --- | --- | --- |

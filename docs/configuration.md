@@ -110,7 +110,7 @@ Every instance serves downloads: `SANDBOX_API_VOLUME_LOCAL_URL` names all of the
 | `SANDBOX_RUNNER_MAX_TASK_INPUT_BYTES` | `67108864` | Total size of the input files of a code sandbox task (64 MiB; up to 1 GiB). The runner refuses a task request body more than 1 MiB larger. The API applies `SANDBOX_API_MAX_TASK_INPUT_BYTES` first, and the daemon `CODE_DAEMON_MAX_INPUT_BYTES` after |
 | `SANDBOX_RUNNER_MAX_INFLIGHT_PER_SANDBOX` | `256` | Requests one sandbox may have in progress at once; more get `429` ([what counts](API.md#http-429--too-many-requests-in-progress)). Room for clients that write many files in parallel, while still bounding what one sandbox holds on its runner. `0` = no limit, for execution `DELETE`s too |
 | `SANDBOX_RUNNER_MAX_EXEC_TIMEOUT` | `15m` | Largest `timeout_ms` an exec may ask for; a larger one gets `400`. A first estimate: long enough for builds and test suites, and what ends a forgotten command, which keeps running after its stream closes. `0` (no limit) or at least `5m`, the timeout a command gets when it sets none. Keep the API's `SANDBOX_API_MAX_RESPONSE_ACTIVITY` at least this long |
-| `SANDBOX_RUNNER_SANDBOX_KINDS` | `general` | Comma-separated kinds of sandbox the runner creates: `general`, [`code`](API.md#code-sandboxes), or both. The runner refuses a sandbox of another kind. The API then answers `502` for a code sandbox and `500` for a general sandbox. Placement does not try another runner after this refusal, so give all runners the same value. Only the Docker runner supports `code`. The Firecracker runner does not start with it |
+| `SANDBOX_RUNNER_SANDBOX_KINDS` | `general` | Comma-separated kinds of sandbox the runner creates: `general`, [`code`](API.md#code-sandboxes), or both. The runner refuses a sandbox of another kind. The API then answers `502` for a code sandbox and `500` for a general sandbox. Placement does not try another runner after this refusal, so give all runners the same value. Only the Docker runner supports `code`. The Firecracker runner does not start with it,  |
 | `SANDBOX_RUNNER_CODE_CPU_PERCENT` | `100` | CPU limit of a code sandbox as a percentage of one core. Read only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code` |
 | `SANDBOX_RUNNER_CODE_MAX_MEMORY_MB` | `1024` | Largest `memoryMb` the runner gives a code sandbox; the API answers `502` for a larger one. Keep it at or above `SANDBOX_API_CODE_MAX_MEMORY_MB`. At least `64`. Read only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code`. Capacity counts sandboxes, not memory: size `SANDBOX_RUNNER_CAPACITY_TOTAL` with this value |
 | `SANDBOX_RUNNER_METRICS_ENABLED` | `false` | When true, expose Prometheus `/metrics` on the runner's HTTP listener (no `X-Api-Key` and no client certificate; firewall the port). See [Metrics](#metrics). |
@@ -218,6 +218,18 @@ assets (see [`internal/runner/runtime/firecracker.ee/README.md`](../internal/run
 #### File descriptors
 
 Every request the runner passes to a sandbox holds a few open files on the runner host while it runs. The per-sandbox limits, including the one for execution `DELETE`s, cap those requests, so the runner's open files grow with the number of sandboxes it runs, not with traffic. Set the runner's open-file limit (`LimitNOFILE` in its systemd unit) for a full runner: about 780 per slot with the default per-sandbox limit, plus headroom for connections to the runner itself, which stay open for up to 120 seconds when idle.
+
+### Remote runner backend config
+
+Read by `runner-remote` ([Remote runtime](remote-runtime.md)), together with `SANDBOX_RUNNER_DEFAULT_MEMORY_MB`, `_CPU_PERCENT` and `_PIDS_MAX` from the Docker section as the limits of each sandbox. It refuses code sandboxes and sets no disk limit.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `SANDBOX_RUNNER_REMOTE_ADAPTER_ADDR` | *(required)* | `host:port` of the runtime adapter's gRPC service |
+| `SANDBOX_RUNNER_REMOTE_ADAPTER_TOKEN` | *(required)* | Bearer token sent to the adapter with each call |
+| `SANDBOX_RUNNER_REMOTE_ADAPTER_CA_FILE` | *(required)* | CA (PEM) of the adapter's server certificate, the only CA trusted for it |
+| `SANDBOX_RUNNER_REMOTE_ADAPTER_CERT_FILE` / `_KEY_FILE` | *(unset)* | Client certificate and key (PEM) for mTLS to the adapter; set both or neither |
+| `SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE` | *(required)* | Sandbox image pinned as `name@sha256:<digest>`; a tag alone is refused |
 
 ## Sandbox daemon
 
