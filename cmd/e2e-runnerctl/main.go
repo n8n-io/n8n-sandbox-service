@@ -230,11 +230,11 @@ func execute(sandboxID, command string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	execURL := "https://" + httpAddr + "/sandboxes/" + url.PathEscape(sandboxID) + "/executions"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, execURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, execURL, bytes.NewReader(body)) //nolint:gosec // The host is the E2E_RUNNER_HTTP_ADDR that the e2e harness sets.
 	fatal("build exec request", err)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Api-Key", to.apiKey)
-	resp, err := client.Do(req)
+	resp, err := client.Do(req) //nolint:gosec // The host is the E2E_RUNNER_HTTP_ADDR that the e2e harness sets.
 	fatal("exec", err)
 	defer resp.Body.Close()
 
@@ -296,7 +296,7 @@ func buildVolume(args []string) {
 	tarPath, imagePath := flags.Arg(0), flags.Arg(1)
 	to := runner()
 
-	tar, err := os.Open(tarPath)
+	tar, err := os.Open(tarPath) //nolint:gosec // The e2e harness passes the tar path on the command line.
 	exitOn("open tar", err)
 	defer tar.Close()
 	info, err := tar.Stat()
@@ -314,7 +314,7 @@ func buildVolume(args []string) {
 	if existing, err := os.Stat(imagePath); err == nil && os.SameFile(info, existing) {
 		exitOn("create image", errImageIsTar)
 	}
-	image, err := os.OpenFile(imagePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	image, err := os.OpenFile(imagePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:gosec // The e2e harness passes the image path on the command line.
 	exitOn("create image", err)
 	defer image.Close()
 
@@ -343,7 +343,7 @@ func buildVolume(args []string) {
 }
 
 func tarCounts(path string) {
-	tar, err := os.Open(path)
+	tar, err := os.Open(path) //nolint:gosec // The e2e harness passes the tar path on the command line.
 	fatal("open tar", err)
 	defer tar.Close()
 	stats, err := safetar.Validate(tar, volume.TarPolicy(math.MaxInt32, 0, 0))

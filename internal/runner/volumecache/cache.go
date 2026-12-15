@@ -140,10 +140,10 @@ func statDisk(path string) (diskSpace, error) {
 		return diskSpace{}, fmt.Errorf("read free space of the volume cache dir: %w", err)
 	}
 	return diskSpace{
-		free:        int64(st.Bavail) * int64(st.Bsize),
-		total:       int64(st.Blocks) * int64(st.Bsize),
-		freeInodes:  int64(st.Ffree),
-		totalInodes: int64(st.Files),
+		free:        int64(st.Bavail) * int64(st.Bsize), //nolint:gosec // A filesystem's size is far below 2^63 bytes.
+		total:       int64(st.Blocks) * int64(st.Bsize), //nolint:gosec // A filesystem's size is far below 2^63 bytes.
+		freeInodes:  int64(st.Ffree),                    //nolint:gosec // A filesystem's inode count is far below 2^63.
+		totalInodes: int64(st.Files),                    //nolint:gosec // A filesystem's inode count is far below 2^63.
 	}, nil
 }
 
@@ -301,7 +301,7 @@ func (c *Cache) prepareDirLocked() error {
 				return fmt.Errorf("own volume cache dir: %w", withoutPath(err))
 			}
 		}
-		if err := os.Chmod(c.config.Dir, 0o700); err != nil {
+		if err := os.Chmod(c.config.Dir, 0o700); err != nil { //nolint:gosec // The cache dir is a directory; 0o700 is its mode.
 			return fmt.Errorf("chmod volume cache dir: %w", withoutPath(err))
 		}
 		entries, err := os.ReadDir(c.config.Dir)

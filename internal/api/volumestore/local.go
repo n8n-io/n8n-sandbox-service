@@ -99,7 +99,7 @@ func NewLocal(dir, baseURL string, opts LocalOptions) (*Local, error) {
 	} else if !info.IsDir() {
 		return nil, fmt.Errorf("volumestore: %s is not a directory", dir)
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // dir is a directory; 0o700 is its mode.
 		return nil, fmt.Errorf("volumestore: %w", err)
 	}
 	if err := checkHardLinks(dir, os.Link); err != nil {
@@ -245,7 +245,7 @@ func removeStaleTemps(dir string, now time.Time) error {
 		if now.Sub(info.ModTime()) < staleTempAge {
 			return nil
 		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) { //nolint:gosec // The API owns the store directory (mode 0o700) and makes every entry in it; os.Remove does not follow a final link.
 			return err
 		}
 		return nil
@@ -323,12 +323,12 @@ func readUpTo(reader io.Reader, limit int64) io.Reader {
 func trailer(size int64, sum []byte) []byte {
 	buf := make([]byte, 0, trailerLen)
 	buf = append(buf, trailerMagic...)
-	buf = binary.BigEndian.AppendUint64(buf, uint64(size))
+	buf = binary.BigEndian.AppendUint64(buf, uint64(size)) //nolint:gosec // size is the byte count from io.Copy, never negative.
 	return append(buf, sum...)
 }
 
 func syncDir(dir string) error {
-	handle, err := os.Open(dir)
+	handle, err := os.Open(dir) //nolint:gosec // The only caller passes the directory of a validated key's path under the operator-set store directory.
 	if err != nil {
 		return err
 	}
@@ -366,7 +366,7 @@ func (l *Local) open(key Key) (*localFile, error) {
 		file.Close()
 		return nil, err
 	}
-	size := int64(binary.BigEndian.Uint64(tail[len(trailerMagic):]))
+	size := int64(binary.BigEndian.Uint64(tail[len(trailerMagic):])) //nolint:gosec // A negative value fails the size check below, which compares it with the non-negative content length.
 	if string(tail[:len(trailerMagic)]) != trailerMagic || size != info.Size()-int64(trailerLen) {
 		file.Close()
 		return nil, fmt.Errorf("volumestore: %s has no valid trailer", file.Name())

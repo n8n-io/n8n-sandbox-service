@@ -23,7 +23,7 @@ func (linuxSys) DeviceSize(device string) (uint64, error) {
 	}
 	defer file.Close()
 	size, err := file.Seek(0, io.SeekEnd)
-	return uint64(size), err
+	return uint64(size), err //nolint:gosec // Seek to the end returns the device size, or 0 with an error.
 }
 
 func (linuxSys) FlushBuffers(device string) error {

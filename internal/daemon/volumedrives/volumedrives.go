@@ -52,7 +52,7 @@ type Volume struct {
 }
 
 func devicePath(drive int) string {
-	return "/dev/vd" + string(rune('b'+drive))
+	return "/dev/vd" + string(rune('b'+drive)) //nolint:gosec // validate limits drive to 0 to volume.MaxDrives-1.
 }
 
 // ParseRequest decodes and validates a mount request: {"volumes":[...]}.
@@ -245,10 +245,10 @@ func makeMountPoint(base, path string, owner uint32) error {
 		current = filepath.Join(current, name)
 		info, err := os.Lstat(current)
 		if errors.Is(err, fs.ErrNotExist) {
-			if err := os.Mkdir(current, 0o755); err != nil {
+			if err := os.Mkdir(current, 0o755); err != nil { //nolint:gosec // A mount point is a directory; 0o755 is its mode, as the comment above says.
 				return err
 			}
-			if err := os.Chmod(current, 0o755); err != nil {
+			if err := os.Chmod(current, 0o755); err != nil { //nolint:gosec // A mount point is a directory; this sets 0o755 whatever the umask.
 				return err
 			}
 			continue

@@ -263,7 +263,7 @@ func NewHandler(cfg ExecConfig) *Handler {
 		}
 
 		resolved := resolvePath(path)
-		file, err := os.Open(resolved)
+		file, err := os.Open(resolved) //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path.
 		if err != nil {
 			err = fmt.Errorf("file_read open %s: %w", resolved, err)
 			writeError(writer, fileOpStatusCode(err), err.Error())

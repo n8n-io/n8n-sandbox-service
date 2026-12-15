@@ -218,7 +218,7 @@ func (r *MemoryRegistry) PickRoundRobin() (*Runner, error) {
 		return nil, ErrNoRunners
 	}
 
-	idx := int(r.rrCounter % uint64(len(eligible)))
+	idx := int(r.rrCounter % uint64(len(eligible))) //nolint:gosec // The remainder is below len(eligible), so it fits in int.
 	r.rrCounter++
 	return eligible[idx], nil
 }

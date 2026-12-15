@@ -16,7 +16,7 @@ var errNoPEMCertificates = errors.New("grpctls: no PEM certificates")
 // and verifies the server against serverCAFile.
 // serverName is used for certificate verification (SNI / hostname); may be empty to use the dial target host.
 func NewClientTLSConfig(serverCAFile, clientCertFile, clientKeyFile, serverName string) (*tls.Config, error) {
-	caPEM, err := os.ReadFile(serverCAFile)
+	caPEM, err := os.ReadFile(serverCAFile) //nolint:gosec // Every caller passes the operator-set CA file path.
 	if err != nil {
 		return nil, fmt.Errorf("grpctls: read server CA: %w", err)
 	}

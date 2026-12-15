@@ -31,7 +31,7 @@ const streamChunkBytes = 64 * 1024
 func HandleExec(ctx context.Context, command string, env []string, workdir string, callback func(Response)) error {
 	const pipeDrainGrace = 250 * time.Millisecond
 
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command) //nolint:gosec // Running the client's command is the daemon's purpose; it runs as the sandbox user (see commandSysProcAttr).
 
 	// Start with sensible defaults so common tools work out of the box, then
 	// layer caller-supplied env vars on top (later values win).
