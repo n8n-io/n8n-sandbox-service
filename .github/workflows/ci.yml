@@ -46,6 +46,9 @@ jobs:
       - name: Lint shell scripts
         run: make shell-lint
 
+      - name: Test Firecracker change detection
+        run: bash .github/scripts/test-firecracker-changes.sh
+
       - name: Build
         run: make all
 
