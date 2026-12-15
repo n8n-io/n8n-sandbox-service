@@ -181,8 +181,7 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 	}
 }
 
-// setDaemonAuthorization adds the sandbox's daemon token, when its runtime
-// gives one, as the only Authorization header a daemon request carries.
+// setDaemonAuthorization adds the sandbox's daemon token, if its runtime has one.
 func setDaemonAuthorization(header http.Header, rt runnerruntime.Runtime, sandboxID string) {
 	provider, ok := rt.(runnerruntime.DaemonTokenProvider)
 	if !ok {

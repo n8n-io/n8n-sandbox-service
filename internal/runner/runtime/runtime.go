@@ -191,13 +191,10 @@ type VolumeAttacher interface {
 }
 
 // DaemonTokenProvider is a runtime whose sandbox daemons require a bearer
-// token. The runner sends it with every request its proxies make to such a
-// daemon; the runtime sends it with its own requests, such as health checks. A
-// runtime that doesn't implement it has daemons that authenticate nobody.
+// token. The runner's proxies send it; the runtime sends it on its own daemon
+// requests, such as health checks.
 type DaemonTokenProvider interface {
-	// FindDaemonToken returns the token of the sandbox's daemon. found is false
-	// when the sandbox has none. It must not block: the proxies call it for each
-	// request.
+	// FindDaemonToken must not block: the proxies call it for each request.
 	FindDaemonToken(sandboxID string) (token string, found bool)
 }
 

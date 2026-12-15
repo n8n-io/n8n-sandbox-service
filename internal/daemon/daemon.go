@@ -68,7 +68,7 @@ type Handler struct {
 	mux  *http.ServeMux
 	em   *ExecManager
 	euid func() int
-	// token, when not empty, is the bearer token every request must carry.
+	// token is required as a bearer token when not empty.
 	token string
 
 	// volumes is set only in a daemon started as root, which keeps root for the
@@ -116,7 +116,7 @@ func (h *Handler) Close() {
 }
 
 // Run serves the daemon HTTP API until SIGTERM/SIGINT is received. A token that
-// is not empty must be sent as a bearer token with every request.
+// is not empty is required on every request.
 func Run(listenAddr string, cfg ExecConfig, token string) error {
 	handler := NewHandler(cfg)
 	handler.token = token

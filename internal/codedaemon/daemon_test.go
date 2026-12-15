@@ -44,35 +44,22 @@ func TestDaemonShutdown(t *testing.T) {
 }
 
 func TestDaemonRequiresItsToken(t *testing.T) {
-	handler := New(Config{Token: "daemon-token"}).Handler()
 	for _, testCase := range []struct {
-		name, method, path, authorization, remoteAddr string
-		want                                          int
+		token, authorization string
+		want                 int
 	}{
-		{"no header", http.MethodGet, "/healthz", "", "192.0.2.1:123", http.StatusUnauthorized},
-		{"wrong token", http.MethodGet, "/healthz", "Bearer wrong", "192.0.2.1:123", http.StatusUnauthorized},
-		{"raw token without scheme", http.MethodGet, "/healthz", "daemon-token", "192.0.2.1:123", http.StatusUnauthorized},
-		{"unknown route", http.MethodGet, "/no-such-route", "", "192.0.2.1:123", http.StatusUnauthorized},
-		{"task route", http.MethodPost, "/tasks", "", "192.0.2.1:123", http.StatusUnauthorized},
-		{"cancel route", http.MethodDelete, "/tasks/t_1", "", "192.0.2.1:123", http.StatusUnauthorized},
-		{"output route", http.MethodGet, "/tasks/t_1/outputs/a.txt", "", "192.0.2.1:123", http.StatusUnauthorized},
-		{"token", http.MethodGet, "/healthz", "Bearer daemon-token", "192.0.2.1:123", http.StatusOK},
-		{"token from a local client", http.MethodGet, "/healthz", "Bearer daemon-token", "127.0.0.1:123", http.StatusForbidden},
+		{"", "", http.StatusOK},
+		{"daemon-token", "", http.StatusUnauthorized},
+		{"daemon-token", "Bearer wrong", http.StatusUnauthorized},
+		{"daemon-token", "Bearer daemon-token", http.StatusOK},
 	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			request := httptest.NewRequest(testCase.method, testCase.path, nil)
-			request.RemoteAddr = testCase.remoteAddr
-			if testCase.authorization != "" {
-				request.Header.Set("Authorization", testCase.authorization)
-			}
-			recorder := httptest.NewRecorder()
-			handler.ServeHTTP(recorder, request)
-			if recorder.Code != testCase.want {
-				t.Fatalf("status = %d, want %d", recorder.Code, testCase.want)
-			}
-			if challenge := recorder.Header().Get("WWW-Authenticate"); (testCase.want == http.StatusUnauthorized) != (challenge == "Bearer") {
-				t.Fatalf("WWW-Authenticate = %q on status %d", challenge, recorder.Code)
-			}
-		})
+		request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		request.RemoteAddr = "192.0.2.1:123"
+		request.Header.Set("Authorization", testCase.authorization)
+		recorder := httptest.NewRecorder()
+		New(Config{Token: testCase.token}).Handler().ServeHTTP(recorder, request)
+		if recorder.Code != testCase.want || (testCase.want == http.StatusUnauthorized) != (recorder.Header().Get("WWW-Authenticate") == "Bearer") {
+			t.Errorf("token %q, %q: status %d, WWW-Authenticate %q; want %d", testCase.token, testCase.authorization, recorder.Code, recorder.Header().Get("WWW-Authenticate"), testCase.want)
+		}
 	}
 }

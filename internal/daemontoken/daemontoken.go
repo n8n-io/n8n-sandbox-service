@@ -23,8 +23,7 @@ func TakeFromEnv() string {
 	return token
 }
 
-// IsAuthorized reports whether request carries token as a bearer token. The
-// scheme is case-insensitive and spaces may precede the token. An
+// IsAuthorized reports whether request carries token as a bearer token. An
 // empty token accepts every request.
 func IsAuthorized(request *http.Request, token string) bool {
 	if token == "" {

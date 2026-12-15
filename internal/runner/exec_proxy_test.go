@@ -326,6 +326,9 @@ func TestExecProxyOneRetry(t *testing.T) {
 	var getCalls atomic.Int32
 
 	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if got := request.Header.Get("Authorization"); got != "Bearer sandbox-token" {
+			t.Errorf("%s Authorization = %q, want the sandbox token", request.Method, got)
+		}
 		if request.Method == http.MethodPost && request.URL.Path == "/executions" {
 			writer.Header().Set("Content-Type", "application/x-ndjson")
 			writer.WriteHeader(http.StatusOK)
@@ -361,7 +364,7 @@ func TestExecProxyOneRetry(t *testing.T) {
 	defer daemon.Close()
 
 	handler := ExecProxyHandler(
-		&fakeRuntime{daemonURL: daemon.URL},
+		&tokenRuntime{&fakeRuntime{daemonURL: daemon.URL}, "sandbox-token"},
 		&config.Config{},
 		metrics.NewRunnerRecorder(false),
 	)

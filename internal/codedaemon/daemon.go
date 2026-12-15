@@ -44,8 +44,7 @@ func New(cfg Config) *Daemon {
 	}
 }
 
-// Handler serves the runner's routes. With cfg.Token set, it first requires
-// that token on every route.
+// Handler serves the runner's routes, with cfg.Token required first when set.
 func (d *Daemon) Handler() http.Handler {
 	routes := d.sourceGuardedRoutes()
 	if d.cfg.Token == "" {

@@ -482,21 +482,17 @@ drops a sandbox's row on that header alone, never on a response body.
 
 ### Daemon token
 
-For a sandbox on a network the service doesn't control, where reachability is
-not enough, a runtime can give each sandbox's daemon a bearer token. A daemon
-started with `SANDBOX_DAEMON_TOKEN` set and not empty answers `401` to every
-request that doesn't carry it as `Authorization: Bearer <token>`: every route,
-including `/healthz` and `POST /volumes/mount`. It compares in constant time and
-removes the variable from its own environment at startup, so no command or task
-worker it starts inherits it. Without the variable it behaves as described
-above. A runtime that implements `runtime.DaemonTokenProvider` has the runner
-send the token on each proxied request; the runtime adds it to its own daemon
-requests, such as health checks. A caller's `Authorization` header never reaches
-the daemon. The token keeps other
-peers on the network out. It does not hide from code in the sandbox, which
-runs as the daemon's own user and could read it from the daemon's `/proc`
-entry. The Docker and Firecracker runtimes don't implement the interface and
-don't set the variable, so no sandbox runs with a token today.
+On a network the service doesn't control, reachability is not enough, so a
+runtime can give each sandbox's daemon a bearer token. A daemon started with
+`SANDBOX_DAEMON_TOKEN` answers `401` to every request without `Authorization:
+Bearer <token>`, including `/healthz` and `POST /volumes/mount`, and removes the
+variable from its environment so the commands it starts don't inherit it. Only a
+runtime that implements `runtime.DaemonTokenProvider` turns it on, and none does
+today. The runner adds the token to each proxied request and never forwards a
+caller's `Authorization`; the runtime adds it to its own daemon requests, such as
+health checks. The token keeps other peers on the network out. It doesn't hide
+from code in the sandbox, which runs as the daemon's user and can read it from
+the daemon's `/proc` entry.
 
 ### Volume builder
 
@@ -743,7 +739,7 @@ The boundaries above are covered by tests rather than asserted on paper.
 | Runner listeners require a CA-signed client certificate; the API verifies each runner's host name and refuses a non-https base | [internal/runner/mtls_test.go](../internal/runner/mtls_test.go), [internal/api/runnertls_test.go](../internal/api/runnertls_test.go), [internal/api/registry/validate_test.go](../internal/api/registry/validate_test.go) |
 | `local` volume objects: only on their own listener, which refuses a connection without a client certificate, with one from another CA or below TLS 1.3, and serves an object only with its signature; the public listener has no such route; signatures stay out of both access logs; `http` URLs refused; a URL verifies on every instance with the signing key and on none with another or a random key, a previous key verifies but never signs; short or malformed keys refused at startup; keys in no log line or error | [cmd/api/volume_objects_server_test.go](../cmd/api/volume_objects_server_test.go), [cmd/api/main_test.go](../cmd/api/main_test.go), [internal/api/handlers_volume_objects_test.go](../internal/api/handlers_volume_objects_test.go), [internal/api/volumestore/local_test.go](../internal/api/volumestore/local_test.go), [internal/api/config/config_test.go](../internal/api/config/config_test.go) |
 | Runner volume downloads: `https` only, no redirects followed; the registration certificate and CA, and no proxy, on the API's host alone; size and sha256 checked | [internal/runner/volumecache/transport_test.go](../internal/runner/volumecache/transport_test.go), [internal/runner/volumecache/cache_test.go](../internal/runner/volumecache/cache_test.go) |
-| Daemon token: required on every daemon route when set, constant-time compare, removed from the daemon's environment, sent by every runner proxy in place of any caller `Authorization` | [internal/daemontoken/daemontoken_test.go](../internal/daemontoken/daemontoken_test.go), [internal/daemon/token_test.go](../internal/daemon/token_test.go), [internal/codedaemon/daemon_test.go](../internal/codedaemon/daemon_test.go), [cmd/daemon/main_test.go](../cmd/daemon/main_test.go), [internal/runner/daemon_token_test.go](../internal/runner/daemon_token_test.go) |
+| Daemon token: required on every daemon route when set, removed from the daemon's environment, sent by the runner's proxies in place of a caller's `Authorization` | [internal/daemontoken/daemontoken_test.go](../internal/daemontoken/daemontoken_test.go), [internal/daemon/token_test.go](../internal/daemon/token_test.go), [internal/codedaemon/daemon_test.go](../internal/codedaemon/daemon_test.go), [internal/runner/daemon_token_test.go](../internal/runner/daemon_token_test.go) |
 | No caller-set header but `Content-Type` passed on to the daemon; daemon redirects refused; daemon signal headers stripped, sandbox-gone body ignored | [internal/runner/proxy_test.go](../internal/runner/proxy_test.go), [internal/api/handlers_reap_test.go](../internal/api/handlers_reap_test.go), [e2e/tests/runner-restart.spec.ts](../e2e/tests/runner-restart.spec.ts) |
 | Sandbox-to-sandbox (unicast and multicast), blocked-range egress and guest DNS; egress `none` across stop/wake and slot reuse | [e2e/tests/network-isolation.spec.ts](../e2e/tests/network-isolation.spec.ts) |
 | Docker capability policy, absence of a root path, and denied network administration; no user namespaces on either runtime | [e2e/tests/sandbox-capabilities.spec.ts](../e2e/tests/sandbox-capabilities.spec.ts) |
