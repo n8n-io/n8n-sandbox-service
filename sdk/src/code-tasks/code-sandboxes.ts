@@ -56,18 +56,21 @@ export async function deleteCodeSandbox(
 }
 
 /**
- * Deletes all code sandboxes of `name`, draining ones too, and stops all their tasks.
- * Treats 404 as success so retries after a dropped 204 stay idempotent.
+ * Deletes all code sandboxes of `name`, draining ones too, and stops all their
+ * tasks. With a grace period above 0, makes the sandbox that holds the name
+ * draining. Treats 404 as success so retries after a dropped answer stay
+ * idempotent.
  */
 export async function deleteCodeSandboxByName(
   http: HttpClient,
   name: string,
-  options: RequestOptions = {},
+  options: DeleteCodeSandboxOptions = {},
 ): Promise<void> {
   await deleteIgnoringNotFound(
     http,
     `/code/sandboxes/names/${encodeURIComponent(name)}`,
     options.signal,
+    gracePeriodParams(options.gracePeriodSeconds),
   );
 }
 
