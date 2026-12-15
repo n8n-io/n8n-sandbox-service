@@ -247,6 +247,9 @@ func TestCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	if _, err := sqlite.db.Exec(`DROP INDEX sandboxes_group_idx`); err != nil {
 		t.Fatalf("drop group index: %v", err)
 	}
+	if _, err := sqlite.db.Exec(`DROP INDEX sandboxes_drain_deadline_idx`); err != nil {
+		t.Fatalf("drop drain deadline index: %v", err)
+	}
 	for _, col := range []string{"kind", "name", "group_key", "options_hash", "idle_timeout_ms", "max_age_ms", "draining_since", "drain_deadline"} {
 		if _, err := sqlite.db.Exec(`ALTER TABLE sandboxes DROP COLUMN ` + col); err != nil {
 			t.Fatalf("drop %s column: %v", col, err)
@@ -589,6 +592,69 @@ func testSetCodeSandboxGroupsDraining(t *testing.T, sandboxStore SandboxStore, t
 		t.Fatalf("call with an ended context: got %v, want context.Canceled", err)
 	}
 	wantDrainingSince(map[string]int64{ofGroup3: 0, withoutGroup: 0, ofOtherTenant: 0})
+}
+
+func TestListCodeSandboxesPastDrainDeadline(t *testing.T) {
+	sqlite, err := New(":memory:")
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	defer sqlite.Close()
+	testListCodeSandboxesPastDrainDeadline(t, sqlite, "draining")
+}
+
+// testListCodeSandboxesPastDrainDeadline runs on both backends. Other tests can
+// share the database, so it looks only at the sandboxes it creates. Their ids
+// start with prefix.
+func testListCodeSandboxesPastDrainDeadline(t *testing.T, sandboxStore SandboxStore, prefix string) {
+	t.Helper()
+	const now = int64(1000)
+	for _, sandbox := range []struct {
+		name          string
+		kind          Kind
+		drainDeadline int64
+	}{
+		{name: "before", kind: KindCode, drainDeadline: now - 1},
+		{name: "at-deadline", kind: KindCode, drainDeadline: now},
+		{name: "after", kind: KindCode, drainDeadline: now + 1},
+		{name: "not-draining", kind: KindCode},
+		{name: "general", kind: KindGeneral, drainDeadline: now - 1},
+	} {
+		rec := SandboxRecord{
+			ID: prefix + "-" + sandbox.name, Status: "running", CreatedAt: 1, LastActiveAt: 1,
+			TenantID: AdminTenantID, Kind: sandbox.kind, DrainDeadline: sandbox.drainDeadline,
+		}
+		if sandbox.drainDeadline != 0 {
+			rec.DrainingSince = 1
+		}
+		if sandbox.kind == KindCode {
+			rec.Name, rec.OptionsHash = rec.ID, "h"
+		}
+		if err := sandboxStore.Create(&rec); err != nil {
+			t.Fatalf("create %s: %v", sandbox.name, err)
+		}
+		t.Cleanup(func() { _ = sandboxStore.Delete(rec.ID) })
+	}
+
+	recs, err := sandboxStore.ListCodeSandboxesPastDrainDeadline(now)
+	if err != nil {
+		t.Fatalf("ListCodeSandboxesPastDrainDeadline: %v", err)
+	}
+	var got []string
+	for _, rec := range recs {
+		if !strings.HasPrefix(rec.ID, prefix+"-") {
+			continue
+		}
+		stored, err := sandboxStore.GetAnyKind(rec.ID)
+		if err != nil || stored == nil || *stored != *rec {
+			t.Fatalf("listed %+v, stored %+v err=%v, want the same record", rec, stored, err)
+		}
+		got = append(got, rec.ID)
+	}
+	slices.Sort(got)
+	if want := []string{prefix + "-at-deadline", prefix + "-before"}; !slices.Equal(got, want) {
+		t.Fatalf("listed %v, want %v", got, want)
+	}
 }
 
 func TestListForIdleReapDeleteAndStop(t *testing.T) {
