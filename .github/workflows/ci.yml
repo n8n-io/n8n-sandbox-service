@@ -194,6 +194,9 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
 
+      - name: Disable git path quoting
+        run: git config --local core.quotePath false
+
       - name: Filter changed files
         id: filter
         uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # ci-filter/v1.0.0

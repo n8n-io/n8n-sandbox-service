@@ -13,6 +13,7 @@ filters:
       - 'e2e/lib/**'
       - 'e2e/run-firecracker*.sh'
       - '.github/workflows/e2e-firecracker.yml'
+      - '.github/workflows/ci.yml'
       - '.github/ci-filters/ci.yml'
 
   e2e-tests:
