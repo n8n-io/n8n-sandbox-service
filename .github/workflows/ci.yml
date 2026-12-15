@@ -193,18 +193,40 @@ jobs:
       changed: ${{ steps.detect.outputs.changed }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+
+      - name: Filter changed files
+        id: filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # ci-filter/v1.0.0
         with:
-          # The script needs the merge base of the PR and its base branch.
-          fetch-depth: 0
+          mode: filter
+          config: .github/ci-filters/ci.yml
 
       - name: Detect changes to Firecracker code
         id: detect
         env:
-          BASE_REF: ${{ github.base_ref }}
+          FIRECRACKER_MATCHED: ${{ fromJSON(steps.filter.outputs.results)['e2e-firecracker'] }}
+          E2E_TESTS_MATCHED: ${{ fromJSON(steps.filter.outputs.results)['e2e-tests'] }}
+          CHANGED_FILES: ${{ steps.filter.outputs.changed-files }}
           HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
           REPOSITORY: ${{ github.repository }}
         run: |
-          changed=$(bash .github/scripts/firecracker-changes.sh "origin/$BASE_REF")
+          changed="$FIRECRACKER_MATCHED"
+          if [ "$changed" != true ] && [ "$E2E_TESTS_MATCHED" = true ]; then
+            if [ -z "$CHANGED_FILES" ]; then
+              changed=true
+            else
+              while IFS= read -r changed_path; do
+                case "$changed_path" in
+                e2e/tests/*)
+                  if [ -f "$changed_path" ] && grep -q -F FIRECRACKER_ONLY -- "$changed_path"; then
+                    changed=true
+                    break
+                  fi
+                  ;;
+                esac
+              done <<< "$CHANGED_FILES"
+            fi
+          fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
           if [ "$changed" = true ] && [ "$HEAD_REPOSITORY" != "$REPOSITORY" ]; then
             echo "::warning::This PR changes Firecracker code, but it comes from a fork, which gets no secrets. The Firecracker e2e lane does not run. A maintainer has to run it."
@@ -229,14 +251,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Validate required checks
-        run: |
-          echo "Results: $RESULTS"
-          for result in $(echo "$RESULTS" | jq -r '.[] | .result'); do
-            if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
-              echo "One or more required checks failed or were cancelled"
-              exit 1
-            fi
-          done
-          echo "All required checks passed"
-        env:
-          RESULTS: ${{ toJSON(needs) }}
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # ci-filter/v1.0.0
+        with:
+          mode: validate
+          job-results: ${{ toJSON(needs) }}
