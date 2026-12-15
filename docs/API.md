@@ -1043,16 +1043,23 @@ curl -X DELETE "http://localhost:8080/code/sandboxes/SANDBOX_ID?gracePeriodSecon
 
 ### DELETE /code/sandboxes/names/{name}
 
-Delete all code sandboxes of a name in the caller's tenant: the current sandbox and the draining sandboxes that no longer hold the name. This stops all their tasks. With an admin key, the tenant is `__admin__`. A sandbox that a create makes while the delete runs can stay.
+Delete the code sandboxes of a name in the caller's tenant, at once or after a grace period. With an admin key, the tenant is `__admin__`.
 
-**Response:** `204 No Content`
+**Query Parameters:**
+- `gracePeriodSeconds` (optional) — the time that the running tasks get to finish, with the rules of the [delete of a group](#delete-codesandbox-groupsgroup): a whole number from `0` to `1800`. Left out means `0`
 
-**Errors:** `400` invalid name, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this name for the caller, `502` the runner did not delete one or more sandboxes (the service tries all of them; the ones not deleted stay, retry)
+With `0`, the service deletes all code sandboxes of the name before it answers: the current sandbox and the draining sandboxes that no longer hold the name. This stops all their tasks. A sandbox that a create makes while the delete runs can stay.
+
+Above `0`, the service makes the current sandbox of the name draining and answers at once. The sandbox then does what a draining sandbox of the [delete of a group](#delete-codesandbox-groupsgroup) does. A sandbox of the name that is already draining keeps its first grace period.
+
+**Response:** `204 No Content` with `0`, when the sandboxes are deleted. `202 Accepted` with no body above `0`, when the sandboxes of the name are draining. That response does not wait for their tasks.
+
+**Errors:** `400` invalid name or query, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this name for the caller, `500` the service could not list the sandboxes of the name, make the current one draining or delete one (retry), `502` the runner did not delete one or more sandboxes (the service tries all of them; the ones not deleted stay, retry)
 
 **Example:**
 
 ```bash
-curl -X DELETE http://localhost:8080/code/sandboxes/names/scope-1 \
+curl -X DELETE "http://localhost:8080/code/sandboxes/names/scope-1?gracePeriodSeconds=300" \
   -H "X-Api-Key: YOUR_API_KEY"
 ```
 
