@@ -10,13 +10,14 @@ The contract is [`proto/remoteruntime/v1/remoteruntime.proto`](../proto/remoteru
 
 Build the image with `make docker-runner-remote-amd64` (or `-arm64`). It reads the [shared runner variables](configuration.md#shared-runner-config) and the [remote variables](configuration.md#remote-runner-backend-config): the adapter address, token and CA, an optional client certificate, and the sandbox image pinned by digest. Give each runner a stable, unique `SANDBOX_RUNNER_ID`: a restarted runner deletes the sandboxes with its ID, because it lost their tokens. The default is the hostname, so use a StatefulSet. The adapter token is sent only over TLS 1.3.
 
-Not supported yet: volumes and code sandboxes are refused. A stop deletes the sandbox whatever `stop_keeps` says, and the next request finds it gone, so n8n creates a new one.
+Not supported yet: volumes and code sandboxes are refused.
 
 ## Rules for the adapter
 
 These are not in the proto:
 
 - **Retries.** After `UNAVAILABLE` or `DEADLINE_EXCEEDED`, the runner repeats a call while its budget lasts (create 3 minutes, others 2). An attempt has its own deadline: 60 seconds for a create, 30 for the others. Every other code is final. A create that fails or runs out of budget is followed by `DeleteSandbox`.
+- **Stop and start.** With `stop_keeps` `NOTHING`, a stop deletes the sandbox, and the next request finds it gone, so n8n creates a new one. Otherwise the runner calls `StopSandbox` and `StartSandbox` and compares `kept` with `stop_keeps`: less is a crash recovery (that request gets `409 sandbox_restarted`), and `NOTHING` means the files are gone, so the runner deletes the sandbox and reports it gone. Both calls return `NOT_FOUND` for a gone sandbox.
 - **A create past its deadline** can go on, and a repeat waits for it. `DeleteSandbox` must cancel a running create first, so the sandbox does not appear afterwards. A repeat of an existing create changes nothing and is never refused for capacity.
 - **Secrets.** Error messages must not contain tokens: the runner logs them, and the API returns some. `headers` of the daemon endpoint must not contain `Authorization`, `Host`, `Content-Type`, `Content-Length` or a hop-by-hop header.
 - **Daemon.** Set `SANDBOX_DAEMON_TOKEN` from `env` in the sandbox; the runner sends it as a bearer token with each request and waits for `/healthz` after a create. Use `https` for `base_url` on a network you do not trust.

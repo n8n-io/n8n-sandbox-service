@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
@@ -54,12 +55,15 @@ const (
 var (
 	errNotPrepared    = errors.New("remote runtime adapter not ready")
 	errDaemonRejected = errors.New("daemon rejected the sandbox token: the adapter did not set SANDBOX_DAEMON_TOKEN in the sandbox")
+	errAdapterNoKept  = errors.New("adapter reported no kept value for a started sandbox")
+	errAdapterState   = errors.New("adapter reported an unknown sandbox state")
 )
 
 // sandbox lives in memory only, so a restarted runner can't reach its sandboxes;
 // Prepare deletes them.
 type sandbox struct {
-	token    string
+	token string
+	// endpoint is nil after a stop.
 	endpoint *daemonEndpoint
 }
 
@@ -80,6 +84,7 @@ type Runtime struct {
 	mutex         sync.RWMutex
 	sandboxesByID map[string]sandbox
 	creatingIDs   map[string]struct{}
+	wakes         singleflight.Group
 }
 
 var (
@@ -383,26 +388,114 @@ func (r *Runtime) GetSandboxInfo(ctx context.Context, sandboxID string) (*runner
 	return &runnerruntime.SandboxInfo{ID: sandboxID, Name: sandboxID}, nil
 }
 
-func (r *Runtime) DaemonURL(_ context.Context, sandboxID string) (string, error) {
+// DaemonURL asks the adapter for the endpoint when the runner has none, after a stop.
+func (r *Runtime) DaemonURL(ctx context.Context, sandboxID string) (string, error) {
 	current, found := r.lookup(sandboxID)
 	if !found {
 		return "", runnerruntime.ErrSandboxNotFound
 	}
-	return current.endpoint.baseURL, nil
+	if current.endpoint != nil {
+		return current.endpoint.baseURL, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, runnerruntime.TransitionBudget)
+	defer cancel()
+	response, err := callWithRetry(ctx, r, transitionAttemptTimeout, r.client.GetSandbox, &pb.GetSandboxRequest{SandboxId: sandboxID})
+	if isNotFound(err) {
+		r.forget(sandboxID)
+		return "", runnerruntime.ErrSandboxNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("get sandbox: %w", err)
+	}
+	switch response.GetState() {
+	case pb.SandboxState_SANDBOX_STATE_RUNNING:
+		endpoint, err := parseEndpoint(response.GetDaemonEndpoint())
+		if err != nil {
+			return "", err
+		}
+		r.setEndpoint(sandboxID, endpoint)
+		return endpoint.baseURL, nil
+	case pb.SandboxState_SANDBOX_STATE_STOPPED:
+		return "", runnerruntime.ErrSandboxNotRunning
+	case pb.SandboxState_SANDBOX_STATE_GONE:
+		r.forget(sandboxID)
+		return "", runnerruntime.ErrSandboxNotFound
+	}
+	return "", errAdapterState
 }
 
-// StopSandbox deletes the sandbox whatever the adapter keeps, so a later request
+// StopSandbox deletes the sandbox when a stop keeps nothing, so a later request
 // finds it gone and n8n creates a new one.
 func (r *Runtime) StopSandbox(ctx context.Context, sandboxID string) error {
 	if _, found := r.lookup(sandboxID); !found {
 		return runnerruntime.ErrSandboxNotFound
 	}
-	return r.DeleteSandbox(ctx, sandboxID)
+	if r.info.Load().GetStopKeeps() == pb.StopKeeps_STOP_KEEPS_NOTHING {
+		return r.DeleteSandbox(ctx, sandboxID)
+	}
+	ctx, cancel := context.WithTimeout(ctx, runnerruntime.TransitionBudget)
+	defer cancel()
+	_, err := callWithRetry(ctx, r, transitionAttemptTimeout, r.client.StopSandbox, &pb.StopSandboxRequest{SandboxId: sandboxID})
+	if isNotFound(err) {
+		r.forget(sandboxID)
+		return runnerruntime.ErrSandboxNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("stop sandbox: %w", err)
+	}
+	r.setEndpoint(sandboxID, nil)
+	return nil
 }
 
-// EnsureSandboxRunning has nothing to start: a stopped sandbox is deleted.
-func (r *Runtime) EnsureSandboxRunning(context.Context, string) (runnerruntime.WakeResult, error) {
-	return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
+// EnsureSandboxRunning shares one start between the requests that arrive during
+// it, so a burst after a recovery is told once.
+func (r *Runtime) EnsureSandboxRunning(ctx context.Context, sandboxID string) (runnerruntime.WakeResult, error) {
+	result, err, _ := r.wakes.Do(sandboxID, func() (any, error) {
+		// One caller hanging up must not fail the others.
+		startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runnerruntime.TransitionBudget)
+		defer cancel()
+		return r.startSandbox(startCtx, sandboxID)
+	})
+	wake, _ := result.(runnerruntime.WakeResult)
+	return wake, err
+}
+
+func (r *Runtime) startSandbox(ctx context.Context, sandboxID string) (runnerruntime.WakeResult, error) {
+	current, found := r.lookup(sandboxID)
+	if !found {
+		return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
+	}
+	response, err := callWithRetry(ctx, r, transitionAttemptTimeout, r.client.StartSandbox, &pb.StartSandboxRequest{SandboxId: sandboxID})
+	if isNotFound(err) {
+		r.forget(sandboxID)
+		return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
+	}
+	if err != nil {
+		return runnerruntime.WakeResult{}, fmt.Errorf("start sandbox: %w", err)
+	}
+	// The values of StopKeeps grow with what a stop keeps.
+	kept, expected := response.GetKept(), r.info.Load().GetStopKeeps()
+	if kept == pb.StopKeeps_STOP_KEEPS_UNSPECIFIED {
+		return runnerruntime.WakeResult{}, errAdapterNoKept
+	}
+	if kept == pb.StopKeeps_STOP_KEEPS_NOTHING && expected != kept {
+		// The files are gone. Report the sandbox gone, so n8n creates a new one
+		// instead of finding a blank one.
+		if err := r.DeleteSandbox(ctx, sandboxID); err != nil {
+			return runnerruntime.WakeResult{}, err
+		}
+		return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
+	}
+	endpoint, err := parseEndpoint(response.GetDaemonEndpoint())
+	if err != nil {
+		return runnerruntime.WakeResult{}, err
+	}
+	if err := r.waitForDaemon(ctx, endpoint, current.token); err != nil {
+		return runnerruntime.WakeResult{}, err
+	}
+	r.setEndpoint(sandboxID, endpoint)
+	// Less than expected is a crash recovery: the files are intact, the processes gone.
+	return runnerruntime.WakeResult{Recovered: kept < expected}, nil
 }
 
 // DeleteSandbox deletes a sandbox, within TransitionBudget and without the
@@ -413,9 +506,7 @@ func (r *Runtime) DeleteSandbox(ctx context.Context, sandboxID string) error {
 	if err := r.deleteOnAdapter(ctx, sandboxID); err != nil {
 		return err
 	}
-	r.mutex.Lock()
-	delete(r.sandboxesByID, sandboxID)
-	r.mutex.Unlock()
+	r.forget(sandboxID)
 	return nil
 }
 
@@ -444,7 +535,7 @@ func (r *Runtime) FindDaemonToken(sandboxID string) (string, bool) {
 
 func (r *Runtime) FindDaemonHeaders(sandboxID string) map[string]string {
 	current, found := r.lookup(sandboxID)
-	if !found {
+	if !found || current.endpoint == nil {
 		return nil
 	}
 	return current.endpoint.headers
@@ -468,6 +559,21 @@ func (r *Runtime) release(sandboxID string) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	delete(r.creatingIDs, sandboxID)
+}
+
+func (r *Runtime) setEndpoint(sandboxID string, endpoint *daemonEndpoint) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if current, found := r.sandboxesByID[sandboxID]; found {
+		current.endpoint = endpoint
+		r.sandboxesByID[sandboxID] = current
+	}
+}
+
+func (r *Runtime) forget(sandboxID string) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	delete(r.sandboxesByID, sandboxID)
 }
 
 func (r *Runtime) lookup(sandboxID string) (sandbox, bool) {
