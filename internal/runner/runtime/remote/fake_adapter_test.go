@@ -42,6 +42,8 @@ type fakeAdapter struct {
 	deletes       []string
 	// createErrors are returned one each by the next creates, before one works.
 	createErrors []error
+	// deleteErrors are returned one each by the next deletes, before one works.
+	deleteErrors []error
 	// ignoreLabelFilter makes ListSandboxes return every sandbox.
 	ignoreLabelFilter bool
 
@@ -84,6 +86,11 @@ func (adapter *fakeAdapter) DeleteSandbox(_ context.Context, request *pb.DeleteS
 	adapter.mutex.Lock()
 	defer adapter.mutex.Unlock()
 	adapter.deletes = append(adapter.deletes, request.GetSandboxId())
+	if len(adapter.deleteErrors) > 0 {
+		err := adapter.deleteErrors[0]
+		adapter.deleteErrors = adapter.deleteErrors[1:]
+		return nil, err
+	}
 	delete(adapter.labelsByID, request.GetSandboxId())
 	delete(adapter.stateByID, request.GetSandboxId())
 	return &pb.DeleteSandboxResponse{}, nil

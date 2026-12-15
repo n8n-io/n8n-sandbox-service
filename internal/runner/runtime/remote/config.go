@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"os"
 	"regexp"
+	"strconv"
 
 	"github.com/n8n-io/sandbox-service/internal/envvar"
 	"github.com/n8n-io/sandbox-service/internal/grpctls"
@@ -62,7 +64,7 @@ type Config struct {
 }
 
 // LoadConfig reads the configuration from environment variables. Its errors
-// name variables and never include their values.
+// name variables. They include the value of a limit, and never a secret.
 func LoadConfig() (Config, error) {
 	cfg := Config{
 		AdapterAddr:       envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_ADDR"),
@@ -75,10 +77,11 @@ func LoadConfig() (Config, error) {
 		DefaultCPUPercent: defaultCPUPercent,
 		DefaultPidsMax:    defaultPidsMax,
 	}
+	// The upper bounds keep the conversions to bytes and to int32 from overflowing.
 	if err := errors.Join(
-		envvar.PositiveInt("SANDBOX_RUNNER_DEFAULT_MEMORY_MB", &cfg.DefaultMemoryMB),
-		envvar.PositiveInt("SANDBOX_RUNNER_DEFAULT_CPU_PERCENT", &cfg.DefaultCPUPercent),
-		envvar.PositiveInt("SANDBOX_RUNNER_DEFAULT_PIDS_MAX", &cfg.DefaultPidsMax),
+		envvar.IntBetween("SANDBOX_RUNNER_DEFAULT_MEMORY_MB", &cfg.DefaultMemoryMB, 1, math.MaxInt64/mebibyte),
+		envvar.IntBetween("SANDBOX_RUNNER_DEFAULT_CPU_PERCENT", &cfg.DefaultCPUPercent, 1, math.MaxInt32),
+		envvar.IntBetween("SANDBOX_RUNNER_DEFAULT_PIDS_MAX", &cfg.DefaultPidsMax, 1, math.MaxInt32),
 	); err != nil {
 		return Config{}, err
 	}
@@ -86,8 +89,9 @@ func LoadConfig() (Config, error) {
 }
 
 func (cfg Config) validate() error {
-	if host, _, err := net.SplitHostPort(cfg.AdapterAddr); err != nil || host == "" {
-		return errors.New("SANDBOX_RUNNER_REMOTE_ADAPTER_ADDR must be host:port")
+	host, port, err := net.SplitHostPort(cfg.AdapterAddr)
+	if portNumber, portErr := strconv.Atoi(port); err != nil || host == "" || portErr != nil || portNumber < 1 || portNumber > 65535 {
+		return errors.New("SANDBOX_RUNNER_REMOTE_ADAPTER_ADDR must be host:port, with a port from 1 to 65535")
 	}
 	if cfg.AdapterToken == "" || cfg.AdapterCAFile == "" {
 		return errors.New("SANDBOX_RUNNER_REMOTE_ADAPTER_TOKEN and SANDBOX_RUNNER_REMOTE_ADAPTER_CA_FILE must be set")

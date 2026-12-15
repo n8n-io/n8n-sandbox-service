@@ -135,12 +135,15 @@ func TestCreateSandboxRefusesWhatIsNotSupportedYet(t *testing.T) {
 	}
 }
 
-func TestParseEndpointRefusesWhatTheRunnerSetsItself(t *testing.T) {
+func TestParseEndpointRefusesWhatAnEndpointMustNotSet(t *testing.T) {
 	for name, endpoint := range map[string]*pb.DaemonEndpoint{
 		"credentials in the URL": {BaseUrl: "https://user:pass@daemon.example"},
 		"query":                  {BaseUrl: "https://daemon.example/?a=b"},
 		"Authorization header":   {BaseUrl: "https://daemon.example", Headers: map[string]string{"authorization": "Bearer x"}},
 		"hop-by-hop header":      {BaseUrl: "https://daemon.example", Headers: map[string]string{"Transfer-Encoding": "chunked"}},
+		"invalid header name":    {BaseUrl: "https://daemon.example", Headers: map[string]string{"X Gateway": "x"}},
+		"invalid header value":   {BaseUrl: "https://daemon.example", Headers: map[string]string{"X-Gateway": "a\r\nb: c"}},
+		"duplicate header name":  {BaseUrl: "https://daemon.example", Headers: map[string]string{"X-Gateway": "a", "x-gateway": "b"}},
 	} {
 		if _, err := parseEndpoint(endpoint); err == nil {
 			t.Errorf("%s: parseEndpoint succeeded", name)

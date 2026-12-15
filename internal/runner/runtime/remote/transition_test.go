@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/runner/runtime/remote/pb"
 )
@@ -61,6 +64,21 @@ func TestStopAndStartReportWhatTheStopKept(t *testing.T) {
 				t.Errorf("DaemonURL error = %v, sandbox on the adapter = %v, want gone = %v", urlErr, adapter.has(testSandboxID), testCase.wantGone)
 			}
 		})
+	}
+}
+
+func TestStartReportsASandboxGoneWhenTheDeleteOfItsLostFilesFails(t *testing.T) {
+	runtime, adapter := stoppedRuntime(t, pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_NOTHING)
+	adapter.mutex.Lock()
+	adapter.deleteErrors = []error{status.Error(codes.Internal, "delete failed")}
+	adapter.mutex.Unlock()
+
+	if _, err := runtime.EnsureSandboxRunning(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotFound) {
+		t.Fatalf("wake error = %v, want not found", err)
+	}
+	// The adapter now says RUNNING, but the runner must not serve the blank sandbox.
+	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotFound) {
+		t.Errorf("DaemonURL error = %v, want not found", err)
 	}
 }
 

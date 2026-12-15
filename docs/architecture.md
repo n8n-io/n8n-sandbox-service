@@ -106,9 +106,10 @@ Each runner hosts sandboxes through the shared `runtime.Runtime` contract. The D
 
 | Subcomponent | Location | Responsibility |
 | --- | --- | --- |
-| Runtime contract | `internal/runner/runtime/` | Shared runner backend interface for Docker and Firecracker implementations |
+| Runtime contract | `internal/runner/runtime/` | Shared runner backend interface for the Docker, Firecracker and remote implementations |
 | Docker runtime | `internal/runner/runtime/docker/` | Create, stop, delete containers; reconcile on startup; manage Docker network |
 | Firecracker runtime | `internal/runner/runtime/firecracker.ee/` | Create, stop, delete microVM sandboxes; manage jailer, snapshot restore, and host networking |
+| Remote runtime | `internal/runner/runtime/remote/` | Create and delete sandboxes through a customer's gRPC runtime adapter; see [Remote runtime](remote-runtime.md) |
 | Docker client | `internal/runner/runtime/docker/docker_client.go` | Thin wrapper around the `docker` CLI |
 | Registration client | `internal/runner/register/` | gRPC heartbeat stream to API; sends capacity, health and cordon state every 10s, and at once when cordon changes |
 | gRPC control server | `internal/runner/grpc_control.go` | `SandboxControl` service — accepts create/stop/delete RPCs from API, and cordon RPCs |

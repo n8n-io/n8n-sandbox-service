@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 
+	"golang.org/x/net/http/httpguts"
+
 	"github.com/n8n-io/sandbox-service/internal/runner/runtime/remote/pb"
 )
 
@@ -35,15 +37,23 @@ func parseEndpoint(endpoint *pb.DaemonEndpoint) (*daemonEndpoint, error) {
 	}
 	rawURL := endpoint.GetBaseUrl()
 	baseURL, err := url.Parse(rawURL)
-	if err != nil || (baseURL.Scheme != "http" && baseURL.Scheme != "https") || baseURL.Host == "" ||
+	if err != nil || (baseURL.Scheme != "http" && baseURL.Scheme != "https") || baseURL.Hostname() == "" ||
 		baseURL.User != nil || strings.ContainsAny(rawURL, "?#") {
 		return nil, errors.New("adapter returned an invalid daemon base_url: want an absolute http or https URL without credentials, query or fragment")
 	}
-	// net/http refuses a name or value that is not valid when it sends the request.
-	for name := range endpoint.GetHeaders() {
-		if _, refused := refusedHeaders[http.CanonicalHeaderKey(name)]; refused {
-			return nil, fmt.Errorf("adapter returned the daemon header %q, which the runner sets itself", name)
+	canonicalNames := map[string]struct{}{}
+	for name, value := range endpoint.GetHeaders() {
+		if !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
+			return nil, fmt.Errorf("adapter returned an invalid daemon header %q", name)
 		}
+		canonicalName := http.CanonicalHeaderKey(name)
+		if _, refused := refusedHeaders[canonicalName]; refused {
+			return nil, fmt.Errorf("adapter returned the daemon header %q, which an endpoint must not set", name)
+		}
+		if _, duplicate := canonicalNames[canonicalName]; duplicate {
+			return nil, fmt.Errorf("adapter returned the daemon header %q twice, with different capitalisation", name)
+		}
+		canonicalNames[canonicalName] = struct{}{}
 	}
-	return &daemonEndpoint{baseURL: strings.TrimSuffix(baseURL.String(), "/"), headers: endpoint.GetHeaders()}, nil
+	return &daemonEndpoint{baseURL: strings.TrimRight(baseURL.String(), "/"), headers: endpoint.GetHeaders()}, nil
 }

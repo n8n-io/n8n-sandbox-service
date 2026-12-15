@@ -487,8 +487,8 @@ runtime can give each sandbox's daemon a bearer token. A daemon started with
 `SANDBOX_DAEMON_TOKEN` answers `401` to every request without `Authorization:
 Bearer <token>`, including `/healthz` and `POST /volumes/mount`, and removes the
 variable from its environment so the commands it starts don't inherit it. Only a
-runtime that implements `runtime.DaemonTokenProvider` turns it on, and none does
-today. The runner adds the token to each proxied request and never forwards a
+runtime that implements `runtime.DaemonTokenProvider` turns it on. The remote
+runtime does, and the Docker and Firecracker runtimes don't. The runner adds the token to each proxied request and never forwards a
 caller's `Authorization`; the runtime adds it to its own daemon requests, such as
 health checks. The token keeps other peers on the network out. It doesn't hide
 from code in the sandbox, which runs as the daemon's user and can read it from

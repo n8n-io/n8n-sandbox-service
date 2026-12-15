@@ -31,7 +31,7 @@ const (
 	runnerIDLabel = "runner_id"
 
 	daemonTokenBytes = 32
-	mebibyte         = 1 << 20 // bytes
+	mebibyte         = 1 << 20 // 1 MiB, in bytes
 
 	// An attempt that gets no answer in time counts as DEADLINE_EXCEEDED and
 	// repeats inside the budget of the call. A create gets longer, because the
@@ -39,7 +39,9 @@ const (
 	// result, so three attempts fit in CreateBudget.
 	createAttemptTimeout     = time.Minute
 	transitionAttemptTimeout = 30 * time.Second
-	infoTimeout              = 10 * time.Second
+	// infoBudget is for GetInfo and ListSandboxes, which answer from memory.
+	infoBudget         = 10 * time.Second
+	infoAttemptTimeout = 5 * time.Second
 
 	// retryDelay is the wait between attempts: short enough to use the budget,
 	// long enough not to flood an adapter that is restarting.
@@ -160,11 +162,11 @@ func (r *Runtime) prepare(ctx context.Context) error {
 	return nil
 }
 
-// getInfo asks the adapter once, and refuses one the runner cannot work with.
+// getInfo asks the adapter, and refuses one the runner cannot work with.
 func (r *Runtime) getInfo(ctx context.Context) (*pb.GetInfoResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, infoTimeout)
+	ctx, cancel := context.WithTimeout(ctx, infoBudget)
 	defer cancel()
-	info, err := r.client.GetInfo(ctx, &pb.GetInfoRequest{})
+	info, err := callWithRetry(ctx, r, infoAttemptTimeout, r.client.GetInfo, &pb.GetInfoRequest{})
 	if err != nil {
 		return nil, fmt.Errorf("get adapter info: %w", err)
 	}
@@ -212,9 +214,10 @@ func (r *Runtime) Capacity(ctx context.Context) (runnerruntime.Capacity, error) 
 }
 
 func (r *Runtime) listOwnSandboxes(ctx context.Context) ([]*pb.SandboxSummary, error) {
-	ctx, cancel := context.WithTimeout(ctx, infoTimeout)
+	ctx, cancel := context.WithTimeout(ctx, infoBudget)
 	defer cancel()
-	response, err := r.client.ListSandboxes(ctx, &pb.ListSandboxesRequest{Labels: map[string]string{runnerIDLabel: r.runnerID}})
+	request := &pb.ListSandboxesRequest{Labels: map[string]string{runnerIDLabel: r.runnerID}}
+	response, err := callWithRetry(ctx, r, infoAttemptTimeout, r.client.ListSandboxes, request)
 	if err != nil {
 		return nil, fmt.Errorf("list sandboxes: %w", err)
 	}
@@ -480,9 +483,12 @@ func (r *Runtime) startSandbox(ctx context.Context, sandboxID string) (runnerrun
 	}
 	if kept == pb.StopKeeps_STOP_KEEPS_NOTHING && expected != kept {
 		// The files are gone. Report the sandbox gone, so n8n creates a new one
-		// instead of finding a blank one.
+		// instead of finding a blank one. If the delete fails, the runner forgets
+		// the sandbox anyway, so it never serves it. The adapter's copy goes with
+		// the next delete of this ID, or the cleanup at shutdown or start.
 		if err := r.DeleteSandbox(ctx, sandboxID); err != nil {
-			return runnerruntime.WakeResult{}, err
+			slog.WarnContext(ctx, "remote runtime: delete a sandbox that lost its files", "sandbox_id", sandboxID, "error", err)
+			r.forget(sandboxID)
 		}
 		return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
 	}

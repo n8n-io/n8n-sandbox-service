@@ -26,15 +26,15 @@ func TestProxyHandlersSendEndpointHeadersAndKeepThePathPrefix(t *testing.T) {
 			var gotHeader http.Header
 			var gotPath string
 			daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-				gotHeader, gotPath = request.Header.Clone(), request.URL.Path
+				gotHeader, gotPath = request.Header.Clone(), request.URL.EscapedPath()
 				writer.Header().Set("Content-Type", "application/x-ndjson")
 				_, _ = writer.Write([]byte(exitEvent(1) + "\n"))
 			}))
 			defer daemon.Close()
 
-			// An Authorization header from the endpoint must never win over the token.
-			headers := map[string]string{"X-Gateway-Key": "gateway-key", "authorization": "Bearer from-adapter"}
-			rt := &headerRuntime{&tokenRuntime{&fakeRuntime{daemonURL: daemon.URL + "/gateway/sandbox-1"}, "sandbox-token"}, headers}
+			// Forbidden headers from the endpoint, Authorization above all, must never win.
+			headers := map[string]string{"X-Gateway-Key": "gateway-key", "authorization": "Bearer from-adapter", "proxy-authorization": "from-adapter", "Content-Type": "text/evil"}
+			rt := &headerRuntime{&tokenRuntime{&fakeRuntime{daemonURL: daemon.URL + "/gateway%2Fa/sandbox-1"}, "sandbox-token"}, headers}
 			request := proxyCase.request()
 			request.Header.Set("X-Gateway-Key", "from-caller")
 			proxyCase.handler(rt, proxyTestConfig(), metrics.NewRunnerRecorder(false)).ServeHTTP(httptest.NewRecorder(), request)
@@ -42,7 +42,10 @@ func TestProxyHandlersSendEndpointHeadersAndKeepThePathPrefix(t *testing.T) {
 			if gotHeader.Get("X-Gateway-Key") != "gateway-key" || gotHeader.Get("Authorization") != "Bearer sandbox-token" {
 				t.Errorf("headers = %v, want the endpoint's header and the token", gotHeader)
 			}
-			if wantPath := "/gateway/sandbox-1" + strings.TrimPrefix(request.URL.Path, "/sandboxes/"+proxyTestSandboxID); gotPath != wantPath {
+			if gotHeader.Get("Proxy-Authorization") != "" || gotHeader.Get("Content-Type") == "text/evil" {
+				t.Errorf("headers = %v, want the forbidden endpoint headers dropped", gotHeader)
+			}
+			if wantPath := "/gateway%2Fa/sandbox-1" + strings.TrimPrefix(request.URL.EscapedPath(), "/sandboxes/"+proxyTestSandboxID); gotPath != wantPath {
 				t.Errorf("daemon path = %q, want %q", gotPath, wantPath)
 			}
 		})

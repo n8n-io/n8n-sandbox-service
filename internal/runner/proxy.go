@@ -120,6 +120,10 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 			// The base URL of a remote runtime's daemon can have a path prefix.
 			pr.Out.URL.Path = strings.TrimSuffix(pt.url.Path, "/") + pt.path
 			pr.Out.URL.RawPath = ""
+			if pt.url.RawPath != "" {
+				// Keep an escaped prefix such as %2F.
+				pr.Out.URL.RawPath = strings.TrimSuffix(pt.url.RawPath, "/") + (&url.URL{Path: pt.path}).EscapedPath()
+			}
 			pr.Out.URL.RawQuery = pr.In.URL.RawQuery
 		},
 		ModifyResponse: func(resp *http.Response) error {
@@ -140,6 +144,9 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 			if early := sandboxproxy.EarlyReplyFrom(request.Context()); early != nil {
 				early.Refuse()
 				defer early.StopReading()
+			}
+			if errors.Is(err, errDaemonUnauthorized) {
+				slog.WarnContext(request.Context(), "proxy: daemon rejected the runner's credentials", "sandbox_id", request.PathValue("id"))
 			}
 			if errors.Is(err, errDaemonRedirect) || errors.Is(err, errDaemonUnauthorized) {
 				writeError(writer, http.StatusBadGateway, err.Error())
@@ -190,14 +197,29 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 	}
 }
 
+// isForbiddenDaemonHeader reports whether a runtime may not set the header: the
+// runner owns Authorization, Host and the body headers, and hop-by-hop headers
+// do not cross a proxy.
+func isForbiddenDaemonHeader(name string) bool {
+	lower := strings.ToLower(name)
+	switch lower {
+	case "authorization", "host", "content-type", "content-length",
+		"connection", "keep-alive", "te", "trailer", "transfer-encoding", "upgrade":
+		return true
+	}
+	return strings.HasPrefix(lower, "proxy-")
+}
+
 // setDaemonRequestHeaders adds the extra headers of the sandbox's daemon, then
-// its token, if its runtime has them. The token is the only Authorization header.
+// its token, if its runtime has them. It drops the headers that
+// DaemonHeaderProvider forbids, so the token is the only Authorization header.
 func setDaemonRequestHeaders(header http.Header, rt runnerruntime.Runtime, sandboxID string) {
 	if provider, ok := rt.(runnerruntime.DaemonHeaderProvider); ok {
 		for name, value := range provider.FindDaemonHeaders(sandboxID) {
-			header.Set(name, value)
+			if !isForbiddenDaemonHeader(name) {
+				header.Set(name, value)
+			}
 		}
-		header.Del("Authorization")
 	}
 	if provider, ok := rt.(runnerruntime.DaemonTokenProvider); ok {
 		if token, found := provider.FindDaemonToken(sandboxID); found && token != "" {

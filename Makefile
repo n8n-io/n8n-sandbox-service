@@ -115,17 +115,17 @@ clean:
 
 ARCH := $(shell uname -m | sed 's/aarch64/arm64/' | sed 's/x86_64/amd64/')
 
-## docker: Build API + runner images for linux/amd64.
-docker: docker-api-amd64 docker-runner-amd64 docker-firecracker-runner-amd64
+## docker: Build API + runner (Docker, remote, Firecracker) images for linux/amd64.
+docker: docker-api-amd64 docker-runner-amd64 docker-runner-remote-amd64 docker-firecracker-runner-amd64
 
-## docker-local: Build API, runner, sandbox, and code base images for current architecture.
-docker-local: docker-api-$(ARCH) docker-runner-$(ARCH) docker-sandbox-$(ARCH) docker-code-base-$(ARCH)
+## docker-local: Build API, runner, remote runner, sandbox, and code base images for current architecture.
+docker-local: docker-api-$(ARCH) docker-runner-$(ARCH) docker-runner-remote-$(ARCH) docker-sandbox-$(ARCH) docker-code-base-$(ARCH)
 
-## docker-arm64: Build API, runner, sandbox, and code base images for linux/arm64.
-docker-arm64: docker-api-arm64 docker-runner-arm64 docker-sandbox-arm64 docker-code-base-arm64
+## docker-arm64: Build API, runner, remote runner, sandbox, and code base images for linux/arm64.
+docker-arm64: docker-api-arm64 docker-runner-arm64 docker-runner-remote-arm64 docker-sandbox-arm64 docker-code-base-arm64
 
-## docker-amd64: Build API, Docker runner, Firecracker runner, sandbox, and code base images for linux/amd64.
-docker-amd64: docker-api-amd64 docker-runner-amd64 docker-firecracker-runner-amd64 docker-sandbox-amd64 docker-code-base-amd64
+## docker-amd64: Build API, Docker runner, remote runner, Firecracker runner, sandbox, and code base images for linux/amd64.
+docker-amd64: docker-api-amd64 docker-runner-amd64 docker-runner-remote-amd64 docker-firecracker-runner-amd64 docker-sandbox-amd64 docker-code-base-amd64
 
 ## docker-api-arm64: Build the API image for linux/arm64.
 docker-api-arm64:
