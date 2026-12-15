@@ -105,6 +105,7 @@ func TestAdmissionClosesHTTP1ConnectionWithUnfinishedUpload(t *testing.T) {
 		{"oversized spec", strings.Repeat("x", 2*maxSpecBytes), http.StatusBadRequest},
 		{"saturated", "{\"taskId\":\"second\",\"timeoutMs\":60000}\r\n--" + boundary + "\r\n", http.StatusTooManyRequests},
 		{"local client", "{\"taskId\":\"local\",\"timeoutMs\":60000}\r\n--" + boundary + "\r\n", http.StatusForbidden},
+		{"draining", "{\"taskId\":\"late\",\"timeoutMs\":60000}\r\n--" + boundary + "\r\n", http.StatusGone},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			daemon := New(Config{MaxConcurrency: 1})
@@ -120,6 +121,10 @@ func TestAdmissionClosesHTTP1ConnectionWithUnfinishedUpload(t *testing.T) {
 			if tc.status == http.StatusForbidden {
 				// The test client connects over loopback, so the source guard rejects it.
 				handler = daemon.Handler()
+			}
+			if tc.status == http.StatusGone {
+				daemon.gate.drain()
+				handler = http.HandlerFunc(daemon.handleTask)
 			}
 			srv := httptest.NewServer(handler)
 			defer srv.Close()
