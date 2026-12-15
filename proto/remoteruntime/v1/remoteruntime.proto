@@ -24,14 +24,15 @@ option go_package = "github.com/n8n-io/sandbox-service/internal/runner/runtime/r
 // The platform runs the image with:
 //   - user and group 1000, no capabilities, no-new-privileges;
 //   - the entrypoint and command of the image, unchanged (it has its own init);
-//   - /home/user, /tmp and /dev/shm writable;
+//   - /home/user, /work, /tmp and /dev/shm writable;
 //   - the limits and the egress of the request, and IPv6 disabled;
 //   - the environment of the request, and the daemon reachable on port 8081.
 service RemoteRuntime {
   // GetInfo returns what the adapter can do. It is also the health check.
   rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
 
-  // CreateSandbox starts a sandbox, and returns when its daemon is reachable.
+  // CreateSandbox starts a sandbox, and returns when port 8081 accepts
+  // connections. The runner then checks /healthz itself, with the token.
   // It is idempotent per sandbox_id, and a repeat call is never refused for
   // capacity. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
   // honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
@@ -48,7 +49,8 @@ service RemoteRuntime {
   // finds the sandbox gone.
   rpc StopSandbox(StopSandboxRequest) returns (StopSandboxResponse);
 
-  // StartSandbox starts a stopped sandbox. It succeeds for a running one.
+  // StartSandbox starts a stopped sandbox, and returns when port 8081 accepts
+  // connections. It succeeds for a running one.
   rpc StartSandbox(StartSandboxRequest) returns (StartSandboxResponse);
 
   // DeleteSandbox deletes a running or stopped sandbox. An unknown ID succeeds.
@@ -62,6 +64,11 @@ service RemoteRuntime {
   // The first message is the metadata, each later one a chunk. The adapter
   // keeps the volume only if the data matches sha256 and size_bytes. It
   // succeeds if it already has the volume. DATA_LOSS: the data does not match.
+  // The tar can be gzip-compressed. Do not follow symlinks when unpacking or
+  // deleting on the host. Mount it read-only but not noexec: code sandboxes run
+  // Node.js from it. The adapter may drop a volume that no sandbox uses: the
+  // next CreateSandbox then reports it missing. Full storage is
+  // RESOURCE_EXHAUSTED (CAPACITY_EXHAUSTED).
   rpc PutVolume(stream PutVolumeRequest) returns (PutVolumeResponse);
 }
 
@@ -119,7 +126,8 @@ message CreateSandboxRequest {
   // sends the private, loopback, link-local (cloud metadata included) and other
   // internal ranges. The sandbox gets no IPv6.
   repeated string blocked_cidrs = 6;
-  // Holds SANDBOX_DAEMON_TOKEN: set it in the sandbox and never log it.
+  // Added to the environment of the image, which it must keep (the code daemon
+  // needs CODE_DAEMON_RUNTIMES_FILE). Holds SANDBOX_DAEMON_TOKEN: never log it.
   map<string, string> env = 7;
   // Includes "runner_id".
   map<string, string> labels = 8;
@@ -164,7 +172,9 @@ message DaemonEndpoint {
   // runner sends its token on each request.
   string base_url = 1;
   // Added to each request to the daemon, for example a gateway's auth header.
-  // Must not contain Authorization: the runner sets it.
+  // Must not contain Authorization: the runner sets it. A gateway must strip its
+  // own header before port 8081: sandbox code runs as the daemon's user. Never
+  // log the headers.
   map<string, string> headers = 2;
 }
 

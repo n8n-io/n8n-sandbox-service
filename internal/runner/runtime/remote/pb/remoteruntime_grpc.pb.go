@@ -54,13 +54,14 @@ const (
 // The platform runs the image with:
 //   - user and group 1000, no capabilities, no-new-privileges;
 //   - the entrypoint and command of the image, unchanged (it has its own init);
-//   - /home/user, /tmp and /dev/shm writable;
+//   - /home/user, /work, /tmp and /dev/shm writable;
 //   - the limits and the egress of the request, and IPv6 disabled;
 //   - the environment of the request, and the daemon reachable on port 8081.
 type RemoteRuntimeClient interface {
 	// GetInfo returns what the adapter can do. It is also the health check.
 	GetInfo(ctx context.Context, in *GetInfoRequest, opts ...grpc.CallOption) (*GetInfoResponse, error)
-	// CreateSandbox starts a sandbox, and returns when its daemon is reachable.
+	// CreateSandbox starts a sandbox, and returns when port 8081 accepts
+	// connections. The runner then checks /healthz itself, with the token.
 	// It is idempotent per sandbox_id, and a repeat call is never refused for
 	// capacity. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
 	// honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
@@ -74,7 +75,8 @@ type RemoteRuntimeClient interface {
 	// NOTHING. With NOTHING, it calls DeleteSandbox instead, and a later start
 	// finds the sandbox gone.
 	StopSandbox(ctx context.Context, in *StopSandboxRequest, opts ...grpc.CallOption) (*StopSandboxResponse, error)
-	// StartSandbox starts a stopped sandbox. It succeeds for a running one.
+	// StartSandbox starts a stopped sandbox, and returns when port 8081 accepts
+	// connections. It succeeds for a running one.
 	StartSandbox(ctx context.Context, in *StartSandboxRequest, opts ...grpc.CallOption) (*StartSandboxResponse, error)
 	// DeleteSandbox deletes a running or stopped sandbox. An unknown ID succeeds.
 	DeleteSandbox(ctx context.Context, in *DeleteSandboxRequest, opts ...grpc.CallOption) (*DeleteSandboxResponse, error)
@@ -85,6 +87,11 @@ type RemoteRuntimeClient interface {
 	// The first message is the metadata, each later one a chunk. The adapter
 	// keeps the volume only if the data matches sha256 and size_bytes. It
 	// succeeds if it already has the volume. DATA_LOSS: the data does not match.
+	// The tar can be gzip-compressed. Do not follow symlinks when unpacking or
+	// deleting on the host. Mount it read-only but not noexec: code sandboxes run
+	// Node.js from it. The adapter may drop a volume that no sandbox uses: the
+	// next CreateSandbox then reports it missing. Full storage is
+	// RESOURCE_EXHAUSTED (CAPACITY_EXHAUSTED).
 	PutVolume(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PutVolumeRequest, PutVolumeResponse], error)
 }
 
@@ -204,13 +211,14 @@ type RemoteRuntime_PutVolumeClient = grpc.ClientStreamingClient[PutVolumeRequest
 // The platform runs the image with:
 //   - user and group 1000, no capabilities, no-new-privileges;
 //   - the entrypoint and command of the image, unchanged (it has its own init);
-//   - /home/user, /tmp and /dev/shm writable;
+//   - /home/user, /work, /tmp and /dev/shm writable;
 //   - the limits and the egress of the request, and IPv6 disabled;
 //   - the environment of the request, and the daemon reachable on port 8081.
 type RemoteRuntimeServer interface {
 	// GetInfo returns what the adapter can do. It is also the health check.
 	GetInfo(context.Context, *GetInfoRequest) (*GetInfoResponse, error)
-	// CreateSandbox starts a sandbox, and returns when its daemon is reachable.
+	// CreateSandbox starts a sandbox, and returns when port 8081 accepts
+	// connections. The runner then checks /healthz itself, with the token.
 	// It is idempotent per sandbox_id, and a repeat call is never refused for
 	// capacity. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
 	// honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
@@ -224,7 +232,8 @@ type RemoteRuntimeServer interface {
 	// NOTHING. With NOTHING, it calls DeleteSandbox instead, and a later start
 	// finds the sandbox gone.
 	StopSandbox(context.Context, *StopSandboxRequest) (*StopSandboxResponse, error)
-	// StartSandbox starts a stopped sandbox. It succeeds for a running one.
+	// StartSandbox starts a stopped sandbox, and returns when port 8081 accepts
+	// connections. It succeeds for a running one.
 	StartSandbox(context.Context, *StartSandboxRequest) (*StartSandboxResponse, error)
 	// DeleteSandbox deletes a running or stopped sandbox. An unknown ID succeeds.
 	DeleteSandbox(context.Context, *DeleteSandboxRequest) (*DeleteSandboxResponse, error)
@@ -235,6 +244,11 @@ type RemoteRuntimeServer interface {
 	// The first message is the metadata, each later one a chunk. The adapter
 	// keeps the volume only if the data matches sha256 and size_bytes. It
 	// succeeds if it already has the volume. DATA_LOSS: the data does not match.
+	// The tar can be gzip-compressed. Do not follow symlinks when unpacking or
+	// deleting on the host. Mount it read-only but not noexec: code sandboxes run
+	// Node.js from it. The adapter may drop a volume that no sandbox uses: the
+	// next CreateSandbox then reports it missing. Full storage is
+	// RESOURCE_EXHAUSTED (CAPACITY_EXHAUSTED).
 	PutVolume(grpc.ClientStreamingServer[PutVolumeRequest, PutVolumeResponse]) error
 	mustEmbedUnimplementedRemoteRuntimeServer()
 }
