@@ -17,6 +17,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/runnerctl"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/metrics"
 )
 
 // codeDrainSweepInterval is the time between two drain timeout sweeps of a
@@ -34,7 +35,7 @@ type codeDrainSweepStore interface {
 // at a random time, so that the API pods do not all sweep at once. A pod
 // sweeps without a leader lock, because each delete runs under the sandbox
 // lock on the record read again.
-func RunCodeDrainSweeps(ctx context.Context, sandboxStore codeDrainSweepStore, reg registry.RunnerRegistry, cfg *config.APIConfig) {
+func RunCodeDrainSweeps(ctx context.Context, sandboxStore codeDrainSweepStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder) {
 	tlsCfg := runnerControlTLS(cfg)
 	timer := time.NewTimer(rand.N(codeDrainSweepInterval)) //nolint:gosec // jitter that spreads the sweeps of the pods, not a secret
 	defer timer.Stop()
@@ -44,7 +45,7 @@ func RunCodeDrainSweeps(ctx context.Context, sandboxStore codeDrainSweepStore, r
 			return
 		case <-timer.C:
 		}
-		sweepCodeDrainTimeouts(ctx, sandboxStore, reg, cfg, tlsCfg, time.Now())
+		sweepCodeDrainTimeouts(ctx, sandboxStore, reg, cfg, tlsCfg, mrec, time.Now())
 		timer.Reset(codeDrainSweepInterval)
 	}
 }
@@ -55,7 +56,7 @@ func RunCodeDrainSweeps(ctx context.Context, sandboxStore codeDrainSweepStore, r
 // sweep. After a runner does not answer a delete, it leaves the other
 // sandboxes of that runner to the next sweep, so it sends one call to a
 // runner that hangs.
-func sweepCodeDrainTimeouts(ctx context.Context, sandboxStore codeDrainSweepStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, now time.Time) {
+func sweepCodeDrainTimeouts(ctx context.Context, sandboxStore codeDrainSweepStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, mrec *metrics.APIRecorder, now time.Time) {
 	records, err := sandboxStore.ListCodeSandboxesPastDrainDeadline(now.Unix())
 	if err != nil {
 		slog.Error("drain timeout sweep list candidates failed", "err", err)
@@ -64,7 +65,7 @@ func sweepCodeDrainTimeouts(ctx context.Context, sandboxStore codeDrainSweepStor
 
 	for _, recordsOfRunner := range groupByRunner(records) {
 		for _, rec := range recordsOfRunner {
-			if ctx.Err() != nil || !deleteIfDrainTimedOut(ctx, sandboxStore, reg, cfg, tlsCfg, rec.ID, now) {
+			if ctx.Err() != nil || !deleteIfDrainTimedOut(ctx, sandboxStore, reg, cfg, tlsCfg, mrec, rec.ID, now) {
 				break
 			}
 		}
@@ -76,11 +77,15 @@ func sweepCodeDrainTimeouts(ctx context.Context, sandboxStore codeDrainSweepStor
 // before. It returns false if the lock or the read failed, or if the runner
 // did not answer the delete. The next sandbox of that runner would then fail
 // too.
-func deleteIfDrainTimedOut(ctx context.Context, sandboxStore codeDrainSweepStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, id string, now time.Time) bool {
+func deleteIfDrainTimedOut(ctx context.Context, sandboxStore codeDrainSweepStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, mrec *metrics.APIRecorder, id string, now time.Time) bool {
 	var deleteErr error
 	lockErr := withLockedSandbox(ctx, sandboxStore, id, func(rec *store.SandboxRecord) {
 		if drainTimedOut(rec, now) {
-			_, deleteErr = deleteIdleSandbox(ctx, sandboxStore, reg, cfg, tlsCfg, rec, now, "drain_timeout")
+			var deleted bool
+			deleted, deleteErr = deleteIdleSandbox(ctx, sandboxStore, reg, cfg, tlsCfg, rec, now, "drain_timeout")
+			if deleted {
+				mrec.ObserveCodeDrainEnded(metrics.CodeDrainResultTimeout)
+			}
 		}
 	})
 	if lockErr != nil && ctx.Err() == nil {
