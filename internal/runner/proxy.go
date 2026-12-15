@@ -22,6 +22,10 @@ import (
 // 502 rather than relay; see runnerruntime.RefuseRedirect.
 var errDaemonRedirect = errors.New("daemon returned a redirect")
 
+// errDaemonUnauthorized marks a 401 from the daemon, which the proxies answer
+// with 502: the caller's API key is fine, the runner's daemon token is not.
+var errDaemonUnauthorized = errors.New("daemon rejected the runner's credentials")
+
 type proxyContextKey struct{}
 
 type proxyTarget struct {
@@ -101,7 +105,7 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 				pr.Out.Header.Set("Content-Type", ct)
 			}
 
-			setDaemonAuthorization(pr.Out.Header, rt, pr.In.PathValue("id"))
+			setDaemonRequestHeaders(pr.Out.Header, rt, pr.In.PathValue("id"))
 
 			// Comma-ok assertion: the context key is missing when
 			// httputil.ReverseProxy replays Rewrite on a internally-constructed
@@ -113,7 +117,9 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 				return
 			}
 			pr.SetURL(pt.url)
-			pr.Out.URL.Path = pt.path
+			// The base URL of a remote runtime's daemon can have a path prefix.
+			pr.Out.URL.Path = strings.TrimSuffix(pt.url.Path, "/") + pt.path
+			pr.Out.URL.RawPath = ""
 			pr.Out.URL.RawQuery = pr.In.URL.RawQuery
 		},
 		ModifyResponse: func(resp *http.Response) error {
@@ -122,6 +128,9 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 			}
 			if daemonRedirected(resp.Request, resp, "proxy") {
 				return errDaemonRedirect
+			}
+			if resp.StatusCode == http.StatusUnauthorized {
+				return errDaemonUnauthorized
 			}
 			sandboxproxy.StripSignals(resp.Header)
 			return nil
@@ -132,7 +141,7 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 				early.Refuse()
 				defer early.StopReading()
 			}
-			if errors.Is(err, errDaemonRedirect) {
+			if errors.Is(err, errDaemonRedirect) || errors.Is(err, errDaemonUnauthorized) {
 				writeError(writer, http.StatusBadGateway, err.Error())
 				return
 			}
@@ -181,14 +190,19 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 	}
 }
 
-// setDaemonAuthorization adds the sandbox's daemon token, if its runtime has one.
-func setDaemonAuthorization(header http.Header, rt runnerruntime.Runtime, sandboxID string) {
-	provider, ok := rt.(runnerruntime.DaemonTokenProvider)
-	if !ok {
-		return
+// setDaemonRequestHeaders adds the extra headers of the sandbox's daemon, then
+// its token, if its runtime has them. The token is the only Authorization header.
+func setDaemonRequestHeaders(header http.Header, rt runnerruntime.Runtime, sandboxID string) {
+	if provider, ok := rt.(runnerruntime.DaemonHeaderProvider); ok {
+		for name, value := range provider.FindDaemonHeaders(sandboxID) {
+			header.Set(name, value)
+		}
+		header.Del("Authorization")
 	}
-	if token, found := provider.FindDaemonToken(sandboxID); found && token != "" {
-		header.Set("Authorization", "Bearer "+token)
+	if provider, ok := rt.(runnerruntime.DaemonTokenProvider); ok {
+		if token, found := provider.FindDaemonToken(sandboxID); found && token != "" {
+			header.Set("Authorization", "Bearer "+token)
+		}
 	}
 }
 

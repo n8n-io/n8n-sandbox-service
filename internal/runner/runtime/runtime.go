@@ -198,6 +198,14 @@ type DaemonTokenProvider interface {
 	FindDaemonToken(sandboxID string) (token string, found bool)
 }
 
+// DaemonHeaderProvider is a runtime whose daemons need extra request headers,
+// for example a gateway's. The runner sends them before the token, and never
+// Authorization, Host, Content-Type, Content-Length or a hop-by-hop header.
+type DaemonHeaderProvider interface {
+	// FindDaemonHeaders must not block, and the caller must not change the map.
+	FindDaemonHeaders(sandboxID string) map[string]string
+}
+
 // Runtime is the sandbox backend contract used by the shared runner process.
 type Runtime interface {
 	Prepare(ctx context.Context)

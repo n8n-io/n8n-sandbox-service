@@ -93,7 +93,7 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 			return
 		}
 		upReq.Header.Set("Content-Type", "application/json")
-		setDaemonAuthorization(upReq.Header, rt, request.PathValue("id"))
+		setDaemonRequestHeaders(upReq.Header, rt, request.PathValue("id"))
 
 		upResp, err := client.Do(upReq)
 		if err != nil {
@@ -105,6 +105,11 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 
 		if daemonRedirected(request, upResp, "exec proxy") {
 			writeError(writer, http.StatusBadGateway, errDaemonRedirect.Error())
+			return
+		}
+		if upResp.StatusCode == http.StatusUnauthorized {
+			slog.WarnContext(request.Context(), "exec proxy: daemon rejected the runner's credentials", "sandbox_id", request.PathValue("id"))
+			writeError(writer, http.StatusBadGateway, errDaemonUnauthorized.Error())
 			return
 		}
 		if upResp.StatusCode != http.StatusOK {
@@ -156,7 +161,7 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 				continue
 			}
 
-			setDaemonAuthorization(resumeReq.Header, rt, request.PathValue("id"))
+			setDaemonRequestHeaders(resumeReq.Header, rt, request.PathValue("id"))
 
 			resumeResp, err := client.Do(resumeReq)
 			if err != nil {
