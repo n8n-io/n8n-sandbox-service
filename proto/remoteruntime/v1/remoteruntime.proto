@@ -1,0 +1,231 @@
+syntax = "proto3";
+
+package remoteruntime.v1;
+
+option go_package = "github.com/n8n-io/sandbox-service/internal/runner/runtime/remote/pb;pb";
+
+// RemoteRuntime lets a company run n8n sandboxes on a sandbox platform that it
+// already has and trusts, instead of the runtimes that n8n ships
+// (Docker-in-Docker or Firecracker). The company implements this service in a
+// "runtime adapter". Our runner "runner-remote" calls it to create, stop and
+// delete sandboxes. The sandboxes run the n8n sandbox image, and the runner
+// talks to its daemon directly. So new n8n features, such as volumes and code
+// tasks, need no work in the adapter.
+//
+// Auth: TLS, and the metadata key "authorization" with "Bearer <token>".
+// Deadlines: each call has a time budget. The runner repeats a call after 
+// UNAVAILABLE or DEADLINE_EXCEEDED while its budget lasts. 
+// Errors carry a google.rpc.ErrorInfo with the domain "remote-runtime.n8n.io":
+//   - RESOURCE_EXHAUSTED, reason CAPACITY_EXHAUSTED: no room. Nothing is created.
+//   - NOT_FOUND: the sandbox is gone.
+//   - FAILED_PRECONDITION, reason VOLUMES_MISSING: see CreateSandbox.
+//   - Any other code is final: the runner does not repeat the call.
+// Evolution: fields, enum values and RPCs are only added. Ignore unknown ones.
+// The platform runs the image with:
+//   - user and group 1000, no capabilities, no-new-privileges;
+//   - the entrypoint and command of the image, unchanged (it has its own init);
+//   - /home/user, /tmp and /dev/shm writable;
+//   - the limits and the egress of the request, and IPv6 disabled;
+//   - the environment of the request, and the daemon reachable on port 8081.
+service RemoteRuntime {
+  // GetInfo returns what the adapter can do. It is also the health check.
+  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
+
+  // CreateSandbox starts a sandbox, and returns when its daemon is reachable.
+  // It is idempotent per sandbox_id, and a repeat call is never refused for
+  // capacity. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
+  // honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
+  // lacks volumes, required or optional. The ErrorInfo metadata "missing_volumes"
+  // lists their SHA-256 digests, separated by commas. The runner sends them
+  // with PutVolume, and repeats the call.
+  rpc CreateSandbox(CreateSandboxRequest) returns (CreateSandboxResponse);
+
+  // GetSandbox returns the state. An unknown sandbox is GONE, not an error.
+  rpc GetSandbox(GetSandboxRequest) returns (GetSandboxResponse);
+
+  // StopSandbox is idempotent. The runner calls it only when stop_keeps is not
+  // NOTHING. With NOTHING, it calls DeleteSandbox instead, and a later start
+  // finds the sandbox gone.
+  rpc StopSandbox(StopSandboxRequest) returns (StopSandboxResponse);
+
+  // StartSandbox starts a stopped sandbox. It succeeds for a running one.
+  rpc StartSandbox(StartSandboxRequest) returns (StartSandboxResponse);
+
+  // DeleteSandbox deletes a running or stopped sandbox. An unknown ID succeeds.
+  rpc DeleteSandbox(DeleteSandboxRequest) returns (DeleteSandboxResponse);
+
+  // ListSandboxes returns the sandboxes that have all the labels. The runner
+  // uses it at start to delete its sandboxes from an earlier run.
+  rpc ListSandboxes(ListSandboxesRequest) returns (ListSandboxesResponse);
+
+  // PutVolume keeps a volume by its SHA-256, only when mounts_volumes is true.
+  // The first message is the metadata, each later one a chunk. The adapter
+  // keeps the volume only if the data matches sha256 and size_bytes. It
+  // succeeds if it already has the volume. DATA_LOSS: the data does not match.
+  rpc PutVolume(stream PutVolumeRequest) returns (PutVolumeResponse);
+}
+
+enum StopKeeps {
+  STOP_KEEPS_UNSPECIFIED = 0;
+  STOP_KEEPS_NOTHING = 1;
+  // The files, but not the processes.
+  STOP_KEEPS_FILES = 2;
+  // The files and the running processes.
+  STOP_KEEPS_MEMORY = 3;
+}
+
+enum SandboxKind {
+  SANDBOX_KIND_UNSPECIFIED = 0;
+  SANDBOX_KIND_WORKSPACE = 1;
+  SANDBOX_KIND_CODE = 2;
+}
+
+enum Egress {
+  EGRESS_UNSPECIFIED = 0;
+  // No connection that starts in the sandbox, DNS included.
+  EGRESS_NONE = 1;
+  // The public internet, except blocked_cidrs.
+  EGRESS_PUBLIC = 2;
+}
+
+enum SandboxState {
+  SANDBOX_STATE_UNSPECIFIED = 0;
+  SANDBOX_STATE_RUNNING = 1;
+  SANDBOX_STATE_STOPPED = 2;
+  SANDBOX_STATE_GONE = 3;
+}
+
+message GetInfoRequest {}
+
+message GetInfoResponse {
+  // 1. The runner refuses another version.
+  int32 protocol_version = 1;
+  StopKeeps stop_keeps = 2;
+  // When false, CreateSandbox gets no volumes: the runner copies them in.
+  bool mounts_volumes = 3;
+  bool code_sandboxes = 4;
+  // The most sandboxes at one time. 0: no platform limit.
+  int32 capacity_total = 5;
+}
+
+message CreateSandboxRequest {
+  string sandbox_id = 1;
+  SandboxKind kind = 2;
+  Image image = 3;
+  Resources resources = 4;
+  Egress egress = 5;
+  // IPv4 CIDRs that EGRESS_PUBLIC must block. The sandbox gets no IPv6.
+  repeated string blocked_cidrs = 6;
+  // Holds SANDBOX_DAEMON_TOKEN: set it in the sandbox and never log it.
+  map<string, string> env = 7;
+  // Includes "runner_id".
+  map<string, string> labels = 8;
+  repeated VolumeMount volumes = 9;
+}
+
+message Image {
+  string reference = 1;
+  // "sha256:" and 64 hex characters. The runner passes the reference and digest
+  // of the image pinned in its configuration. Run exactly this digest, and
+  // refuse a mismatch with INVALID_ARGUMENT.
+  string digest = 2;
+}
+
+// 0 means no limit.
+message Resources {
+  int64 memory_bytes = 1;
+  // 100 is one core.
+  int32 cpu_percent = 2;
+  int64 disk_bytes = 3;
+  int32 pids_limit = 4;
+}
+
+message VolumeMount {
+  // Lowercase hex. The volume was sent with PutVolume.
+  string sha256 = 1;
+  // Read-only in the sandbox.
+  string mount_path = 2;
+  // May be left out if it cannot be attached, but not if it is missing.
+  bool optional = 3;
+}
+
+message CreateSandboxResponse {
+  DaemonEndpoint daemon_endpoint = 1;
+  // One value for each volume in the request, in order. Only optional can be false.
+  repeated bool volumes_attached = 2;
+}
+
+message DaemonEndpoint {
+  // Absolute http or https URL, with an optional path prefix, without query or
+  // fragment. Use https on a network that the operator does not trust: the
+  // runner sends its token on each request.
+  string base_url = 1;
+  // Added to each request to the daemon, for example a gateway's auth header.
+  // Must not contain Authorization: the runner sets it.
+  map<string, string> headers = 2;
+}
+
+message GetSandboxRequest { string sandbox_id = 1; }
+
+message GetSandboxResponse {
+  SandboxState state = 1;
+  // Only when RUNNING.
+  DaemonEndpoint daemon_endpoint = 2;
+}
+
+message StopSandboxRequest { string sandbox_id = 1; }
+message StopSandboxResponse {}
+
+message StartSandboxRequest { string sandbox_id = 1; }
+
+message StartSandboxResponse {
+  DaemonEndpoint daemon_endpoint = 1;
+  // What survived. At most stop_keeps; MEMORY for a sandbox that was running.
+  StopKeeps kept = 2;
+}
+
+message DeleteSandboxRequest { string sandbox_id = 1; }
+message DeleteSandboxResponse {}
+
+message ListSandboxesRequest {
+  // The sandbox must have all of these. Empty matches all.
+  map<string, string> labels = 1;
+}
+
+message ListSandboxesResponse {
+  repeated SandboxSummary sandboxes = 1;
+}
+
+message SandboxSummary {
+  string sandbox_id = 1;
+  SandboxState state = 2;
+  map<string, string> labels = 3;
+}
+
+message PutVolumeRequest {
+  oneof part {
+    // First message only.
+    PutVolumeMetadata metadata = 1;
+    // At most 1 MiB.
+    bytes chunk = 2;
+  }
+}
+
+message PutVolumeMetadata {
+  // Lowercase hex.
+  string sha256 = 1;
+  int64 size_bytes = 2;
+  // The volume is a tar. Unpack it within these counts.
+  TarCounts tar_counts = 3;
+}
+
+message TarCounts {
+  // Every entry, and every directory that the tar leaves out.
+  int64 entries = 1;
+  // The sum of the sizes of the regular files.
+  int64 content_bytes = 2;
+  // The size of the tar once decompressed.
+  int64 decompressed_bytes = 3;
+}
+
+message PutVolumeResponse {}

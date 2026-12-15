@@ -13,7 +13,7 @@ SHELL_FILES := $(shell git ls-files '*.sh')
 # empty to check all code: make lint LINT_BASE=
 LINT_BASE ?= origin/main
 
-.PHONY: all daemon runner runner-docker runner-firecracker api test test-integration proto-volumestore clean docker docker-local docker-arm64 docker-amd64 docker-api-arm64 docker-api-amd64 docker-runner-arm64 docker-runner-amd64 docker-firecracker-runner-amd64 docker-sandbox-arm64 docker-sandbox-amd64 docker-code-base-arm64 docker-code-base-amd64 code-runtime-e2e-arm64 code-runtime-e2e-amd64 fmt fmt-check vet lint shell-fmt shell-fmt-check shell-lint check-shell-files playground up down smoke sdk sdk-install sdk-build sdk-typecheck sdk-test sdk-fmt sdk-fmt-check sdk-lint
+.PHONY: all daemon runner runner-docker runner-firecracker api test test-integration proto-volumestore proto-remoteruntime clean docker docker-local docker-arm64 docker-amd64 docker-api-arm64 docker-api-amd64 docker-runner-arm64 docker-runner-amd64 docker-firecracker-runner-amd64 docker-sandbox-arm64 docker-sandbox-amd64 docker-code-base-arm64 docker-code-base-amd64 code-runtime-e2e-arm64 code-runtime-e2e-amd64 fmt fmt-check vet lint shell-fmt shell-fmt-check shell-lint check-shell-files playground up down smoke sdk sdk-install sdk-build sdk-typecheck sdk-test sdk-fmt sdk-fmt-check sdk-lint
 
 all: daemon runner api
 
@@ -100,6 +100,10 @@ test-integration:
 ## proto-volumestore: Regenerate the volume store helper's gRPC code (needs protoc, protoc-gen-go and protoc-gen-go-grpc on PATH).
 proto-volumestore:
 	protoc -I proto --go_out=. --go_opt=module=$(MODULE) --go-grpc_out=. --go-grpc_opt=module=$(MODULE) volumestore/v1/volumestore.proto
+
+## proto-remoteruntime: Regenerate the remote runtime contract's gRPC code (needs protoc, protoc-gen-go and protoc-gen-go-grpc on PATH).
+proto-remoteruntime:
+	protoc -I proto --go_out=. --go_opt=module=$(MODULE) --go-grpc_out=. --go-grpc_opt=module=$(MODULE) remoteruntime/v1/remoteruntime.proto
 
 ## clean: Remove compiled binaries.
 clean:
