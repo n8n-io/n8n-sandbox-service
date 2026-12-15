@@ -244,53 +244,24 @@ func TestProvisionerUpdatesTenantLimitsWithoutTouchingKeys(t *testing.T) {
 	}
 }
 
-func TestProvisionerDeniedRoutes(t *testing.T) {
+// A denied provisioner mints and revokes no key. The route access matrix
+// covers the 403.
+func TestProvisionerCannotMintOrRevokeKeys(t *testing.T) {
 	router, sandboxStore := newProvisionerGateway(t)
 	created := provisionerCreateTenant(t, router, `{"name":"victim"}`)
 	tenantID := created.Tenant.ID
 	keyID := created.Key.ID
 
-	sandboxID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	if err := sandboxStore.Create(&store.SandboxRecord{
-		ID: sandboxID, Status: "running", CreatedAt: 1, LastActiveAt: 1,
-		TenantID: tenantID, RunnerHTTPBase: "https://runner.invalid",
-		Kind: store.KindGeneral,
-	}); err != nil {
-		t.Fatalf("create sandbox: %v", err)
-	}
-
-	routes := []struct{ method, path, body string }{
-		{http.MethodGet, "/admin/tenants", ""},
-		{http.MethodGet, "/admin/tenants/" + tenantID, ""},
-		{http.MethodGet, "/admin/tenants/" + tenantID + "/keys", ""},
-		{http.MethodPost, "/admin/tenants/" + tenantID + "/keys", ""},
-		{http.MethodDelete, "/admin/tenants/" + tenantID + "/keys/" + keyID, ""},
-		{http.MethodGet, "/sandboxes", ""},
-		{http.MethodPost, "/sandboxes", `{}`},
-		{http.MethodGet, "/sandboxes/" + sandboxID, ""},
-		{http.MethodDelete, "/sandboxes/" + sandboxID, ""},
-		{http.MethodPost, "/sandboxes/" + sandboxID + "/executions", `{"command":"id"}`},
-		{http.MethodGet, "/sandboxes/" + sandboxID + "/executions/exec-1", ""},
-		{http.MethodDelete, "/sandboxes/" + sandboxID + "/executions/exec-1", ""},
-		{http.MethodGet, "/sandboxes/" + sandboxID + "/files?path=/tmp", ""},
-		{http.MethodGet, "/sandboxes/" + sandboxID + "/files/content?path=/tmp/x", ""},
-		{http.MethodPut, "/sandboxes/" + sandboxID + "/files?path=/tmp/x", "data"},
-		{http.MethodPost, "/sandboxes/" + sandboxID + "/files?path=/tmp/x", "data"},
-		{http.MethodPost, "/sandboxes/" + sandboxID + "/files/archive?path=/tmp/x", "data"},
-		{http.MethodDelete, "/sandboxes/" + sandboxID + "/files?path=/tmp/x", ""},
-		{http.MethodPost, "/sandboxes/" + sandboxID + "/files/copy", `{"src":"/a","dest":"/b"}`},
-		{http.MethodPost, "/sandboxes/" + sandboxID + "/files/move", `{"src":"/a","dest":"/b"}`},
-		{http.MethodPost, "/sandboxes/" + sandboxID + "/mkdir?path=/tmp/d", ""},
-		{http.MethodGet, "/sandboxes/" + sandboxID + "/stat?path=/tmp/x", ""},
-	}
-	for _, rt := range routes {
-		rr := doJSON(t, router, rt.method, rt.path, provKey, rt.body)
+	for _, rt := range []struct{ method, path string }{
+		{http.MethodPost, "/admin/tenants/" + tenantID + "/keys"},
+		{http.MethodDelete, "/admin/tenants/" + tenantID + "/keys/" + keyID},
+	} {
+		rr := doJSON(t, router, rt.method, rt.path, provKey, "")
 		if rr.Code != http.StatusForbidden {
 			t.Errorf("%s %s: expected %d, got %d body=%s", rt.method, rt.path, http.StatusForbidden, rr.Code, rr.Body.String())
 		}
 	}
 
-	// The key list is untouched: no key was minted or revoked.
 	keys, err := sandboxStore.ListAPIKeysByTenant(tenantID)
 	if err != nil {
 		t.Fatalf("list keys: %v", err)

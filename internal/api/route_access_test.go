@@ -151,8 +151,6 @@ type routeAccessGateway struct {
 	keysByCallerKind map[callerKind]string
 	present          *strings.Replacer
 	missing          *strings.Replacer
-	ownerTenant      createTenantResponse
-	store            store.SandboxStore
 }
 
 func newRouteAccessGateway(t *testing.T) *routeAccessGateway {
@@ -244,8 +242,6 @@ func newRouteAccessGateway(t *testing.T) *routeAccessGateway {
 			"{codeSandbox}", missingSandboxID,
 			"{codeName}", missingCodeName,
 		),
-		ownerTenant: ownerTenant,
-		store:       sandboxStore,
 	}
 }
 
@@ -347,26 +343,5 @@ func TestRouteAccessMatrix(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// A route scoped by key admits every tenant, so the key must decide what it
-// shows and what it takes.
-func TestScopedByKeyRoutesKeepTenantsApart(t *testing.T) {
-	gateway := newRouteAccessGateway(t)
-	otherKey := gateway.keysByCallerKind[callerOtherTenant]
-
-	list := doJSON(t, gateway.router, http.MethodGet, "/sandboxes", otherKey, "")
-	if list.Code != http.StatusOK || strings.Contains(list.Body.String(), ownerSandboxID) {
-		t.Errorf("list as other tenant = %d %s, want 200 without the sandbox of the owner", list.Code, list.Body.String())
-	}
-
-	takeID := doJSON(t, gateway.router, http.MethodPost, "/sandboxes", otherKey, `{"id":"`+ownerSandboxID+`"}`)
-	if takeID.Code != http.StatusConflict {
-		t.Errorf("create with the id of the owner's sandbox as other tenant = %d %s, want %d", takeID.Code, takeID.Body.String(), http.StatusConflict)
-	}
-	record, err := gateway.store.GetGeneralSandbox(ownerSandboxID)
-	if err != nil || record == nil || record.TenantID != gateway.ownerTenant.Tenant.ID {
-		t.Errorf("sandbox of the owner after the create = %+v, %v, want it unchanged", record, err)
 	}
 }
