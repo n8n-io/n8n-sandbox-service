@@ -189,6 +189,19 @@ func (s *PostgresStore) SetCodeSandboxGroupsDraining(ctx context.Context, tenant
 	return newPostgresDialect(s).changedSandboxes(ctx, query, drainingSince, drainDeadline, tenantID, groups)
 }
 
+func (s *PostgresStore) SetCodeSandboxDraining(ctx context.Context, id string, drainingSince, drainDeadline int64) ([]*SandboxRecord, error) {
+	if err := checkDrainTimes(drainingSince, drainDeadline); err != nil {
+		return nil, err
+	}
+	// The transaction is READ COMMITTED, as in SetCodeSandboxGroupsDraining.
+	// So a call that waits for the row lock of another call changes nothing,
+	// and does not fail.
+	query := `UPDATE sandboxes SET draining_since = $1, drain_deadline = $2
+		 WHERE id = $3 AND kind = 'code' AND draining_since = 0
+		RETURNING ` + pgSandboxCols
+	return newPostgresDialect(s).changedSandboxes(ctx, query, drainingSince, drainDeadline, id)
+}
+
 func (s *PostgresStore) UpdateStatus(id, status string) error {
 	const query = `UPDATE sandboxes SET status = $1 WHERE id = $2`
 	if _, err := s.db.Exec(query, status, id); err != nil {
