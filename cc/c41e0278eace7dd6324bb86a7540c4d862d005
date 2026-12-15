@@ -1,0 +1,26 @@
+internal/api/code_drain_metrics_test.go
+  s_551401f73f6248::t_be4592e62dd4ee 268-270,272-273,275-276,278-279,282-286,274,277,280-281
+  s_551401f73f6248::t_d5ea84ee489747 320-322,324-329,331-332,334,336-339,341-343,345-348,409-420,422-427,429-434,436-438,330,333,335,340,344,421,428,435,521
+  s_551401f73f6248::t_fd52d055a715b4 349-353,355-366,369-370,372-376,323,354,367-368,371
+  s_551401f73f6248::t_9cf50088e9e5ea 377-379,382-383,385-389,391-408,380-381,384,390
+internal/metrics/metrics_test.go
+  s_551401f73f6248::t_0cbb99367b6e2c 140,150-156,158-160,162-175,181-182,184-188
+internal/metrics/code_drains.go
+  s_551401f73f6248::t_b6c117d2f48c2b 17-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ccc41e0278eace7dd6324bb86a7540c4d862d005",
+  "prompts": {},
+  "sessions": {
+    "s_551401f73f6248": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52f165d0-bdca-4cf5-9b83-11ca6900374e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
