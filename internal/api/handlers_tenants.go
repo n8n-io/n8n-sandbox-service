@@ -1,3 +1,6 @@
+// This file serves the admin and provisioner routes that manage tenants and
+// their API keys.
+
 package api
 
 import (

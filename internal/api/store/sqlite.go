@@ -1,3 +1,6 @@
+// This file opens the SQLite store, sets its journal mode and runs its
+// migrations. It also gives the immediate transactions that serialize writes.
+
 package store
 
 import (

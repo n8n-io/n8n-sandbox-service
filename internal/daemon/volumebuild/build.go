@@ -1,3 +1,7 @@
+// This file builds a volume image inside a builder microVM. It formats an ext4
+// drive, unpacks the tar into it, records the result on the status drive and
+// reboots.
+
 package volumebuild
 
 import (

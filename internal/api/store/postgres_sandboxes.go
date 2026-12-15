@@ -1,3 +1,6 @@
+// This file implements the sandbox record queries on Postgres: create, get,
+// list, count, status, activity, locks and the lists the idle sweeper needs.
+
 package store
 
 import (

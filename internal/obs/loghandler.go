@@ -1,3 +1,6 @@
+// This file adds the trace ID of the context, when it has one, to each log
+// record.
+
 package obs
 
 import (

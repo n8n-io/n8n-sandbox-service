@@ -1,3 +1,6 @@
+// This file reads and logs the identity of a TLS certificate: its serial
+// number, the certificate of a gRPC peer, and the first time a peer is seen.
+
 package grpctls
 
 import (

@@ -1,3 +1,6 @@
+// This file builds the client TLS configuration and gRPC credentials for a
+// connection with mutual TLS.
+
 package grpctls
 
 import (

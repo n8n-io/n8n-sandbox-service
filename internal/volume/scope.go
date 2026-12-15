@@ -1,3 +1,6 @@
+// This file checks the scope of a volume (shared or a tenant ID) and the digest
+// of its content.
+
 package volume
 
 import "regexp"

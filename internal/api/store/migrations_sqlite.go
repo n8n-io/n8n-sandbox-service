@@ -1,3 +1,6 @@
+// This file holds the SQL that creates and upgrades the SQLite tables of
+// sandboxes and tenants.
+
 package store
 
 const sqliteSchema = `

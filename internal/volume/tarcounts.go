@@ -1,3 +1,6 @@
+// This file holds the counts of a volume tar and calculates from them how much
+// disk room an unpacked volume needs on a runner.
+
 package volume
 
 import (

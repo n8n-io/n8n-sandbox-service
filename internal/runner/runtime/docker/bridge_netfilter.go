@@ -1,3 +1,6 @@
+// This file checks at startup that bridged traffic goes through iptables.
+// Without it, the network rules do not stop one sandbox from reaching another.
+
 package docker
 
 import (

@@ -1,3 +1,6 @@
+// This file builds the handler of the dedicated Prometheus listener, which
+// serves only /metrics.
+
 package api
 
 import (

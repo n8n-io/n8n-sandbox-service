@@ -1,5 +1,8 @@
 //go:build !linux
 
+// This file makes the network namespace dial fail on systems other than Linux,
+// so that the package builds there.
+
 package firecracker
 
 import (

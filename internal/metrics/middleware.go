@@ -1,3 +1,6 @@
+// This file counts and times each HTTP request for the metrics recorders of the
+// API and the runner.
+
 package metrics
 
 import (

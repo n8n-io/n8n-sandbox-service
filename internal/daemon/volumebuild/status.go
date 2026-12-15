@@ -1,3 +1,6 @@
+// This file defines the status record that the builder leaves on the status
+// drive, and parses it.
+
 package volumebuild
 
 import (

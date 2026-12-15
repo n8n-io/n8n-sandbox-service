@@ -1,3 +1,6 @@
+// This file builds the Prometheus listener of the API for when /metrics is not
+// on the main listener.
+
 package main
 
 import (

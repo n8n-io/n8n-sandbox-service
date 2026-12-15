@@ -1,3 +1,6 @@
+// This file limits how many requests each sandbox can have in progress at the
+// same time.
+
 package runner
 
 import (

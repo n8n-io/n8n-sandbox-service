@@ -1,3 +1,6 @@
+// This file stores volume objects through a store helper process, which holds
+// the storage credentials, over a gRPC call on a Unix socket.
+
 package volumestore
 
 import (

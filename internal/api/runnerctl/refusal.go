@@ -1,3 +1,6 @@
+// This file defines the gRPC error a runner returns for a create it refused for
+// lack of capacity, and the check for it.
+
 package runnerctl
 
 import (

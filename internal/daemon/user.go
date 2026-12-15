@@ -1,3 +1,6 @@
+// This file drops the daemon from root to the sandbox user. It also sets the
+// user and the process group of each command the daemon runs.
+
 package daemon
 
 import (

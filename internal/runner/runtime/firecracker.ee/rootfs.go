@@ -1,3 +1,6 @@
+// This file gives the paths of the per-sandbox data directory, and copies the
+// template rootfs and golden snapshot files into it.
+
 package firecracker
 
 import (

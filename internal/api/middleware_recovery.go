@@ -1,3 +1,6 @@
+// This file turns a panic in a handler into a 500 response, when the response
+// has not started yet.
+
 package api
 
 import (

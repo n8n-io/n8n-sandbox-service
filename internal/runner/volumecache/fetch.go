@@ -1,3 +1,6 @@
+// This file downloads a volume object from its URL into the cache and checks
+// its size and digest. It keeps all-zero blocks as holes in the file.
+
 package volumecache
 
 import (

@@ -1,3 +1,5 @@
+// This file is the HTTP client for the API socket of one Firecracker process.
+
 package firecracker
 
 import (

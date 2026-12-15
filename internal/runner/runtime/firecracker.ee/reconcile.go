@@ -1,3 +1,6 @@
+// This file removes the host state that a runner crash or restart left behind:
+// sandbox data, jails, network namespaces and interrupted snapshot builds.
+
 package firecracker
 
 import (

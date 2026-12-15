@@ -1,3 +1,6 @@
+// This file adds the CORS headers to each response and answers preflight
+// requests.
+
 package api
 
 import (

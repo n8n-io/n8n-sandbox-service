@@ -1,3 +1,6 @@
+// This file handles a Firecracker process that exited without a stop from the
+// runner. It leaves the sandbox stopped, with its slot freed.
+
 package firecracker
 
 import (

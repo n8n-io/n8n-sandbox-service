@@ -1,3 +1,7 @@
+// This file checks the API key of each request, finds its role (admin,
+// provisioner, scaler, volume publisher or tenant) and limits what each role
+// may call.
+
 package api
 
 import (

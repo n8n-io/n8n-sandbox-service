@@ -1,3 +1,6 @@
+// This file serves the admin routes that list the runners and that cordon or
+// uncordon a runner.
+
 package api
 
 import (

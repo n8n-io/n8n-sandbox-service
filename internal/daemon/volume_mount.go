@@ -1,3 +1,6 @@
+// This file serves the route that mounts the volume drives of the sandbox once,
+// and then drops root.
+
 package daemon
 
 import (

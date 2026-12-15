@@ -1,3 +1,6 @@
+// This file keeps the executions of the daemon by ID and removes the completed
+// ones after the retain period.
+
 package daemon
 
 import (

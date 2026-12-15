@@ -1,3 +1,6 @@
+// This file writes the error responses that tell a client its sandbox is gone
+// or was restarted, or that its execution or task is gone.
+
 package runner
 
 import (

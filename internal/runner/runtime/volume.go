@@ -1,3 +1,7 @@
+// This file defines the volumes a sandbox gets at create, checks them, and
+// defines the reasons an optional volume can be left out and how the applied
+// options are reported.
+
 package runtime
 
 import (

@@ -1,3 +1,6 @@
+// This file records which template kernel a sandbox was created with and checks
+// that it has not changed when the sandbox is activated again.
+
 package firecracker
 
 import (

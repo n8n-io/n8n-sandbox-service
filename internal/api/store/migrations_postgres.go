@@ -1,3 +1,6 @@
+// This file holds the SQL that creates and upgrades the Postgres tables of
+// sandboxes, runners and tenants.
+
 package store
 
 const postgresSchema = `

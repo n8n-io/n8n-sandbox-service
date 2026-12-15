@@ -1,3 +1,7 @@
+// This file runs the idle sweeper. It stops and deletes idle and ephemeral
+// sandboxes and removes the records of sandboxes whose runner has been gone for
+// a long time.
+
 package api
 
 import (

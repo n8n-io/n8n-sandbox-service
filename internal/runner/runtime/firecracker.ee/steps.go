@@ -1,3 +1,6 @@
+// This file times each step of a create or a wake and reports the durations to
+// metrics and to the log event of the operation.
+
 package firecracker
 
 import (

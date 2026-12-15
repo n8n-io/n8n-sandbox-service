@@ -1,3 +1,7 @@
+// This file holds the reverse proxies that send the other sandbox routes
+// (including file uploads, tasks and execution deletes) to the daemon of the
+// sandbox. They refuse redirects from the daemon.
+
 package runner
 
 import (

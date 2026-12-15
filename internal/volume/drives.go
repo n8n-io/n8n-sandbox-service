@@ -1,3 +1,5 @@
+// This file defines the most volume drives a Firecracker sandbox can have.
+
 package volume
 
 // MaxDrives is the most volume drives a Firecracker sandbox can have:

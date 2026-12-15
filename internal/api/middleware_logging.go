@@ -1,3 +1,6 @@
+// This file sets the trace context of each request and logs one event when the
+// request ends. It keeps signed URL signatures out of the log.
+
 package api
 
 import (

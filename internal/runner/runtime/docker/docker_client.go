@@ -1,3 +1,6 @@
+// This file runs the docker CLI commands that create, start and stop sandbox
+// containers, and sets their network, security and resource options.
+
 package docker
 
 import (

@@ -1,3 +1,6 @@
+// This file has the Firecracker API calls to load, pause, resume and create a
+// snapshot.
+
 package firecracker
 
 import (

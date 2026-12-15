@@ -1,3 +1,6 @@
+// This file builds a missing golden snapshot at startup and sets the number of
+// sandbox slots from the memory of the host and the size of the guest.
+
 package firecracker
 
 import (

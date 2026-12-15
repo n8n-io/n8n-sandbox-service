@@ -1,5 +1,8 @@
 //go:build !linux
 
+// This file gives the volume drive mounter a system that fails every call on
+// systems other than Linux, so that the package builds there.
+
 package volumedrives
 
 import "errors"

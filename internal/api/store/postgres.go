@@ -1,3 +1,6 @@
+// This file opens the Postgres store and runs its migrations. It also gives the
+// advisory lock that lets one API pod at a time run the idle sweeper.
+
 package store
 
 import (

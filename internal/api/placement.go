@@ -1,3 +1,6 @@
+// This file chooses the runner for a new sandbox. It tries the next runner when
+// one is at capacity.
+
 package api
 
 import (

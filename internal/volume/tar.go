@@ -1,3 +1,5 @@
+// This file defines which entries a volume tar may hold.
+
 package volume
 
 import "github.com/n8n-io/sandbox-service/internal/safetar"

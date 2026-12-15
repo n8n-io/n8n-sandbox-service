@@ -1,3 +1,6 @@
+// This file keeps the runner registry in Postgres, so that all API pods see the
+// same runners.
+
 package registry
 
 import (

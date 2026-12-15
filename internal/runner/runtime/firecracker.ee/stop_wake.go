@@ -1,3 +1,7 @@
+// This file stops a sandbox by writing a snapshot and freeing its slot, and
+// wakes it by starting a microVM from that snapshot. It serializes the
+// transitions of one sandbox.
+
 package firecracker
 
 import (

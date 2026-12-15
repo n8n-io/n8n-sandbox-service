@@ -1,3 +1,6 @@
+// This file keeps the result of tenant API key lookups for a short time, so
+// that authentication does not read the store on every request.
+
 package api
 
 import (

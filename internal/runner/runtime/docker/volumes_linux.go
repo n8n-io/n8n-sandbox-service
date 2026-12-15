@@ -1,3 +1,6 @@
+// This file marks the mount of the volume cache directory nosuid and nodev, and
+// checks that mount.
+
 package docker
 
 import (

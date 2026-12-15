@@ -1,3 +1,7 @@
+// This file holds the create route of code sandboxes. It validates the request,
+// makes creates of the same name share one result, gets the runtime volume and
+// places the sandbox on a runner.
+
 package api
 
 import (

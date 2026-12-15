@@ -1,3 +1,6 @@
+// This file reads and checks the boot parameters file that the golden snapshot
+// build writes next to the snapshot. A cold boot replays these values.
+
 package firecracker
 
 import (

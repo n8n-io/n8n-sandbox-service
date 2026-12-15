@@ -1,3 +1,6 @@
+// This file enforces max_sandboxes of a tenant before a create reaches a
+// runner. It also counts the creates on this pod that are not saved yet.
+
 package api
 
 import (

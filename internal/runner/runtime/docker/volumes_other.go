@@ -1,5 +1,8 @@
 //go:build !linux
 
+// This file makes volume support fail on systems other than Linux, so that the
+// package builds there.
+
 package docker
 
 import "errors"

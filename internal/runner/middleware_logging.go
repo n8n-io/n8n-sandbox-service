@@ -1,3 +1,6 @@
+// This file sets the trace context of each request from the header the API
+// sends, and logs one line when the request ends.
+
 package runner
 
 import (

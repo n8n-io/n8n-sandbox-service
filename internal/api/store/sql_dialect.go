@@ -1,3 +1,7 @@
+// This file lets one set of queries run on SQLite and Postgres. It hides the
+// differences in placeholders, transactions, locks and unique constraint
+// errors.
+
 package store
 
 import (

@@ -1,3 +1,6 @@
+// This file holds the HTTP client settings for talking to a sandbox daemon:
+// refuse redirects and ignore proxy settings of the environment.
+
 package runtime
 
 import "net/http"

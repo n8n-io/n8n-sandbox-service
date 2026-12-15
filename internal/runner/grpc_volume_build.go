@@ -1,3 +1,6 @@
+// This file serves the gRPC call that builds a volume image from a tar the API
+// streams in, and streams the image back.
+
 package runner
 
 import (

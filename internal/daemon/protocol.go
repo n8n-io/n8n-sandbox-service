@@ -1,3 +1,6 @@
+// This file defines the events of an exec stream and the JSON bodies of the
+// file routes.
+
 package daemon
 
 import "time"

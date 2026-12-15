@@ -1,3 +1,6 @@
+// This file serves the route that returns one sandbox, or 404 when the runtime
+// does not know it.
+
 package runner
 
 import (

@@ -1,3 +1,6 @@
+// This file builds the network namespaces of free slots in the background, so
+// that a create or wake finds its slot already wired.
+
 package firecracker
 
 import (

@@ -1,3 +1,7 @@
+// This file prepares the Firecracker runtime for traffic. It pins the guest
+// assets, builds the golden snapshot if needed and runs a canary sandbox before
+// it marks the runtime ready.
+
 package firecracker
 
 import (

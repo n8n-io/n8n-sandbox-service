@@ -1,3 +1,6 @@
+// This file limits how many requests a tenant can have in progress at the same
+// time on this replica.
+
 package api
 
 import (
