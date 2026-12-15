@@ -1,0 +1,21 @@
+internal/api/handlers_code_delete_group.go
+  s_42a385e7b21a3f::t_4010b374176070 1-161
+internal/api/handlers_code_delete_group_test.go
+  s_42a385e7b21a3f::t_f6dfe5453047e2 1-701
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8b1f34a94021ddd29cac7c4babbc2b9b8840304a",
+  "prompts": {},
+  "sessions": {
+    "s_42a385e7b21a3f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7d4cc04f-ece9-4395-ba9c-807dab29ed82",
+        "model": "unknown"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
