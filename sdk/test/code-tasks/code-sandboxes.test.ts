@@ -11,6 +11,7 @@ import {
   createCodeSandbox,
   deleteCodeSandbox,
   deleteCodeSandboxByName,
+  deleteCodeSandboxGroup,
   deleteCodeTaskOutputs,
   downloadCodeTaskOutput,
   runCodeTask,
@@ -88,6 +89,15 @@ describe("createCodeSandbox", () => {
 
     await expect(createCodeSandbox(http, options)).resolves.toEqual(sandbox);
     expect(requests).toEqual([{ method: "POST", url: "/code/sandboxes", body: options }]);
+  });
+
+  it("sends the group", async () => {
+    const http = await client(() => ({ status: 201, body: sandbox }));
+
+    await createCodeSandbox(http, { ...options, group: "abc:e:42" });
+    expect(requests).toEqual([
+      { method: "POST", url: "/code/sandboxes", body: { ...options, group: "abc:e:42" } },
+    ]);
   });
 
   it("repeats the create on a 503, since it is idempotent on the name", async () => {
@@ -244,6 +254,93 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
 
     await expect(del(http)).rejects.toBeInstanceOf(RequestTimeoutError);
     expect(silent.hits()).toBe(1);
+  });
+});
+
+describe("deleteCodeSandboxGroup", () => {
+  let server: TestServer | undefined;
+  let requests: { method?: string; url?: string }[] = [];
+
+  afterEach(async () => {
+    await server?.close();
+    server = undefined;
+    requests = [];
+  });
+
+  /** Answers each attempt (1-based) with the status `statusOf(attempt)`. */
+  async function client(statusOf: (attempt: number) => number): Promise<HttpClient> {
+    server = await startTestServer((request, response) => {
+      requests.push({ method: request.method, url: request.url });
+      const status = statusOf(requests.length);
+      if (status === 204 || status === 202) {
+        response.writeHead(status);
+        response.end();
+        return;
+      }
+      response.writeHead(status, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: "failed", code: status }));
+    });
+    return new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+  }
+
+  it("deletes the group with no query when it has no grace period", async () => {
+    const http = await client(() => 204);
+
+    await expect(deleteCodeSandboxGroup(http, "abc:e:42")).resolves.toBeUndefined();
+    expect(requests).toEqual([{ method: "DELETE", url: "/code/sandbox-groups/abc%3Ae%3A42" }]);
+  });
+
+  it.each([0, 300, 1800])("sends a grace period of %d seconds", async (gracePeriodSeconds) => {
+    const http = await client(() => (gracePeriodSeconds === 0 ? 204 : 202));
+
+    await expect(
+      deleteCodeSandboxGroup(http, "abc:e:42", { gracePeriodSeconds }),
+    ).resolves.toBeUndefined();
+    expect(requests).toEqual([
+      {
+        method: "DELETE",
+        url: `/code/sandbox-groups/abc%3Ae%3A42?gracePeriodSeconds=${gracePeriodSeconds}`,
+      },
+    ]);
+  });
+
+  it("repeats the delete on a 503, since a repeated delete is safe", async () => {
+    const http = await client((attempt) => (attempt === 1 ? 503 : 202));
+
+    await expect(
+      deleteCodeSandboxGroup(http, "abc:e:42", { gracePeriodSeconds: 300 }),
+    ).resolves.toBeUndefined();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("sends the grace period as it is and throws the error of the service that refuses it", async () => {
+    const http = await client(() => 400);
+
+    const error: unknown = await deleteCodeSandboxGroup(http, "abc:e:42", {
+      gracePeriodSeconds: 1.5,
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SandboxServiceError);
+    expect(error).toMatchObject({ status: 400, message: "failed" });
+    expect(requests).toEqual([
+      { method: "DELETE", url: "/code/sandbox-groups/abc%3Ae%3A42?gracePeriodSeconds=1.5" },
+    ]);
+  });
+
+  it("throws on a 404, which only a service without the route answers", async () => {
+    const http = await client(() => 404);
+
+    await expect(deleteCodeSandboxGroup(http, "abc:e:42")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("fails after the request timeout when the service does not answer", async () => {
+    const silent = await startSilentServer();
+    server = silent;
+    const http = new HttpClient(silent.baseUrl, "key", { attempts: 1, baseDelayMs: 0 }, 30);
+
+    await expect(deleteCodeSandboxGroup(http, "abc:e:42")).rejects.toBeInstanceOf(
+      RequestTimeoutError,
+    );
+    expect(silent.hits()).toBe(2);
   });
 });
 
