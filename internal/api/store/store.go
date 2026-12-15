@@ -151,6 +151,7 @@ type SandboxRecord struct {
 	IdleTimeoutMs         int64  // Code sandboxes: 0 = not set
 	MaxAgeMs              int64  // Code sandboxes: 0 = not set
 	DrainingSince         int64  // Unix seconds the sandbox started draining; 0 = not draining
+	DrainDeadline         int64  // Unix seconds from which the service deletes the draining sandbox; 0 = not draining
 	// Volumes is the JSON of the volumes the create asked for and whether the
 	// sandbox has each, "" for none.
 	Volumes string
@@ -281,6 +282,7 @@ func scanRecord(row scanner) (*SandboxRecord, error) {
 		&record.IdleTimeoutMs,
 		&record.MaxAgeMs,
 		&record.DrainingSince,
+		&record.DrainDeadline,
 		&record.Volumes,
 	)
 	if err != nil {

@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS sandboxes (
 	idle_timeout_ms           BIGINT NOT NULL DEFAULT 0,
 	max_age_ms                BIGINT NOT NULL DEFAULT 0,
 	draining_since            BIGINT NOT NULL DEFAULT 0,
+	drain_deadline            BIGINT NOT NULL DEFAULT 0,
 	volumes                   JSONB NOT NULL DEFAULT '[]'::jsonb CONSTRAINT sandboxes_volumes_array_check CHECK (jsonb_typeof(volumes) = 'array')
 );
 CREATE INDEX IF NOT EXISTS sandboxes_idle_reap_idx
@@ -83,6 +84,7 @@ const postgresAddCodeSandboxCols = `ALTER TABLE sandboxes
 	ADD COLUMN IF NOT EXISTS idle_timeout_ms BIGINT NOT NULL DEFAULT 0,
 	ADD COLUMN IF NOT EXISTS max_age_ms BIGINT NOT NULL DEFAULT 0,
 	ADD COLUMN IF NOT EXISTS draining_since BIGINT NOT NULL DEFAULT 0,
+	ADD COLUMN IF NOT EXISTS drain_deadline BIGINT NOT NULL DEFAULT 0,
 	ADD COLUMN IF NOT EXISTS volumes JSONB NOT NULL DEFAULT '[]'::jsonb CONSTRAINT sandboxes_volumes_array_check CHECK (jsonb_typeof(volumes) = 'array')`
 
 // Runs after postgresAddCodeSandboxCols, so existing tables get the comments too.
@@ -94,6 +96,7 @@ COMMENT ON COLUMN sandboxes.options_hash IS 'Code sandboxes: hash of the options
 COMMENT ON COLUMN sandboxes.idle_timeout_ms IS 'Code sandboxes: delete after this many milliseconds without activity. 0 = not set';
 COMMENT ON COLUMN sandboxes.max_age_ms IS 'Code sandboxes: drain this many milliseconds after creation. 0 = not set';
 COMMENT ON COLUMN sandboxes.draining_since IS 'Unix seconds when the sandbox started draining. 0 = not draining';
+COMMENT ON COLUMN sandboxes.drain_deadline IS 'Unix seconds from which the service deletes the draining sandbox. 0 = not draining';
 COMMENT ON COLUMN sandboxes.volumes IS 'JSON array of the volumes the create asked for and whether the sandbox has each. [] for none';
 `
 

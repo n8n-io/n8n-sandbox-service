@@ -13,7 +13,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-const sqliteSandboxCols = `id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip, daemon_port, runner_id, runner_http_base_url, runner_control_grpc_addr, tenant_id, ephemeral, egress, kind, name, group_key, options_hash, idle_timeout_ms, max_age_ms, draining_since, volumes`
+const sqliteSandboxCols = `id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip, daemon_port, runner_id, runner_http_base_url, runner_control_grpc_addr, tenant_id, ephemeral, egress, kind, name, group_key, options_hash, idle_timeout_ms, max_age_ms, draining_since, drain_deadline, volumes`
 
 type sqliteExecer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
@@ -24,7 +24,7 @@ func (s *SQLiteStore) insertSandbox(executor sqliteExecer, record *SandboxRecord
 		INSERT INTO sandboxes
 			(` + sqliteSandboxCols + `)
 		VALUES
-			(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	_, err := executor.ExecContext(context.Background(), query,
 		record.ID,
@@ -48,6 +48,7 @@ func (s *SQLiteStore) insertSandbox(executor sqliteExecer, record *SandboxRecord
 		record.IdleTimeoutMs,
 		record.MaxAgeMs,
 		record.DrainingSince,
+		record.DrainDeadline,
 		record.Volumes,
 	)
 	if isSQLiteCodeNameConflict(err) {

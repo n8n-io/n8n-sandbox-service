@@ -44,6 +44,8 @@ const sqliteAddMaxAgeMsCol = `ALTER TABLE sandboxes ADD COLUMN max_age_ms INTEGE
 
 const sqliteAddDrainingSinceCol = `ALTER TABLE sandboxes ADD COLUMN draining_since INTEGER NOT NULL DEFAULT 0`
 
+const sqliteAddDrainDeadlineCol = `ALTER TABLE sandboxes ADD COLUMN drain_deadline INTEGER NOT NULL DEFAULT 0`
+
 const sqliteAddVolumesCol = `ALTER TABLE sandboxes ADD COLUMN volumes TEXT NOT NULL DEFAULT '' CHECK (volumes = '' OR (json_valid(volumes) AND json_type(volumes) = 'array'))`
 
 // GROUP is a reserved word in SQL, so the column is group_key.

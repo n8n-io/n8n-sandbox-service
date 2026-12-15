@@ -247,7 +247,7 @@ func TestCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	if _, err := sqlite.db.Exec(`DROP INDEX sandboxes_group_idx`); err != nil {
 		t.Fatalf("drop group index: %v", err)
 	}
-	for _, col := range []string{"kind", "name", "group_key", "options_hash", "idle_timeout_ms", "max_age_ms", "draining_since"} {
+	for _, col := range []string{"kind", "name", "group_key", "options_hash", "idle_timeout_ms", "max_age_ms", "draining_since", "drain_deadline"} {
 		if _, err := sqlite.db.Exec(`ALTER TABLE sandboxes DROP COLUMN ` + col); err != nil {
 			t.Fatalf("drop %s column: %v", col, err)
 		}
@@ -270,7 +270,7 @@ func TestCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 		t.Fatalf("get legacy row: got=%v err=%v", got, err)
 	}
 	if got.Kind != KindGeneral || got.Name != "" || got.Group != "" || got.OptionsHash != "" ||
-		got.IdleTimeoutMs != 0 || got.MaxAgeMs != 0 || got.DrainingSince != 0 {
+		got.IdleTimeoutMs != 0 || got.MaxAgeMs != 0 || got.DrainingSince != 0 || got.DrainDeadline != 0 {
 		t.Fatalf("legacy row: %+v, want general kind and zero code sandbox fields", got)
 	}
 	// The migration also brings back the name index and the column checks.
@@ -356,10 +356,13 @@ func testCodeSandboxNames(t *testing.T, sandboxStore SandboxStore, tenantA, tena
 
 	// A draining sandbox frees its name, and the lookup skips it.
 	draining := code(tenantA, "n3")
-	draining.DrainingSince = now
+	draining.DrainingSince, draining.DrainDeadline = now, now+60
 	drained, err := create(draining)
 	if err != nil {
 		t.Fatalf("create draining code sandbox: %v", err)
+	}
+	if got, err := sandboxStore.GetAnyKind(drained.ID); err != nil || got == nil || *got != *drained {
+		t.Fatalf("Get(draining): %+v err=%v, want %+v", got, err, drained)
 	}
 	if got, err := sandboxStore.GetCodeSandboxByName(tenantA, "n3"); err != nil || got != nil {
 		t.Fatalf("GetCodeSandboxByName(draining only): %+v err=%v, want nil", got, err)
