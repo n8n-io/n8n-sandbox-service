@@ -1021,16 +1021,23 @@ curl -X GET http://localhost:8080/code/sandboxes/SANDBOX_ID/tasks/t_1/outputs/re
 
 ### DELETE /code/sandboxes/{id}
 
-Delete a code sandbox. This stops all its tasks. When the response of an open task request has started, its event stream stops without a `done` or `error` event. When it has not started, the request gets an error status, for example `503` or `404`.
+Delete a code sandbox, at once or after a grace period.
 
-**Response:** `204 No Content`
+**Query Parameters:**
+- `gracePeriodSeconds` (optional) — the time that the running tasks get to finish, with the rules of the [delete of a group](#delete-codesandbox-groupsgroup): a whole number from `0` to `1800`. Left out means `0`
 
-**Errors:** `400` invalid id, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, `502` the runner did not delete the sandbox (the sandbox stays, retry)
+With `0`, the service deletes the sandbox before it answers, also when it is draining. This stops all its tasks. When the response of an open task request has started, its event stream stops without a `done` or `error` event. When it has not started, the request gets an error status, for example `503` or `404`.
+
+Above `0`, the service makes the sandbox draining and answers at once. The sandbox then does what a draining sandbox of the [delete of a group](#delete-codesandbox-groupsgroup) does. A sandbox that is already draining keeps its first grace period.
+
+**Response:** `204 No Content` with `0`, when the sandbox is deleted. `202 Accepted` with no body above `0`, when the sandbox is draining. That response does not wait for its tasks.
+
+**Errors:** `400` invalid id or query, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, `500` the service could not read the sandbox, make it draining or delete it (retry), `502` the runner did not delete the sandbox (the sandbox stays, retry)
 
 **Example:**
 
 ```bash
-curl -X DELETE http://localhost:8080/code/sandboxes/SANDBOX_ID \
+curl -X DELETE "http://localhost:8080/code/sandboxes/SANDBOX_ID?gracePeriodSeconds=300" \
   -H "X-Api-Key: YOUR_API_KEY"
 ```
 

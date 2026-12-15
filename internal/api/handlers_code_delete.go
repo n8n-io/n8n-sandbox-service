@@ -17,9 +17,17 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/obs"
 )
 
-// handleDeleteCodeSandbox handles DELETE /code/sandboxes/{id}. It deletes the
-// sandbox, draining or not, and stops all its tasks.
-func handleDeleteCodeSandbox(sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder) http.HandlerFunc {
+// codeDeleteStore is the store of the route that deletes a code sandbox by
+// id.
+type codeDeleteStore interface {
+	codeSandboxStore
+	SetCodeSandboxDraining(ctx context.Context, id string, drainingSince, drainDeadline int64) ([]*store.SandboxRecord, error)
+}
+
+// handleDeleteCodeSandbox handles DELETE /code/sandboxes/{id}. With no grace
+// period, it deletes the sandbox, draining or not, and stops all its tasks.
+// With a grace period, it makes the sandbox draining and answers 202.
+func handleDeleteCodeSandbox(sandboxStore codeDeleteStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, drainer *CodeDrainer) http.HandlerFunc {
 	return func(writer http.ResponseWriter, request *http.Request) {
 		success := false
 		defer func() { mrec.ObserveSandboxOp(metrics.OpDelete, success) }()
@@ -30,6 +38,15 @@ func handleDeleteCodeSandbox(sandboxStore codeSandboxStore, reg registry.RunnerR
 			return
 		}
 		obs.FieldsFrom(request.Context()).Add("sandbox_id", id)
+
+		gracePeriod, ok := parseGracePeriodQuery(writer, request)
+		if !ok {
+			return
+		}
+		if gracePeriod > 0 {
+			success = drainCodeSandbox(writer, request, sandboxStore, drainer, mrec, id, gracePeriod)
+			return
+		}
 
 		deleted, err := deleteCodeSandbox(request.Context(), sandboxStore, reg, cfg, id, func(rec *store.SandboxRecord) bool {
 			return canAccessSandbox(request, rec)
@@ -48,6 +65,49 @@ func handleDeleteCodeSandbox(sandboxStore codeSandboxStore, reg registry.RunnerR
 		writer.WriteHeader(http.StatusNoContent)
 		success = true
 	}
+}
+
+// drainCodeSandbox makes the code sandbox id draining for gracePeriod, starts
+// its drain job and answers 202. It does not wait for its tasks. A sandbox
+// that is already draining keeps its drain deadline and gets no new job. The
+// answer is 404 for a sandbox that does not exist or that the caller cannot
+// access. It reports whether it answered 202.
+func drainCodeSandbox(writer http.ResponseWriter, request *http.Request, sandboxStore codeDeleteStore, drainer *CodeDrainer, mrec *metrics.APIRecorder, id string, gracePeriod time.Duration) bool {
+	rec, err := sandboxStore.GetCodeSandbox(id)
+	if err != nil {
+		slog.ErrorContext(request.Context(), "read code sandbox failed", "error", err)
+		writeError(writer, http.StatusInternalServerError, "failed to read the sandbox")
+		return false
+	}
+	if rec == nil || !canAccessSandbox(request, rec) {
+		// The same 404 for missing and inaccessible sandboxes, so a
+		// tenant cannot find the sandboxes of other tenants.
+		writeError(writer, http.StatusNotFound, "sandbox not found")
+		return false
+	}
+	madeDraining, err := makeSandboxDraining(request.Context(), sandboxStore, id, gracePeriod)
+	if err != nil {
+		slog.ErrorContext(request.Context(), "drain code sandbox failed", "error", err)
+		writeError(writer, http.StatusInternalServerError, "failed to drain the sandbox")
+		return false
+	}
+	mrec.ObserveCodeDrainsStarted(len(madeDraining))
+	startDrainJobs(drainer, madeDraining)
+	writer.WriteHeader(http.StatusAccepted)
+	return true
+}
+
+// makeSandboxDraining makes the code sandbox id draining from now, with the
+// drain deadline of gracePeriod. It returns the sandboxes that it made
+// draining: that sandbox, or none when it is already draining or no longer
+// exists. It goes on when ctx is cancelled, because a sandbox that it makes
+// draining and does not return gets no drain job. It stops after
+// codeDrainStoreTimeout.
+func makeSandboxDraining(ctx context.Context, sandboxStore codeDeleteStore, id string, gracePeriod time.Duration) ([]*store.SandboxRecord, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), codeDrainStoreTimeout)
+	defer cancel()
+	now := time.Now()
+	return sandboxStore.SetCodeSandboxDraining(ctx, id, now.Unix(), drainDeadline(now, gracePeriod))
 }
 
 // handleDeleteCodeSandboxByName handles DELETE /code/sandboxes/names/{name}.
