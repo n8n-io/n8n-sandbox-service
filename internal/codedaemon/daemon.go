@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/n8n-io/sandbox-service/internal/daemontoken"
 )
 
 // Daemon serves runner requests over HTTP inside the sandbox.
@@ -42,8 +44,24 @@ func New(cfg Config) *Daemon {
 	}
 }
 
-// Handler registers the runner's routes and applies the client source guard by default.
+// Handler serves the runner's routes. With cfg.Token set, it first requires
+// that token on every route.
 func (d *Daemon) Handler() http.Handler {
+	routes := d.sourceGuardedRoutes()
+	if d.cfg.Token == "" {
+		return routes
+	}
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if !daemontoken.IsAuthorized(request, d.cfg.Token) {
+			rejectAdmission(writer, request, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		routes.ServeHTTP(writer, request)
+	})
+}
+
+// sourceGuardedRoutes registers the runner's routes and applies the client source guard by default.
+func (d *Daemon) sourceGuardedRoutes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) {
 		if !d.supervisor.isHealthy() {

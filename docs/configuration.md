@@ -226,6 +226,7 @@ These variables are set inside each sandbox container and are typically baked in
 | Variable | Default | Description |
 | --- | --- | --- |
 | `SANDBOX_DAEMON_LOG_LEVEL` | `info` | Minimum log severity (`debug`, `info`, `warn`, `error`; case-insensitive) |
+| `SANDBOX_DAEMON_TOKEN` | unset | When set and not empty, every route requires `Authorization: Bearer <token>`. Removed from the daemon's environment at startup. No runtime sets it today |
 | `SANDBOX_EXEC_MAX_EVENT_BYTES` | `16777216` | Max bytes of event history retained per execution (16 MiB); must be positive |
 | `SANDBOX_EXEC_RETAIN` | `10m` | Duration to retain completed executions (Go [`time.ParseDuration`](https://pkg.go.dev/time#ParseDuration) syntax, e.g. `10m`, `1h`); must be positive |
 
@@ -237,6 +238,7 @@ The `code-daemon` runs inside a code sandbox and is reached only by the runner. 
 | --- | --- | --- |
 | `CODE_DAEMON_LOG_LEVEL` | `info` | Minimum log severity (`debug`, `info`, `warn`, `error`; case-insensitive) |
 | `CODE_DAEMON_LISTEN_ADDR` | `:8081` | Listen address |
+| `SANDBOX_DAEMON_TOKEN` | unset | As for the daemon: when set and not empty, every route requires `Authorization: Bearer <token>`, before the peer check |
 | `CODE_DAEMON_MAX_CONCURRENCY` | `1` | Number of lanes (`1`–`32`). A lane runs one task, from upload to completion. The runner starts each code sandbox with `1`, whatever the image sets |
 | `CODE_DAEMON_ALLOW_LOCAL_CLIENTS` | `false` | Accept peers from inside the sandbox. Local development only |
 | `CODE_DAEMON_WORK_DIR` | `/work` | Parent of the task directories and working directory of the runtime. Created with mode `0700` if missing |

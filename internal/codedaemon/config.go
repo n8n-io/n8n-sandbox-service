@@ -31,6 +31,8 @@ type Config struct {
 	// the sandbox. Only for debugging and local development.
 	AllowLocalClients bool
 	MaxConcurrency    int // Number of lanes. Each running or uploading task holds one.
+	// Token, when not empty, is the bearer token every request must carry.
+	Token string
 
 	WorkDir        string   // root for task directories and the runtime's working directory
 	RuntimeCommand []string // executable followed by its arguments, from the runtime registry

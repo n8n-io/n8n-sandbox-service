@@ -421,6 +421,7 @@ func TestProxyHandlersForwardOnlyContentTypeToDaemon(t *testing.T) {
 			req.Header.Set("X-Api-Key", "fleet-runner-key")
 			req.Header.Set("X-Forwarded-For", "203.0.113.7")
 			req.Header.Set("X-Injected", "1")
+			req.Header.Set("Authorization", "Bearer caller-token")
 			req.Header.Set("Traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
 			// Trailers only travel on a chunked body.
 			req.ContentLength = -1

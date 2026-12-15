@@ -1,6 +1,7 @@
 // Package daemon is the HTTP server inside every sandbox. It runs as an ordinary
 // process in a Docker container and as PID 1 in a Firecracker microVM, and
-// authenticates nobody: only the runner can reach its port.
+// authenticates nobody unless it is given a token (see daemontoken): otherwise
+// only the runner can reach its port.
 package daemon
 
 import (
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/n8n-io/sandbox-service/internal/daemon/volumedrives"
+	"github.com/n8n-io/sandbox-service/internal/daemontoken"
 	"github.com/n8n-io/sandbox-service/internal/safetar"
 )
 
@@ -66,6 +68,8 @@ type Handler struct {
 	mux  *http.ServeMux
 	em   *ExecManager
 	euid func() int
+	// token, when not empty, is the bearer token every request must carry.
+	token string
 
 	// volumes is set only in a daemon started as root, which keeps root for the
 	// runner's one volume mount request (see mountVolumes).
@@ -76,6 +80,10 @@ type Handler struct {
 }
 
 func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	if !daemontoken.IsAuthorized(request, h.token) {
+		writeError(writer, http.StatusUnauthorized, "unauthorized")
+		return
+	}
 	if !h.readyToServe(request) {
 		writeError(writer, http.StatusServiceUnavailable, "waiting for the runner's volume mount request")
 		return
@@ -106,9 +114,11 @@ func (h *Handler) Close() {
 	h.em.Close()
 }
 
-// Run serves the daemon HTTP API until SIGTERM/SIGINT is received.
-func Run(listenAddr string, cfg ExecConfig) error {
+// Run serves the daemon HTTP API until SIGTERM/SIGINT is received. A token that
+// is not empty must be sent as a bearer token with every request.
+func Run(listenAddr string, cfg ExecConfig, token string) error {
 	handler := NewHandler(cfg)
+	handler.token = token
 	defer handler.Close()
 
 	srv := &http.Server{
