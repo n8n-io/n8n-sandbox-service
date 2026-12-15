@@ -81,6 +81,7 @@ func NewGatewayRouter(sandboxStore store.SandboxStore, cfg *config.APIConfig, re
 		mux.HandleFunc("POST /code/sandboxes", limitTenant(handleCreateCodeSandbox(sandboxStore, sandboxStore, reg, cfg, rec, quota, &singleflight.Group{}, attacher)))
 		mux.HandleFunc("DELETE /code/sandboxes/{id}", handleDeleteCodeSandbox(sandboxStore, reg, cfg, rec))
 		mux.HandleFunc("DELETE /code/sandboxes/names/{name}", handleDeleteCodeSandboxByName(sandboxStore, reg, cfg, rec))
+		mux.HandleFunc("DELETE /code/sandbox-groups/{group}", handleDeleteCodeSandboxGroup(sandboxStore, reg, cfg, rec, options.codeDrainer))
 	}
 
 	mux.HandleFunc("GET /admin/tenants", handleListTenants(sandboxStore))
