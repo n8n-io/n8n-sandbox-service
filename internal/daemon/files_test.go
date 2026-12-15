@@ -349,7 +349,7 @@ func TestHandleFileArchiveChecksGzipFooter(t *testing.T) {
 func TestHandleFileArchiveRefusesSparseFiles(t *testing.T) {
 	target := tempBaseDir(t)
 
-	_, err := HandleFileArchive(target, bytes.NewReader(sparseTar(t, "sparse.bin", 1<<30)))
+	_, err := HandleFileArchive(target, bytes.NewReader(sparseTar(t, "sparse.bin", 1<<30))) // 1 GiB
 	if err == nil || !strings.Contains(err.Error(), "sparse files are not allowed") {
 		t.Fatalf("expected the sparse file to be refused, got %v", err)
 	}

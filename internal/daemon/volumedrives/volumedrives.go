@@ -23,7 +23,7 @@ import (
 const (
 	// MaxRequestBytes bounds a mount request body. It fits volume.MaxDrives
 	// volumes with the longest paths, even with every path byte JSON-escaped.
-	MaxRequestBytes = 32 << 10
+	MaxRequestBytes = 32 << 10 // 32 KiB
 
 	sectorBytes = 512
 
@@ -116,7 +116,7 @@ type Answer struct {
 }
 
 // MaxAnswerBytes bounds an Answer.
-const MaxAnswerBytes = 4 << 10
+const MaxAnswerBytes = 4 << 10 // 4 KiB
 
 // ParseAnswer decodes the answer to a mount request with volumes,
 // {"volumes":[...]}, and checks it against the request: one outcome per

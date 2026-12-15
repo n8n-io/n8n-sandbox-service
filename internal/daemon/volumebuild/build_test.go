@@ -256,7 +256,7 @@ func TestRunMapsEachFailureToItsReason(t *testing.T) {
 	conflict := buildTar(t, tarFile("a", "x"), tarFile("a/b", "y"))
 	hardLink := buildTar(t, tarFile("a", "x"), tarHardLink("b", "a"))
 	// Small on the tar drive, a megabyte more than counted once inflated.
-	inflating := gzipped(t, append(slices.Clone(good), make([]byte, 1<<20)...))
+	inflating := gzipped(t, append(slices.Clone(good), make([]byte, 1<<20)...)) // 1 MiB
 	longPath := buildTar(t, tarDir(strings.Repeat("d/", 2048)))
 
 	tests := []struct {

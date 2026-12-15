@@ -71,7 +71,7 @@ type VolumeImage struct {
 }
 
 // volumeChunkBytes is far below gRPC's 4 MiB message limit.
-const volumeChunkBytes = 1 << 20
+const volumeChunkBytes = 1 << 20 // 1 MiB
 
 // BuildVolume calls SandboxControl.BuildVolume and closes the connection. It
 // sends the header and the tar, and writes the image to image as it arrives.

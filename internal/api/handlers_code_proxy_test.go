@@ -36,7 +36,7 @@ func newCodeProxyTestGateway(t *testing.T) (http.Handler, store.SandboxStore, *A
 
 	cfg := idleSweepConfig()
 	cfg.APIKeys = map[string]struct{}{"admin-key": {}}
-	cfg.MaxFileBytes = 1 << 20
+	cfg.MaxFileBytes = 1 << 20 // 1 MiB
 	cfg.MaxTaskInputBytes = codeProxyMaxTaskInput
 	cfg.DefaultMaxSandboxes = 50
 	cfg.SandboxKinds = generalAndCodeKinds

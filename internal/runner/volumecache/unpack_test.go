@@ -142,7 +142,7 @@ func treeSize(t *testing.T, dir string) room {
 func TestAcquireUnpacksATar(t *testing.T) {
 	for name, gzipped := range map[string]bool{"plain": false, "gzip": true} {
 		t.Run(name, func(t *testing.T) {
-			cache, rec := newTestCache(t, 1<<30)
+			cache, rec := newTestCache(t, 1<<30) // 1 GiB
 			srv := serve(t, buildTar(t, gzipped,
 				tarEntry{name: "data/hello.txt", content: "hello", mode: 0o600},
 				tarEntry{name: "bin/run.sh", content: "#!/bin/sh\necho ok\n", mode: 0o4750},
@@ -205,7 +205,7 @@ func TestAcquireUnpacksATar(t *testing.T) {
 // Two sandboxes share one tree, and Acquires that wait together download and
 // unpack once.
 func TestConcurrentAcquiresUnpackOnce(t *testing.T) {
-	cache, rec := newTestCache(t, 1<<30)
+	cache, rec := newTestCache(t, 1<<30) // 1 GiB
 	srv := serve(t, buildTar(t, true, tarEntry{name: "a", content: "shared"}), true)
 	key := tarKey(srv.data)
 	src := srv.tarSource(t)
@@ -241,7 +241,7 @@ func TestConcurrentAcquiresUnpackOnce(t *testing.T) {
 
 // The same bytes as an image and as a tar are two entries.
 func TestAcquireKeepsKindsApart(t *testing.T) {
-	cache, _ := newTestCache(t, 1<<30)
+	cache, _ := newTestCache(t, 1<<30) // 1 GiB
 	srv := serve(t, buildTar(t, false, tarEntry{name: "a", content: "x"}), false)
 	image := srv.acquire(t, cache, "sandbox-a")
 	tree := srv.acquireTar(t, cache, "sandbox-a")
@@ -299,13 +299,13 @@ func TestUnpackFailureLeavesNothing(t *testing.T) {
 			want:   safetar.ErrTooLarge,
 		},
 		"more decompressed than counted": {
-			data:   buildTar(t, true, tarEntry{name: secretName, content: strings.Repeat("z", 64<<10)}),
+			data:   buildTar(t, true, tarEntry{name: secretName, content: strings.Repeat("z", 64<<10)}), // 64 KiB
 			counts: counted(func(counts *volume.TarCounts) { counts.DecompressedBytes = counts.ContentBytes }),
 			want:   safetar.ErrTooLarge,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			cache, rec := newTestCache(t, 1<<30)
+			cache, rec := newTestCache(t, 1<<30) // 1 GiB
 			srv := serve(t, tt.data, false)
 			src := srv.source()
 			src.Tar = tt.counts(t, tt.data)
@@ -381,7 +381,7 @@ func TestRoomForIsWhatTheAPICounts(t *testing.T) {
 // The room a tar fetch sets aside covers the tar and its tree at once, and
 // a fetch that can't have it is refused before it downloads.
 func TestTarFetchHoldsRoomForTheTarAndItsTree(t *testing.T) {
-	cache, rec := newTestCache(t, 1<<30)
+	cache, rec := newTestCache(t, 1<<30) // 1 GiB
 	srv := serve(t, buildTar(t, false, tarEntry{name: "a", content: "x"}), true)
 	src := srv.tarSource(t)
 	need := roomFor(tarKey(srv.data), src)
@@ -393,7 +393,7 @@ func TestTarFetchHoldsRoomForTheTarAndItsTree(t *testing.T) {
 	if _, err := srv.fetchTar(t, cache, "sandbox-a"); err == nil || errors.Is(err, runnerruntime.ErrCapacityExhausted) {
 		t.Fatalf("Acquire() of a tar whose unpack can't fit the budget = %v, want a refusal no other runner would lift", err)
 	}
-	cache.setMaxBytes(1 << 30)
+	cache.setMaxBytes(1 << 30) // 1 GiB
 	done := make(chan error, 1)
 	go func() { _, err := srv.fetchTar(t, cache, "sandbox-a"); done <- err }()
 	waitFor(t, "the download to start", func() bool { return srv.hits.Load() == 1 })
@@ -411,7 +411,7 @@ func TestTarFetchHoldsRoomForTheTarAndItsTree(t *testing.T) {
 // inodes as for bytes, and is refused like a full runner when that is not
 // enough. A filesystem that reports no inodes is not checked.
 func TestFetchKeepsTheInodeFloor(t *testing.T) {
-	cache, rec := newTestCache(t, 1<<30)
+	cache, rec := newTestCache(t, 1<<30) // 1 GiB
 	older := serve(t, buildTar(t, false, tarEntry{name: "a/b/c", content: "x"}), false)
 	olderPath := older.acquireTar(t, cache, "sandbox-a")
 	fresh := serve(t, buildTar(t, false, tarEntry{name: "d", content: "y"}), false)
@@ -423,7 +423,7 @@ func TestFetchKeepsTheInodeFloor(t *testing.T) {
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
 		cache.diskSpace = func(string) (diskSpace, error) {
-			return diskSpace{free: 1 << 40, total: 2 << 40, freeInodes: free, totalInodes: totalInodes}, nil
+			return diskSpace{free: 1 << 40, total: 2 << 40, freeInodes: free, totalInodes: totalInodes}, nil // 1 TiB free, 2 TiB total
 		}
 	}
 	setInodes(floor + need.inodes - 1)
@@ -438,15 +438,15 @@ func TestFetchKeepsTheInodeFloor(t *testing.T) {
 	wantGone(t, olderPath)
 	wantEvictions(t, rec, 1)
 
-	cache.setDisk(1<<40, 2<<40)
+	cache.setDisk(1<<40, 2<<40) // 1 TiB free, 2 TiB total
 	serve(t, buildTar(t, false, tarEntry{name: "e", content: "z"}), false).acquireTar(t, cache, "sandbox-c")
 }
 
 // An evicted entry counts in the budget until its fetch has removed it, so
 // another fetch can't take the same room while it is still on disk.
 func TestEvictedBytesCountUntilRemoved(t *testing.T) {
-	cache, _ := newTestCache(t, 1<<30)
-	srv := serve(t, randomBytes(t, 64<<10), false)
+	cache, _ := newTestCache(t, 1<<30)             // 1 GiB
+	srv := serve(t, randomBytes(t, 64<<10), false) // 64 KiB
 	path := srv.acquire(t, cache, "sandbox-a")
 	cache.Release(keyFor(srv.data), "sandbox-a")
 	used := cache.usedBytes()
@@ -474,7 +474,7 @@ func TestEvictedBytesStayCountedWhenRemovalFails(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root removes the read-only directory anyway")
 	}
-	cache, rec := newTestCache(t, 1<<30)
+	cache, rec := newTestCache(t, 1<<30) // 1 GiB
 	stuck := serve(t, buildTar(t, false, tarEntry{name: "locked/file", content: strings.Repeat("x", 8192)}), false)
 	stuckPath := stuck.acquireTar(t, cache, "sandbox-a")
 	cache.Release(tarKey(stuck.data), "sandbox-a")
@@ -532,7 +532,7 @@ func wantKept(t *testing.T, dir, file string) {
 // Eviction removes a tree's links, not what they point at.
 func TestEvictionRemovesTreesWithoutFollowingLinks(t *testing.T) {
 	dir, file := outsideTarget(t)
-	cache, rec := newTestCache(t, 1<<30)
+	cache, rec := newTestCache(t, 1<<30) // 1 GiB
 	linking := serve(t, linkingTar(t, dir, file), false)
 	treePath := linking.acquireTar(t, cache, "sandbox-a")
 	cache.Release(tarKey(linking.data), "sandbox-a")
@@ -582,7 +582,7 @@ func TestUnpackTakesTheLongestPaths(t *testing.T) {
 	if len(long) != 4090 {
 		t.Fatalf("test path is %d bytes, want 4090", len(long))
 	}
-	cache, rec := newTestCache(t, 1<<30)
+	cache, rec := newTestCache(t, 1<<30) // 1 GiB
 	srv := serve(t, buildTar(t, false, tarEntry{name: long, content: "deep", mode: 0o600}), false)
 
 	path := srv.acquireTar(t, cache, "sandbox-a")
@@ -621,7 +621,7 @@ func TestSettleTreeStopsWithItsContext(t *testing.T) {
 // An object larger than the budget is refused before its room is summed,
 // which could overflow.
 func TestAcquireRefusesAHugeTarWithoutOverflow(t *testing.T) {
-	cache, rec := newTestCache(t, 1<<30)
+	cache, rec := newTestCache(t, 1<<30) // 1 GiB
 	srv := serve(t, buildTar(t, false, tarEntry{name: "a", content: "x"}), false)
 	src := srv.tarSource(t)
 	src.Size = math.MaxInt64

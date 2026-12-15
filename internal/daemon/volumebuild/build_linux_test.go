@@ -324,7 +324,7 @@ func TestRealBuildWritesTheTarIntoAnImage(t *testing.T) {
 }
 
 func TestRealBuildFitsTheSizedDrive(t *testing.T) {
-	const mib = 1 << 20
+	const mib = 1 << 20 // 1 MiB
 	longName := strings.Repeat("n", 239)
 	tests := map[string]func(add func(tarEntry), large func(name string, size int64)){
 		"one empty file": func(add func(tarEntry), _ func(string, int64)) {
@@ -439,7 +439,7 @@ func TestRealBuildFailures(t *testing.T) {
 		return entries
 	}
 	megabytes := func(count int) tarEntry {
-		return tarFile("content.bin", strings.Repeat("c", count<<20))
+		return tarFile("content.bin", strings.Repeat("c", count<<20)) // count MiB in bytes
 	}
 
 	tests := []struct {
@@ -452,7 +452,7 @@ func TestRealBuildFailures(t *testing.T) {
 	}{
 		{name: "hard link", entries: []tarEntry{tarFile("a", "x"), tarHardLink("b", "a")},
 			change: func(params *Params) { params.Entries, params.ContentBytes = 2, 1 }, want: ReasonTar},
-		{name: "output drive too small", entries: []tarEntry{megabytes(8)}, outputBytes: 4 << 20, want: ReasonNoSpace},
+		{name: "output drive too small", entries: []tarEntry{megabytes(8)}, outputBytes: 4 << 20, want: ReasonNoSpace}, // 4 MiB
 		{name: "too few inodes", entries: hundredFiles(), inodes: 16, want: ReasonNoSpace},
 		{name: "more entries than counted", entries: hundredFiles(), change: func(params *Params) { params.Entries-- }, want: ReasonTooLarge},
 		{name: "more content than counted", entries: []tarEntry{megabytes(1)}, change: func(params *Params) { params.ContentBytes-- }, want: ReasonTooLarge},

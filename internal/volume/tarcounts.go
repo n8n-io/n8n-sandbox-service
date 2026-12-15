@@ -10,8 +10,8 @@ import (
 // overflowing, the builder's included. Product limits are the API's and far
 // lower.
 const (
-	MaxTarBytes   = 1 << 40
-	MaxTarEntries = 1 << 28
+	MaxTarBytes   = 1 << 40 // 1 TiB
+	MaxTarEntries = 1 << 28 // 268435456 entries
 	// MaxTarDecompressedBytes has room for the most content with its headers
 	// and padding.
 	MaxTarDecompressedBytes = 4 * MaxTarBytes

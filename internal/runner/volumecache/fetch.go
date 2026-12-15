@@ -30,8 +30,8 @@ const (
 
 	// sparseBlock is the granularity at which all-zero data is left as a hole,
 	// the block size of ext4 and XFS.
-	sparseBlock = 4 << 10
-	copyBuffer  = 1 << 20
+	sparseBlock = 4 << 10 // 4 KiB
+	copyBuffer  = 1 << 20 // 1 MiB
 )
 
 var zeroBlock [sparseBlock]byte

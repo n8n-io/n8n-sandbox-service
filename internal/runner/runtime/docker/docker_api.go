@@ -27,12 +27,12 @@ const (
 	// largest response is the container list: ~2.5 KiB per container, so the
 	// default runner capacity of 1000 sandboxes is ~2.5 MiB. 16 MiB leaves
 	// about 6x headroom.
-	maxDockerAPIResponse = 16 << 20
+	maxDockerAPIResponse = 16 << 20 // 16 MiB
 	// maxDockerAPIErrorBody bounds how much of an error body is read for its
 	// message, and how much of any body is drained to reuse the connection.
 	// dockerd's errors are a one-line {"message": …}; 64 KiB is far above
 	// that while keeping a misbehaving peer from making us read much.
-	maxDockerAPIErrorBody = 64 << 10
+	maxDockerAPIErrorBody = 64 << 10 // 64 KiB
 )
 
 // dockerAPI talks to dockerd's REST API over its unix socket. It serves the

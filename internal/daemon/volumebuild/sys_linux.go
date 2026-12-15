@@ -50,7 +50,7 @@ func (linuxSys) Tar(device string, length int64) (io.ReadCloser, error) {
 	return struct {
 		io.Reader
 		io.Closer
-	}{io.LimitReader(bufio.NewReaderSize(file, 1<<20), length), file}, nil
+	}{io.LimitReader(bufio.NewReaderSize(file, 1<<20), length), file}, nil // 1 MiB
 }
 
 func (linuxSys) Format(device string, inodes int64) error {
@@ -134,7 +134,7 @@ func (linuxSys) Reboot() error {
 	return unix.Reboot(unix.LINUX_REBOOT_CMD_RESTART)
 }
 
-const maxToolOutputBytes = 4 << 10
+const maxToolOutputBytes = 4 << 10 // 4 KiB
 
 // toolOutput keeps the end of what a tool prints: init has little memory, and
 // e2fsck prints a line for every problem it finds.

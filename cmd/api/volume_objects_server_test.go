@@ -376,7 +376,7 @@ func TestVolumeObjectsServerFreesTheSlotOfAStalledHTTP2Connection(t *testing.T) 
 	const stallTimeout = 300 * time.Millisecond
 	env := startVolumeObjectsServer(t, 1, stallTimeout)
 	key := volumestore.Key{Scope: volume.SharedScope, ID: "large", Kind: volume.KindExt4}
-	const size = 32 << 20 // more than the socket buffers on both ends hold
+	const size = 32 << 20 // 32 MiB; more than the socket buffers on both ends hold
 	if _, err := env.store.Put(context.Background(), key, bytes.NewReader(make([]byte, size)), volumestore.PutOptions{MaxBytes: size}); err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +398,7 @@ func TestVolumeObjectsServerFreesTheSlotOfAStalledHTTP2Connection(t *testing.T) 
 	framer := http2.NewFramer(stalled, stalled)
 	framer.ReadMetaHeaders = hpack.NewDecoder(4096, nil)
 	// The largest windows, so that only the socket holds the server back.
-	const maxWindow = 1<<31 - 1
+	const maxWindow = 1<<31 - 1 // 2147483647
 	if err := framer.WriteSettings(http2.Setting{ID: http2.SettingInitialWindowSize, Val: maxWindow}); err != nil {
 		t.Fatal(err)
 	}

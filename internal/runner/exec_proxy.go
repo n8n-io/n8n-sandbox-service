@@ -21,7 +21,7 @@ import (
 
 const (
 	execMaxRetries       = 3
-	execMaxJSONBodyBytes = 1 << 20
+	execMaxJSONBodyBytes = 1 << 20 // 1 MiB
 	execRetryBaseBackoff = 50 * time.Millisecond
 )
 
@@ -138,7 +138,7 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 		}
 
 		for attempt := range execMaxRetries {
-			backoff := execRetryBaseBackoff << attempt
+			backoff := execRetryBaseBackoff << attempt // base backoff doubled for each attempt
 			select {
 			case <-request.Context().Done():
 				return

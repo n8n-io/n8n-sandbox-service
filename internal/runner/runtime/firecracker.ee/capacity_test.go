@@ -14,7 +14,7 @@ import (
 	fcnetwork "github.com/n8n-io/sandbox-service/internal/runner/runtime/firecracker.ee/network"
 )
 
-const gib = int64(1) << 30
+const gib = int64(1) << 30 // 1 GiB
 
 // setupCapacityHost points the runner at a temp snapshot dir and returns a fake
 // /proc/meminfo reporting memTotalBytes. With memMiB above 0 the dir holds a
@@ -111,7 +111,7 @@ func TestResolveCapacityNamesBadInputs(t *testing.T) {
 		{"non-numeric ratio", 64 * gib, 512, "lots", memoryRatioEnv},
 		{"NaN ratio", 64 * gib, 512, "NaN", memoryRatioEnv},
 		{"MemTotal at the reserve", 4 * gib, 512, "", "reserved"},
-		{"MemTotal below one guest", 4*gib + 100<<20, 512, "", "no room"},
+		{"MemTotal below one guest", 4*gib + 100<<20, 512, "", "no room"}, // 4 GiB + 100 MiB
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -143,7 +143,7 @@ func TestResolveCapacityNamesBadInputs(t *testing.T) {
 
 func TestResolveCapacityLimitedByStructuralCeilings(t *testing.T) {
 	// Large enough that the port range and MaxSlots bind before memory.
-	perSlot := int64(512<<20 + 64<<20)
+	perSlot := int64(512<<20 + 64<<20) // 576 MiB: 512 MiB guest + 64 MiB overhead
 	meminfo := setupCapacityHost(t, (int64(fcnetwork.MaxSlots)+1)*perSlot+4*gib, 512)
 	t.Setenv("SANDBOX_RUNNER_FIRECRACKER_PROXY_PORT_START", "60000")
 	if got, err := resolve(meminfo, false, 0); err != nil || got != 65535-60000+1 {

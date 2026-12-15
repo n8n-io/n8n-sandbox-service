@@ -69,7 +69,7 @@ type limitTestRunner struct {
 func newLimitTestRunner(t *testing.T, tune func(*config.Config)) *limitTestRunner {
 	t.Helper()
 	daemon := newBlockingDaemon(t)
-	cfg := &config.Config{APIKeys: map[string]struct{}{"k": {}}, MaxFileBytes: 1 << 20}
+	cfg := &config.Config{APIKeys: map[string]struct{}{"k": {}}, MaxFileBytes: 1 << 20} // 1 MiB
 	tune(cfg)
 	rec := metrics.NewRunnerRecorder(true)
 	return &limitTestRunner{router: NewRouter(&fakeRuntime{daemonURL: daemon.URL}, cfg, rec), daemon: daemon, rec: rec}
