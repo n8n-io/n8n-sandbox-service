@@ -110,6 +110,43 @@ func (d sqlDialect) changed(ctx context.Context, querier sqlQuerier, query strin
 	return rows > 0, nil
 }
 
+// changedSandboxes runs an update of sandboxes in a transaction and returns
+// the records of its RETURNING clause. The query has the placeholders of the
+// database.
+func (d sqlDialect) changedSandboxes(ctx context.Context, query string, args ...any) ([]*SandboxRecord, error) {
+	var records []*SandboxRecord
+	err := d.inTx(ctx, func(tx *sqlTx) error {
+		var err error
+		records, err = scanSandboxRecords(tx.QueryContext(ctx, query, args...))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return records, nil
+}
+
+// scanSandboxRecords returns the records of a sandbox query and closes rows.
+func scanSandboxRecords(rows *sql.Rows, err error) ([]*SandboxRecord, error) {
+	if err != nil {
+		return nil, fmt.Errorf("store: query sandboxes: %w", err)
+	}
+	defer rows.Close()
+
+	var records []*SandboxRecord
+	for rows.Next() {
+		rec, err := scanRecord(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: query sandboxes scan: %w", err)
+		}
+		records = append(records, rec)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: query sandboxes rows: %w", err)
+	}
+	return records, nil
+}
+
 // inTx runs work in a transaction, and commits it unless work returns an
 // error.
 func (d sqlDialect) inTx(ctx context.Context, work func(tx *sqlTx) error) error {
