@@ -1,0 +1,21 @@
+defaults:
+  on: [pull_request]
+  # Evaluate on forks too so CI can warn fork PRs; e2e-firecracker still skips forks.
+  forks: true
+  drafts: true
+
+filters:
+  e2e-firecracker:
+    paths:
+      - '**/*.ee*/**'
+      - '**/*.ee.*'
+      - 'e2e/infra/**'
+      - 'e2e/lib/**'
+      - 'e2e/run-firecracker*.sh'
+      - '.github/workflows/e2e-firecracker.yml'
+      - '.github/workflows/ci.yml'
+      - '.github/ci-filters/ci.yml'
+
+  e2e-tests:
+    paths:
+      - 'e2e/tests/**'

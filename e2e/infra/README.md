@@ -19,8 +19,9 @@ preflight, Firecracker/jailer, rootfs from `Dockerfile.sandbox` + CI `vmlinux`,
 golden snapshot). The Firecracker workflow runs on manual dispatch, on PRs
 labeled `e2e-firecracker`, as a job of `Service Release Validate` on every
 service release PR, and as a job of `CI` on every push to a PR into `main` that
-changes Firecracker code. `.github/scripts/firecracker-changes.sh` holds that
-rule. Each run boots two VMs for about 20 minutes. A PR from a fork gets a
+changes Firecracker code. `.github/ci-filters/ci.yml` (plus the
+`FIRECRACKER_ONLY` check on changed `e2e/tests/` files in
+`.github/workflows/ci.yml`) holds that rule. Each run boots two VMs for about 20 minutes. A PR from a fork gets a
 warning instead, because a fork has no secrets; a maintainer has to run the
 lane. For other changes, such as the daemon or `Dockerfile.sandbox`, add the
 label. The wrapper destroys the VMs on exit, and a separate step runs
