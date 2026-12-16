@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { SandboxServiceError, type CodeSandbox, type CodeTaskEvent } from '@n8n/sandbox-client';
-import { adminClient } from './helpers';
+import { adminClient, createSandbox, deleteSandbox, execWithTransientRetry } from './helpers';
 import { DOCKER_ONLY } from './tags';
 
 // Runs against the code base image and the e2e-only runtime volume
@@ -167,6 +167,35 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
 
     const event = await runTask(id, 'console.log("hello", 1); return 40 + 2;');
     expect(event).toMatchObject({ type: 'done', result: { result: 42, console: ['hello 1'] } });
+  });
+
+  test('blocks outbound TCP from user code', async () => {
+    // Use a literal IP so a DNS failure cannot hide an open route.
+    const host = '1.1.1.1';
+    const port = 80;
+    const id = await createCodeSandbox();
+    const open = await createSandbox({ egress: 'public' });
+    try {
+      const control = await execWithTransientRetry(open, `timeout 3 bash -c 'exec 3<>/dev/tcp/${host}/${port}'`);
+      expect(control.exitCode, 'public sandbox must reach the target').toBe(0);
+
+      const event = await runTask(id, `
+        const net = require('node:net');
+        return await new Promise((resolve) => {
+          const socket = net.createConnection({ host: '${host}', port: ${port} });
+          const finish = (result) => { socket.destroy(); resolve(result); };
+          socket.once('connect', () => finish('connected'));
+          socket.once('error', (error) => finish(error.code));
+          socket.setTimeout(3000, () => finish('ETIMEDOUT'));
+        });
+      `);
+      expect(event).toMatchObject({
+        type: 'done',
+        result: { result: expect.stringMatching(/^(ENETUNREACH|EHOSTUNREACH|ETIMEDOUT)$/) },
+      });
+    } finally {
+      await deleteSandbox(open);
+    }
   });
 
   test('reports a task that throws as a user error', async () => {
