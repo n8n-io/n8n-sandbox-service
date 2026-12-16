@@ -78,6 +78,7 @@ func (StopKeeps) EnumDescriptor() ([]byte, []int) {
 type SandboxKind int32
 
 const (
+	// The runner never sends it. The adapter refuses it with INVALID_ARGUMENT.
 	SandboxKind_SANDBOX_KIND_UNSPECIFIED SandboxKind = 0
 	SandboxKind_SANDBOX_KIND_WORKSPACE   SandboxKind = 1
 	SandboxKind_SANDBOX_KIND_CODE        SandboxKind = 2
@@ -269,10 +270,14 @@ type GetInfoResponse struct {
 	// 1. The runner refuses another version.
 	ProtocolVersion int32     `protobuf:"varint,1,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
 	StopKeeps       StopKeeps `protobuf:"varint,2,opt,name=stop_keeps,json=stopKeeps,proto3,enum=remoteruntime.v1.StopKeeps" json:"stop_keeps,omitempty"`
-	// When false, CreateSandbox gets no volumes: the runner copies them in.
+	// When false, CreateSandbox gets no volumes: the runner copies them in. The
+	// runner does not send volumes yet, whatever this says.
 	MountsVolumes bool `protobuf:"varint,3,opt,name=mounts_volumes,json=mountsVolumes,proto3" json:"mounts_volumes,omitempty"`
 	CodeSandboxes bool `protobuf:"varint,4,opt,name=code_sandboxes,json=codeSandboxes,proto3" json:"code_sandboxes,omitempty"`
-	// The most sandboxes at one time. 0: no platform limit.
+	// The most sandboxes that one runner has at one time. The runner counts only
+	// its own sandboxes (label runner_id). 0: no limit, and the runner's own
+	// SANDBOX_RUNNER_CAPACITY_TOTAL applies. A limit that several runners share
+	// reaches a runner as CAPACITY_EXHAUSTED on create.
 	CapacityTotal int32 `protobuf:"varint,5,opt,name=capacity_total,json=capacityTotal,proto3" json:"capacity_total,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -358,8 +363,10 @@ type CreateSandboxRequest struct {
 	// needs CODE_DAEMON_RUNTIMES_FILE).
 	Env map[string]string `protobuf:"bytes,7,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Includes "runner_id".
-	Labels        map[string]string `protobuf:"bytes,8,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Volumes       []*VolumeMount    `protobuf:"bytes,9,rep,name=volumes,proto3" json:"volumes,omitempty"`
+	Labels map[string]string `protobuf:"bytes,8,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// The runner does not send volumes yet: it refuses a required one and leaves
+	// out an optional one.
+	Volumes       []*VolumeMount `protobuf:"bytes,9,rep,name=volumes,proto3" json:"volumes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

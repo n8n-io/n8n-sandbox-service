@@ -1,0 +1,462 @@
+package remote
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+
+	"github.com/n8n-io/sandbox-service/internal/runner/config"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/runner/runtime/netpolicy"
+	"github.com/n8n-io/sandbox-service/internal/runner/runtime/remote/pb"
+)
+
+const (
+	supportedProtocolVersion = 1
+
+	// runnerIDLabel marks the sandboxes of this runner, for the cleanup at start.
+	runnerIDLabel = "runner_id"
+
+	mebibyte = 1 << 20 // 1 MiB, in bytes
+
+	// An attempt that gets no answer in time counts as DEADLINE_EXCEEDED and
+	// repeats inside the budget of the call. A create gets longer, because the
+	// adapter may pull the image. A repeat of a create in progress waits for its
+	// result, so three attempts fit in CreateBudget.
+	createAttemptTimeout     = time.Minute
+	transitionAttemptTimeout = 30 * time.Second
+	// infoBudget is for GetInfo and ListSandboxes, which answer from memory.
+	infoBudget         = 10 * time.Second
+	infoAttemptTimeout = 5 * time.Second
+
+	// retryDelay is the wait between attempts: short enough to use the budget,
+	// long enough not to flood an adapter that is restarting.
+	retryDelay = time.Second
+	// prepareRetryDelay is how often Prepare asks again while the adapter is
+	// down or refused. Nothing else can run until it succeeds.
+	prepareRetryDelay = 10 * time.Second
+
+	daemonPollInterval = 200 * time.Millisecond
+	daemonProbeTimeout = 3 * time.Second
+)
+
+var (
+	errNotPrepared          = errors.New("remote runtime adapter not ready")
+	errEndpointHeadersWrong = errors.New("daemon refused the endpoint's headers: the adapter's daemon_endpoint.headers are wrong")
+)
+
+// sandbox lives in memory only, so a restarted runner can't reach its sandboxes;
+// Prepare deletes them.
+type sandbox struct {
+	endpoint *daemonEndpoint
+}
+
+// Runtime runs sandboxes through a runtime adapter.
+type Runtime struct {
+	client        pb.RemoteRuntimeClient
+	connection    *grpc.ClientConn
+	runnerID      string
+	capacityTotal int32
+	resources     *pb.Resources
+	image         *pb.Image
+	retryDelay    time.Duration
+	daemonClient  *http.Client
+
+	readyCh chan struct{}
+	info    atomic.Pointer[pb.GetInfoResponse]
+
+	mutex         sync.RWMutex
+	sandboxesByID map[string]sandbox
+	creatingIDs   map[string]struct{}
+}
+
+var (
+	_ runnerruntime.Runtime              = (*Runtime)(nil)
+	_ runnerruntime.DaemonHeaderProvider = (*Runtime)(nil)
+)
+
+// New connects to the adapter. It does not call it: Prepare does.
+func New(runnerCfg *config.Config, cfg Config) (*Runtime, error) {
+	tlsConfig, err := cfg.tlsConfig()
+	if err != nil {
+		return nil, err
+	}
+	connection, err := grpc.NewClient(cfg.AdapterAddr,
+		grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)),
+		grpc.WithPerRPCCredentials(bearerCredentials{token: cfg.AdapterToken}))
+	if err != nil {
+		return nil, fmt.Errorf("connect to adapter: %w", err)
+	}
+	runtime := newRuntime(pb.NewRemoteRuntimeClient(connection), runnerCfg, cfg)
+	runtime.connection = connection
+	return runtime, nil
+}
+
+func newRuntime(client pb.RemoteRuntimeClient, runnerCfg *config.Config, cfg Config) *Runtime {
+	parts := pinnedImagePattern.FindStringSubmatch(cfg.SandboxImage)
+	return &Runtime{
+		client:        client,
+		runnerID:      runnerCfg.RunnerID,
+		capacityTotal: runnerCfg.CapacityTotal,
+		resources: &pb.Resources{
+			MemoryBytes: cfg.DefaultMemoryMB * mebibyte,
+			CpuPercent:  int32(cfg.DefaultCPUPercent), //nolint:gosec // Validated as a small positive number.
+			PidsLimit:   int32(cfg.DefaultPidsMax),    //nolint:gosec // Validated as a small positive number.
+		},
+		image:         &pb.Image{Reference: parts[1], Digest: parts[2]},
+		retryDelay:    retryDelay,
+		daemonClient:  &http.Client{Transport: runnerruntime.NoProxyTransport, CheckRedirect: runnerruntime.RefuseRedirect, Timeout: daemonProbeTimeout},
+		readyCh:       make(chan struct{}),
+		sandboxesByID: map[string]sandbox{},
+		creatingIDs:   map[string]struct{}{},
+	}
+}
+
+// Prepare asks the adapter what it can do, and deletes the sandboxes of an
+// earlier run of this runner. It repeats until both succeed or ctx ends.
+func (r *Runtime) Prepare(ctx context.Context) {
+	for {
+		err := r.prepare(ctx)
+		if err == nil {
+			return
+		}
+		slog.ErrorContext(ctx, "remote runtime: adapter not ready", "error", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(prepareRetryDelay):
+		}
+	}
+}
+
+func (r *Runtime) prepare(ctx context.Context) error {
+	info, err := r.getInfo(ctx)
+	if err != nil {
+		return err
+	}
+	if err := r.deleteOwnSandboxes(ctx); err != nil {
+		return err
+	}
+	r.info.Store(info)
+	close(r.readyCh)
+	return nil
+}
+
+// getInfo asks the adapter, and refuses one the runner cannot work with.
+func (r *Runtime) getInfo(ctx context.Context) (*pb.GetInfoResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, infoBudget)
+	defer cancel()
+	info, err := callWithRetry(ctx, r, infoAttemptTimeout, r.client.GetInfo, &pb.GetInfoRequest{})
+	if err != nil {
+		return nil, fmt.Errorf("get adapter info: %w", err)
+	}
+	if info.GetProtocolVersion() != supportedProtocolVersion {
+		return nil, fmt.Errorf("adapter speaks protocol version %d, the runner needs %d", info.GetProtocolVersion(), supportedProtocolVersion)
+	}
+	if info.GetStopKeeps() == pb.StopKeeps_STOP_KEEPS_UNSPECIFIED {
+		return nil, errors.New("adapter did not say what a stop keeps (stop_keeps)")
+	}
+	return info, nil
+}
+
+// Ready reports whether Prepare finished and the adapter answers.
+func (r *Runtime) Ready(ctx context.Context) error {
+	select {
+	case <-r.readyCh:
+	default:
+		return errNotPrepared
+	}
+	if _, err := r.getInfo(ctx); err != nil {
+		slog.DebugContext(ctx, "remote runtime: adapter check failed", "error", err)
+		return errors.New("remote runtime adapter unavailable")
+	}
+	return nil
+}
+
+func (r *Runtime) ReadyCh() <-chan struct{} {
+	return r.readyCh
+}
+
+// Capacity counts the sandboxes of this runner. The adapter's limit counts, or
+// the runner's own when the adapter has none.
+func (r *Runtime) Capacity(ctx context.Context) (runnerruntime.Capacity, error) {
+	capacity := runnerruntime.Capacity{Total: r.capacityTotal}
+	info, err := r.getInfo(ctx)
+	if err != nil {
+		return capacity, err
+	}
+	if info.GetCapacityTotal() > 0 {
+		capacity.Total = info.GetCapacityTotal()
+	}
+	summaries, err := r.listOwnSandboxes(ctx)
+	capacity.Used = int32(len(summaries)) //nolint:gosec // An adapter does not list 2^31 sandboxes.
+	return capacity, err
+}
+
+func (r *Runtime) listOwnSandboxes(ctx context.Context) ([]*pb.SandboxSummary, error) {
+	ctx, cancel := context.WithTimeout(ctx, infoBudget)
+	defer cancel()
+	request := &pb.ListSandboxesRequest{Labels: map[string]string{runnerIDLabel: r.runnerID}}
+	response, err := callWithRetry(ctx, r, infoAttemptTimeout, r.client.ListSandboxes, request)
+	if err != nil {
+		return nil, fmt.Errorf("list sandboxes: %w", err)
+	}
+	// A filter the adapter ignores must not make the runner delete, or count,
+	// the sandboxes of others.
+	var own []*pb.SandboxSummary
+	for _, summary := range response.GetSandboxes() {
+		if summary.GetLabels()[runnerIDLabel] == r.runnerID {
+			own = append(own, summary)
+		}
+	}
+	return own, nil
+}
+
+// deleteOwnSandboxes logs a sandbox it can't delete, and goes on: one stuck
+// sandbox must not keep the runner unready.
+func (r *Runtime) deleteOwnSandboxes(ctx context.Context) error {
+	summaries, err := r.listOwnSandboxes(ctx)
+	if err != nil {
+		return err
+	}
+	for _, summary := range summaries {
+		deleteCtx, cancel := context.WithTimeout(ctx, runnerruntime.TransitionBudget)
+		if err := r.deleteOnAdapter(deleteCtx, summary.GetSandboxId()); err != nil {
+			slog.WarnContext(ctx, "remote runtime: delete sandbox of an earlier run", "sandbox_id", summary.GetSandboxId(), "error", err)
+		}
+		cancel()
+	}
+	return nil
+}
+
+// CreateSandbox returns when the daemon answers. It refuses code sandboxes and
+// required volumes, and leaves out optional ones.
+func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *runnerruntime.CreateOptions) (*runnerruntime.SandboxInfo, error) {
+	if opts.Kind() == runnerruntime.KindCode {
+		return nil, runnerruntime.ErrCodeSandboxesUnsupported
+	}
+	if r.info.Load() == nil {
+		return nil, errNotPrepared
+	}
+	if !r.reserve(sandboxID) {
+		return nil, fmt.Errorf("sandbox %s already exists on this runner", sandboxID)
+	}
+	defer r.release(sandboxID)
+	var volumesLeftOut map[int]string
+	if opts != nil {
+		for index, volume := range opts.Volumes {
+			if !volume.Optional {
+				return nil, runnerruntime.ErrVolumesUnsupported
+			}
+			if volumesLeftOut == nil {
+				volumesLeftOut = map[int]string{}
+			}
+			volumesLeftOut[index] = runnerruntime.VolumeLeftOutMount
+		}
+	}
+
+	request := &pb.CreateSandboxRequest{
+		SandboxId: sandboxID,
+		Kind:      pb.SandboxKind_SANDBOX_KIND_WORKSPACE,
+		Image:     r.image,
+		Resources: r.resources,
+		Egress:    pb.Egress_EGRESS_PUBLIC,
+		Labels:    map[string]string{runnerIDLabel: r.runnerID},
+	}
+	if opts.BlockEgress() {
+		request.Egress = pb.Egress_EGRESS_NONE
+	} else {
+		request.BlockedCidrs = netpolicy.PrivateRangesV4
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, runnerruntime.CreateBudget)
+	defer cancel()
+	endpoint, err := r.createAndWait(ctx, request)
+	if err != nil {
+		// A refused create made nothing. Any other failure may have, even a
+		// create that ran out of budget, so the adapter is told to delete it.
+		if !errors.Is(err, runnerruntime.ErrCapacityExhausted) {
+			r.deleteAfterFailedCreate(ctx, sandboxID)
+		}
+		return nil, err
+	}
+	r.mutex.Lock()
+	r.sandboxesByID[sandboxID] = sandbox{endpoint: endpoint}
+	r.mutex.Unlock()
+	return &runnerruntime.SandboxInfo{ID: sandboxID, Name: sandboxID, VolumesLeftOut: volumesLeftOut}, nil
+}
+
+func (r *Runtime) createAndWait(ctx context.Context, request *pb.CreateSandboxRequest) (*daemonEndpoint, error) {
+	response, err := callWithRetry(ctx, r, createAttemptTimeout, r.client.CreateSandbox, request)
+	if isCapacityRefusal(err) {
+		return nil, fmt.Errorf("%w: %w", runnerruntime.ErrCapacityExhausted, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("create sandbox: %w", err)
+	}
+	endpoint, err := parseEndpoint(response.GetDaemonEndpoint())
+	if err != nil {
+		return nil, err
+	}
+	return endpoint, r.waitForDaemon(ctx, endpoint)
+}
+
+// deleteAfterFailedCreate deletes on a fresh budget: the create may have failed
+// because its own ran out.
+func (r *Runtime) deleteAfterFailedCreate(ctx context.Context, sandboxID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runnerruntime.TransitionBudget)
+	defer cancel()
+	if err := r.deleteOnAdapter(ctx, sandboxID); err != nil {
+		slog.WarnContext(ctx, "remote runtime: delete after a failed create", "sandbox_id", sandboxID, "error", err)
+	}
+}
+
+func (r *Runtime) waitForDaemon(ctx context.Context, endpoint *daemonEndpoint) error {
+	ticker := time.NewTicker(daemonPollInterval)
+	defer ticker.Stop()
+	var lastResult error
+	for {
+		status, err := r.probeDaemon(ctx, endpoint)
+		switch {
+		case err == nil && status == http.StatusOK:
+			return nil
+		case err == nil && (status == http.StatusUnauthorized || status == http.StatusForbidden):
+			return errEndpointHeadersWrong
+		case err == nil:
+			lastResult = fmt.Errorf("status %d", status)
+		default:
+			// The URL is the adapter's internal address, and this error reaches the API.
+			lastResult = err
+			if urlErr, ok := errors.AsType[*url.Error](err); ok {
+				lastResult = urlErr.Err
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("daemon not healthy: %w (last result: %w)", ctx.Err(), lastResult)
+		case <-ticker.C:
+		}
+	}
+}
+
+func (r *Runtime) probeDaemon(ctx context.Context, endpoint *daemonEndpoint) (int, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.baseURL+"/healthz", nil)
+	if err != nil {
+		return 0, err
+	}
+	for name, value := range endpoint.headers {
+		request.Header.Set(name, value)
+	}
+	response, err := r.daemonClient.Do(request)
+	if err != nil {
+		return 0, err
+	}
+	_ = response.Body.Close()
+	return response.StatusCode, nil
+}
+
+// GetSandboxInfo has no IP: the runner reaches a sandbox through its endpoint.
+func (r *Runtime) GetSandboxInfo(ctx context.Context, sandboxID string) (*runnerruntime.SandboxInfo, error) {
+	if _, found := r.lookup(sandboxID); !found {
+		return nil, runnerruntime.ErrSandboxNotFound
+	}
+	return &runnerruntime.SandboxInfo{ID: sandboxID, Name: sandboxID}, nil
+}
+
+func (r *Runtime) DaemonURL(_ context.Context, sandboxID string) (string, error) {
+	current, found := r.lookup(sandboxID)
+	if !found {
+		return "", runnerruntime.ErrSandboxNotFound
+	}
+	return current.endpoint.baseURL, nil
+}
+
+// StopSandbox deletes the sandbox whatever the adapter keeps, so a later request
+// finds it gone and n8n creates a new one.
+func (r *Runtime) StopSandbox(ctx context.Context, sandboxID string) error {
+	if _, found := r.lookup(sandboxID); !found {
+		return runnerruntime.ErrSandboxNotFound
+	}
+	return r.DeleteSandbox(ctx, sandboxID)
+}
+
+// EnsureSandboxRunning has nothing to start: a stopped sandbox is deleted.
+func (r *Runtime) EnsureSandboxRunning(context.Context, string) (runnerruntime.WakeResult, error) {
+	return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
+}
+
+// DeleteSandbox deletes a sandbox, within TransitionBudget and without the
+// caller's cancellation, so a caller that hangs up cannot leave it half done.
+func (r *Runtime) DeleteSandbox(ctx context.Context, sandboxID string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runnerruntime.TransitionBudget)
+	defer cancel()
+	if err := r.deleteOnAdapter(ctx, sandboxID); err != nil {
+		return err
+	}
+	r.mutex.Lock()
+	delete(r.sandboxesByID, sandboxID)
+	r.mutex.Unlock()
+	return nil
+}
+
+// deleteOnAdapter deletes a sandbox; the adapter succeeds for an unknown one.
+func (r *Runtime) deleteOnAdapter(ctx context.Context, sandboxID string) error {
+	if _, err := callWithRetry(ctx, r, transitionAttemptTimeout, r.client.DeleteSandbox, &pb.DeleteSandboxRequest{SandboxId: sandboxID}); err != nil {
+		return fmt.Errorf("delete sandbox: %w", err)
+	}
+	return nil
+}
+
+// Shutdown deletes the runner's sandboxes: it keeps no record of them after a restart.
+func (r *Runtime) Shutdown(ctx context.Context) {
+	if err := r.deleteOwnSandboxes(ctx); err != nil {
+		slog.WarnContext(ctx, "remote runtime: delete sandboxes at shutdown", "error", err)
+	}
+	if r.connection != nil {
+		_ = r.connection.Close()
+	}
+}
+
+func (r *Runtime) FindDaemonHeaders(sandboxID string) map[string]string {
+	current, found := r.lookup(sandboxID)
+	if !found {
+		return nil
+	}
+	return current.endpoint.headers
+}
+
+// reserve fails for an ID that exists or is being created: a second create would
+// reach a sandbox that already exists.
+func (r *Runtime) reserve(sandboxID string) bool {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	_, exists := r.sandboxesByID[sandboxID]
+	_, creating := r.creatingIDs[sandboxID]
+	if exists || creating {
+		return false
+	}
+	r.creatingIDs[sandboxID] = struct{}{}
+	return true
+}
+
+func (r *Runtime) release(sandboxID string) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	delete(r.creatingIDs, sandboxID)
+}
+
+func (r *Runtime) lookup(sandboxID string) (sandbox, bool) {
+	r.mutex.RLock()
+	defer r.mutex.RUnlock()
+	current, found := r.sandboxesByID[sandboxID]
+	return current, found
+}
