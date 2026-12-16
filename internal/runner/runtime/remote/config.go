@@ -1,6 +1,6 @@
 // Package remote is the runtime of runner-remote: it runs sandboxes on a
 // sandbox platform that a runtime adapter exposes through the RemoteRuntime
-// gRPC service (proto/remoteruntime/v1/remoteruntime.proto).
+// gRPC service (docs/remote-runtime.md).
 package remote
 
 import (
