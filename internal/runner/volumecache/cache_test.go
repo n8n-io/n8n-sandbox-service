@@ -682,7 +682,7 @@ func TestDownloadKeepsTheDiskFloor(t *testing.T) {
 	if used := cache.usedBytes(); used != left {
 		t.Errorf("budget counts %d bytes, want the %d of the objects left", used, left)
 	}
-	if got := cache.DataDirReservation(); got != 1<<30-left { // 1 GiB
+	if got := cache.DataDirReservation(); got != 1<<30-left { // 1 GiB minus left
 		t.Errorf("reservation = %d, want the budget less the %d bytes left", got, left)
 	}
 }
@@ -695,7 +695,7 @@ func TestDataDirReservation(t *testing.T) {
 	}
 	serve(t, randomBytes(t, 64<<10), false).acquire(t, cache, "sandbox-a") // 64 KiB
 	cache.mu.Lock()
-	want := 1<<30 - cache.allocatedBytes // 1 GiB
+	want := 1<<30 - cache.allocatedBytes // 1 GiB minus allocatedBytes
 	cache.mu.Unlock()
 	if got := cache.DataDirReservation(); got != want {
 		t.Errorf("reservation = %d, want the budget less what is on disk, %d", got, want)

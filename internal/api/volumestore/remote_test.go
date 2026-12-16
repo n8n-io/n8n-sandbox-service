@@ -591,7 +591,7 @@ func TestRemoteIdleTimeoutSparesSlowTransfers(t *testing.T) {
 
 	// Larger than both flow-control windows, so the stream is still open
 	// during the pause.
-	big := bytes.Repeat([]byte("volume"), 3<<20) // 3145728 repeats of 6 bytes, 18 MiB
+	big := bytes.Repeat([]byte("volume"), 3<<20) // 3*2^20 repeats of 6 bytes, 18 MiB
 	helper.with(func() { helper.objects["tenants/"+testTenant+"/deps.tar"] = big })
 	reader, _, err := rs.Open(ctx, tenantKey)
 	if err != nil {

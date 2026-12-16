@@ -219,7 +219,7 @@ func TestInodesCoverEachEntryTwice(t *testing.T) {
 			t.Errorf("Inodes(%d) = %d, fewer than %d", entries, got, need)
 		}
 	}
-	if Inodes(maxEntries) >= 1<<32 { // 4294967296
+	if Inodes(maxEntries) >= 1<<32 { // 2^32, the number of 32-bit inode numbers
 		t.Errorf("Inodes(%d) = %d does not fit ext4's 32-bit inode numbers", int64(maxEntries), Inodes(maxEntries))
 	}
 }

@@ -11,7 +11,7 @@ import (
 // lower.
 const (
 	MaxTarBytes   = 1 << 40 // 1 TiB
-	MaxTarEntries = 1 << 28 // 268435456 entries
+	MaxTarEntries = 1 << 28 // 2^28, about 268 million entries
 	// MaxTarDecompressedBytes has room for the most content with its headers
 	// and padding.
 	MaxTarDecompressedBytes = 4 * MaxTarBytes

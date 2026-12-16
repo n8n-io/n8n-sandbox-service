@@ -249,9 +249,9 @@ func TestAfterNearOverflow(t *testing.T) {
 		name  string
 		after uint64
 	}{
-		{name: "2^63-1", after: 1<<63 - 1}, // 2^63-1
-		{name: "2^63", after: 1 << 63},     // 2^63
-		{name: "2^64-2", after: 1<<64 - 2}, // 2^64-2
+		{name: "2^63-1", after: 1<<63 - 1}, // the largest int64
+		{name: "2^63", after: 1 << 63},     // one above the largest int64
+		{name: "2^64-2", after: 1<<64 - 2}, // the largest uint64 minus 1
 	}
 
 	for _, test := range tests {
@@ -291,9 +291,9 @@ func TestAfterNearOverflow(t *testing.T) {
 func FuzzEventsAfter(fuzz *testing.F) {
 	fuzz.Add(uint64(0), uint64(0), uint8(3))
 	fuzz.Add(uint64(4), uint64(3), uint8(3))
-	fuzz.Add(uint64(1<<63-1), uint64(0), uint8(3)) // 2^63-1
-	fuzz.Add(uint64(1<<63), uint64(1), uint8(3))   // 2^63
-	fuzz.Add(uint64(1<<64-2), uint64(0), uint8(3)) // 2^64-2
+	fuzz.Add(uint64(1<<63-1), uint64(0), uint8(3)) // the largest int64
+	fuzz.Add(uint64(1<<63), uint64(1), uint8(3))   // one above the largest int64
+	fuzz.Add(uint64(1<<64-2), uint64(0), uint8(3)) // the largest uint64 minus 1
 	fuzz.Add(uint64(math.MaxUint64), uint64(5), uint8(0))
 	fuzz.Add(uint64(3), uint64(5), uint8(3))
 	fuzz.Add(uint64(4), uint64(5), uint8(3))

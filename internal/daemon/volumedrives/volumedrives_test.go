@@ -53,7 +53,7 @@ func TestParseRequest(t *testing.T) {
 		{"drive past the last", volumesBody(t, vol(15, 1, "/mnt/a")), "drive must be 0 to 14"},
 		{"drive listed twice", volumesBody(t, vol(3, 1, "/mnt/a"), vol(3, 1, "/mnt/b")), "drive 3 is listed twice"},
 		{"no sectors", volumesBody(t, vol(0, 0, "/mnt/a")), "sectors out of range"},
-		{"sectors overflow bytes", volumesBody(t, vol(0, 1<<55, "/mnt/a")), "sectors out of range"}, // 2^55 sectors
+		{"sectors overflow bytes", volumesBody(t, vol(0, 1<<55, "/mnt/a")), "sectors out of range"}, // 2^55 sectors of 512 bytes = 2^64 bytes, past uint64
 		{"negative sectors", `{"volumes":[{"drive":0,"sectors":-1,"path":"/mnt/a"}]}`, "cannot unmarshal"},
 		{"drive as string", `{"volumes":[{"drive":"0","sectors":1,"path":"/mnt/a"}]}`, "cannot unmarshal"},
 		{"invalid path", volumesBody(t, vol(0, 1, "/etc/cron.d")), "volume 0: path \"/etc/cron.d\" is not below"},

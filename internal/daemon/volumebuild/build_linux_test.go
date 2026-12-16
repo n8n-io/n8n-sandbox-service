@@ -439,7 +439,7 @@ func TestRealBuildFailures(t *testing.T) {
 		return entries
 	}
 	megabytes := func(count int) tarEntry {
-		return tarFile("content.bin", strings.Repeat("c", count<<20)) // MiB to bytes
+		return tarFile("content.bin", strings.Repeat("c", count<<20)) // count MiB in bytes
 	}
 
 	tests := []struct {

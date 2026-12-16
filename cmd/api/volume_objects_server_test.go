@@ -398,7 +398,7 @@ func TestVolumeObjectsServerFreesTheSlotOfAStalledHTTP2Connection(t *testing.T) 
 	framer := http2.NewFramer(stalled, stalled)
 	framer.ReadMetaHeaders = hpack.NewDecoder(4096, nil)
 	// The largest windows, so that only the socket holds the server back.
-	const maxWindow = 1<<31 - 1 // 2147483647
+	const maxWindow = 1<<31 - 1 // 2^31-1 bytes (2 GiB - 1), the largest HTTP/2 flow-control window
 	if err := framer.WriteSettings(http2.Setting{ID: http2.SettingInitialWindowSize, Val: maxWindow}); err != nil {
 		t.Fatal(err)
 	}
