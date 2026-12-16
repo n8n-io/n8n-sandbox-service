@@ -1,6 +1,6 @@
 // Hold the general sandbox routes: create, list, get and delete. Also hold the
-// reverse proxy that sends the other sandbox routes to the runner of the
-// sandbox.
+// reverse proxy that sends the sandbox routes that are not create, list, get or
+// delete to the runner of the sandbox.
 
 package api
 

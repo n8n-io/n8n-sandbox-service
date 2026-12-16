@@ -1,7 +1,8 @@
 // Build a missing golden snapshot at startup and set the number of sandbox
-// slots. Take the number from SANDBOX_RUNNER_CAPACITY_TOTAL when that is set
-// and memory holds it, and else derive it from the host memory and the guest
-// size.
+// slots. Use SANDBOX_RUNNER_CAPACITY_TOTAL when it is set, and fail if it is
+// more than the host memory, the proxy port range or the uplink addressing
+// allow. Otherwise derive the number from the host memory and the guest size,
+// capped by the proxy port range and the uplink addressing.
 
 package firecracker
 

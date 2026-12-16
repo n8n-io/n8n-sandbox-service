@@ -1,5 +1,5 @@
-// Choose the runner for a new sandbox. Try another runner when one refuses for
-// lack of capacity, up to a limit of attempts and time.
+// Choose the runner for a new sandbox. Try the next runner when a runner
+// refuses for lack of capacity, up to a limit of attempts and time.
 
 package api
 

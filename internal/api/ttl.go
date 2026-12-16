@@ -1,6 +1,6 @@
 // Run the idle sweeper. Stop idle running sandboxes that are not ephemeral and
-// delete idle stopped or ephemeral ones. When the runner of one has been gone
-// for a long time, drop the record instead.
+// delete idle stopped or ephemeral ones. When the runner of a sandbox has been
+// gone for a long time, drop its record instead.
 
 package api
 

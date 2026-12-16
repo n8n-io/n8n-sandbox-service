@@ -1,4 +1,5 @@
-// The HTTP client for the API socket of one Firecracker process.
+// Send PUT and PATCH requests with JSON bodies to the API socket of one
+// Firecracker process.
 
 package firecracker
 

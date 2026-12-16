@@ -1,5 +1,6 @@
-// Open the Postgres store and run its migrations. Also give the advisory lock
-// that lets one API pod at a time run the idle sweeper.
+// Open the Postgres store and run its migrations. Also run a function under the
+// advisory lock of the idle sweeper, skip it when another API pod holds the
+// lock, and release the lock afterwards.
 
 package store
 

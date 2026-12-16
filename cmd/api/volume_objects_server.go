@@ -1,5 +1,6 @@
 // Build the mutual TLS listener that serves the objects of the local volume
-// store to runners. Build none for another volume store.
+// store to runners. Build no listener when the volume store is not the local
+// one.
 
 package main
 
