@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -428,11 +429,24 @@ func TestCreateCodeSandboxReconcilesUnclearSave(t *testing.T) {
 	}
 }
 
+func TestDeleteIdleCodeSandboxReturnsRefreshedSandbox(t *testing.T) {
+	router, sandboxStore, cfg := newIdleTestGateway(t, "admin-key", &fakeSandboxControl{})
+	tenant := mintTenantKey(t, router, `{"name":"code"}`)
+	response := postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody)
+	stale := mustGet(t, sandboxStore, decodeCodeSandbox(t, response).ID)
+	// The first lookup saw an idle sandbox, but the locked read sees fresh activity.
+	stale.LastActiveAt = time.Now().Add(-time.Minute).Unix()
+	refreshed, err := deleteIdleCodeSandbox(t.Context(), sandboxStore, nil, cfg, nil, stale)
+	if err != nil || refreshed == nil || refreshed.ID != stale.ID || refreshed.LastActiveAt <= stale.LastActiveAt {
+		t.Fatalf("expected the refreshed sandbox without a retry, got %+v, err=%v", refreshed, err)
+	}
+}
+
 // A name whose sandbox is past its idle window gets a new sandbox, and the old
 // one is deleted.
 func TestCreateCodeSandboxReplacesIdleSandbox(t *testing.T) {
 	fake := &fakeSandboxControl{}
-	router, sandboxStore, cfg := newIdleTestGateway(t, "admin-key", fake)
+	router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", fake)
 	tenant := mintTenantKey(t, router, `{"name":"code"}`)
 
 	rr := postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody)
@@ -443,15 +457,20 @@ func TestCreateCodeSandboxReplacesIdleSandbox(t *testing.T) {
 	if err := sandboxStore.Delete(old.ID); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	old.LastActiveAt = time.Now().Add(-31*time.Second - activityLag(cfg)).Unix()
+	old.LastActiveAt = time.Now().Add(-60 * time.Second).Unix()
 	if err := sandboxStore.Create(old); err != nil {
 		t.Fatalf("re-create: %v", err)
 	}
 
 	// A task admitted just before the fence may still have a pending write.
 	rr = postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody)
-	if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") == "" {
+	if rr.Code != http.StatusServiceUnavailable {
 		t.Fatalf("create inside safety buffer: got %d body=%s", rr.Code, rr.Body.String())
+	}
+	// At 60 s idle, the default 65 s cutoff is five seconds away.
+	delay, err := strconv.ParseInt(rr.Header().Get("Retry-After"), 10, 64)
+	if err != nil || delay <= 0 || delay > 5 || time.Now().Unix()+delay < old.LastActiveAt+65 {
+		t.Fatalf("Retry-After = %q, want seconds until the 65 s cutoff", rr.Header().Get("Retry-After"))
 	}
 	if _, deleted := fake.calls(); len(deleted) != 0 {
 		t.Fatalf("deleted inside safety buffer: %v", deleted)

@@ -425,7 +425,7 @@ func TestDeletesOutsideTheDrainCountADrainingSandboxAsOther(t *testing.T) {
 			rec := seeded(controlAddr, tc.draining)
 			rec.LastActiveAt = tc.lastActiveAt
 			found := seedCodeSandboxRecord(t, sandboxStore, rec)
-			if err := deleteIdleCodeSandbox(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, mrec, found); err != nil {
+			if _, err := deleteIdleCodeSandbox(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, mrec, found); err != nil {
 				t.Fatalf("delete: %v", err)
 			}
 			if deleted := mustGet(t, sandboxStore, found.ID) == nil; deleted != tc.wantDeleted {

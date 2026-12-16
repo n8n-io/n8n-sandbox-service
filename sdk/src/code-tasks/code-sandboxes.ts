@@ -34,6 +34,8 @@ export async function createCodeSandbox(
     signal,
     // Idempotent on the name: a repeated create returns the same sandbox.
     retry: "always",
+    // Allow two minutes of activity lag plus the deletion buffer, but bound bad headers.
+    maxRetryAfterMs: 180_000,
   });
 }
 
