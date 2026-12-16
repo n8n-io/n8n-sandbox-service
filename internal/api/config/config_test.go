@@ -83,6 +83,9 @@ func TestLoadAPIParsesDefaults(t *testing.T) {
 		t.Errorf("expected IdleDeleteSafetyBuffer 1m, got %s", cfg.IdleDeleteSafetyBuffer)
 	}
 
+	if cfg.CodeIdleSweepInterval != 15*time.Second || cfg.CodeIdleDeleteSafetyBuffer != 15*time.Second {
+		t.Errorf("code sweep interval=%s buffer=%s, want 15s each", cfg.CodeIdleSweepInterval, cfg.CodeIdleDeleteSafetyBuffer)
+	}
 	if cfg.OrphanReapBuffer != 5*time.Minute {
 		t.Errorf("expected OrphanReapBuffer 5m, got %s", cfg.OrphanReapBuffer)
 	}
@@ -479,6 +482,23 @@ func TestLoadAPIRequiresRunnerAPIKey(t *testing.T) {
 
 	if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "SANDBOX_API_RUNNER_API_KEY") {
 		t.Errorf("expected LoadAPI() to fail on missing SANDBOX_API_RUNNER_API_KEY, got %v", err)
+	}
+}
+
+func TestLoadAPICodeIdleSettings(t *testing.T) {
+	t.Setenv("SANDBOX_API_KEYS", "test-key")
+	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
+	setRequiredGRPCMTLS(t)
+	t.Setenv("SANDBOX_API_CODE_IDLE_SWEEP_INTERVAL", "23s")
+	t.Setenv("SANDBOX_API_CODE_IDLE_DELETE_SAFETY_BUFFER", "7s")
+	cfg, err := LoadAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CodeIdleSweepInterval != 23*time.Second || cfg.CodeIdleDeleteSafetyBuffer != 7*time.Second ||
+		cfg.IdleSweepInterval != time.Minute || cfg.IdleDeleteSafetyBuffer != time.Minute {
+		t.Fatal("code and general sweep settings must be independent")
 	}
 }
 

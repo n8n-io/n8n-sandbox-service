@@ -341,7 +341,9 @@ func isPastIdleDeleteWindow(rec *store.SandboxRecord, cfg *config.APIConfig, now
 		return false
 	}
 	window := cfg.IdleDeleteAfter
-	if rec.Ephemeral {
+	if rec.Kind == store.KindCode {
+		window = codeIdleWindow(cfg, rec.IdleTimeoutMs)
+	} else if rec.Ephemeral {
 		window = ephemeralIdleWindow(cfg)
 	}
 	return window > 0 && now > rec.LastActiveAt+idleSeconds(window)+idleSeconds(activityLag(cfg))

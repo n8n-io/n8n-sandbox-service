@@ -58,8 +58,10 @@ All services are configured via environment variables. In the variables the API,
 | `SANDBOX_API_IDLE_DELETE_AFTER` | `24h` | Idle time after which the sweeper deletes a sandbox; wakes are refused past this window. `0` disables. Wakes are refused twice `SANDBOX_API_ACTIVITY_WRITE_INTERVAL` later, deletes come four times that later ([why](architecture.md#sandbox-activity)) |
 | `SANDBOX_API_ACTIVITY_WRITE_INTERVAL` | `5s` | How often each replica writes the `last_active_at` of the sandboxes it served, in one statement (`1s`–`1m`; [how](architecture.md#sandbox-activity)). Longer means fewer database writes, and idle stops that act up to twice that later, deletes four times |
 | `SANDBOX_API_MAX_RESPONSE_ACTIVITY` | `30m` | How long a response that is still open, such as an exec stream, keeps its sandbox from going idle (at least `1m`). Keep it at least `SANDBOX_RUNNER_MAX_EXEC_TIMEOUT` |
-| `SANDBOX_API_IDLE_DELETE_SAFETY_BUFFER` | `1m` | Added to a sandbox's idle window before deletion as a race guard (applied when either window above is > 0) |
-| `SANDBOX_API_IDLE_SWEEP_INTERVAL` | `1m` | How often the idle sweeper runs |
+| `SANDBOX_API_IDLE_DELETE_SAFETY_BUFFER` | `1m` | Extra wait before deleting an idle general sandbox to allow pending activity writes |
+| `SANDBOX_API_IDLE_SWEEP_INTERVAL` | `1m` | How often the sweeper checks general sandboxes |
+| `SANDBOX_API_CODE_IDLE_DELETE_SAFETY_BUFFER` | `15s` | Extra wait before deleting an idle code sandbox to allow pending activity writes. Must be positive |
+| `SANDBOX_API_CODE_IDLE_SWEEP_INTERVAL` | `15s` | How often the sweeper checks code sandboxes. Must be positive |
 | `SANDBOX_API_IDLE_SWEEP_CONCURRENCY` | `8` | Runner stop/delete calls one sweep keeps in flight (1–16), spread across runners. With Postgres the sandbox-lock pool is this plus 7 |
 | `SANDBOX_API_ORPHAN_REAP_BUFFER` | `5m` | How long after a runner deregisters before the idle sweeper removes its orphaned sandbox rows from the store |
 | `SANDBOX_API_SCALER_URL` | *(empty)* | Base URL of the runner scaler, such as `http://scaler.internal:8090`: scheme, host and port only, no path or query (a trailing `/` is ignored). `GET /admin/scaler` forwards to `<url>/policy`. Empty disables the endpoint, which then answers `503`. |

@@ -56,11 +56,10 @@ type ActivityRecorder struct {
 }
 
 type sandboxActivity struct {
-	// numActiveRequests counts this pod's requests to the sandbox whose
-	// response is still open.
+	// numActiveRequests includes code tasks still uploading or waiting for headers.
 	numActiveRequests int
 	// lastActiveAt is when this pod last saw the sandbox in use, in unix
-	// seconds: a response started or ended, or one was still open at a write.
+	// seconds: a response started or ended, or a request was open at a write.
 	lastActiveAt int64
 	// unwritten is set while lastActiveAt has not been written yet.
 	unwritten bool
@@ -159,13 +158,61 @@ func (a *ActivityRecorder) takeUnwritten() map[string]int64 {
 // trackResponse counts a response from the sandbox as activity from now until
 // the returned end is called, for at most maxResponseActivity.
 func (a *ActivityRecorder) trackResponse(rec *store.SandboxRecord) (end func()) {
-	now := a.now().Unix()
+	confirm, end := a.trackRequest(rec)
+	confirm()
+	return end
+}
+
+// trackRequest includes the request in periodic writes before headers arrive.
+// Call confirm once when the runner sends headers for a response that counts
+// as activity. It records the start of the response.
+// Defer end immediately so tracking stops even if the request fails. Call end
+// early if the response does not count. It is safe to call end more than once.
+// Only confirmed responses record completion, so a quick failure between
+// writes does not refresh the sandbox.
+func (a *ActivityRecorder) trackRequest(rec *store.SandboxRecord) (confirm, end func()) {
 	a.mu.Lock()
 	activityEntry := a.entryLocked(rec.ID)
 	activityEntry.numActiveRequests++
-	activityEntry.activeAt(now)
 	a.mu.Unlock()
 
+	var finished, confirmed bool // protected by a.mu
+	finish := func() {
+		finished = true
+		activityEntry.numActiveRequests--
+	}
+	// One limit covers both a stalled upload and a stalled reader.
+	timer := time.AfterFunc(a.maxResponseActivity, func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		finish()
+	})
+	end = func() {
+		if !timer.Stop() {
+			return
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		finish()
+		if confirmed {
+			activityEntry.activeAt(a.now().Unix())
+		}
+	}
+	confirm = func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if finished {
+			return
+		}
+		confirmed = true
+		now := a.now().Unix()
+		activityEntry.activeAt(now)
+		a.requestEarlyWrite(rec, now)
+	}
+	return confirm, end
+}
+
+func (a *ActivityRecorder) requestEarlyWrite(rec *store.SandboxRecord, now int64) {
 	// A wake, or the first request after a quiet spell (the row is older than
 	// the lag, so no pod has written it lately), asks for a write now rather
 	// than at the next tick, so GET shows the sandbox running, and the sweeper
@@ -175,25 +222,6 @@ func (a *ActivityRecorder) trackResponse(rec *store.SandboxRecord) (end func()) 
 		case a.writeNow <- struct{}{}:
 		default: // a write is already due
 		}
-	}
-
-	// activityEntry stays in bySandboxID while numActiveRequests counts this response.
-	var once sync.Once
-	finish := func(ended bool) {
-		once.Do(func() {
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			activityEntry.numActiveRequests--
-			if ended {
-				activityEntry.activeAt(a.now().Unix())
-			}
-		})
-	}
-	// So a client that stops reading cannot keep its sandbox from idling.
-	timer := time.AfterFunc(a.maxResponseActivity, func() { finish(false) })
-	return func() {
-		timer.Stop()
-		finish(true)
 	}
 }
 

@@ -273,13 +273,16 @@ type SandboxStore interface {
 	// ListForIdleReapDelete returns the stopped sandboxes of every kind that
 	// are idle since cutoff.
 	ListForIdleReapDelete(cutoff int64) ([]*SandboxRecord, error)
-	// ListForIdleReapStop returns the running sandboxes of every kind that are
-	// idle since cutoff and have the given ephemeral flag: regular rows are
-	// stop candidates, ephemeral rows delete candidates.
+	// ListForIdleReapStop returns running sandboxes idle since cutoff with
+	// the given ephemeral flag, except code sandboxes.
 	ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*SandboxRecord, error)
 	// ListCodeSandboxesPastDrainDeadline returns the code sandboxes whose
 	// drain deadline is at now, in Unix seconds, or before.
 	ListCodeSandboxesPastDrainDeadline(now int64) ([]*SandboxRecord, error)
+	// ListForIdleCodeDelete returns running code sandboxes idle at
+	// cutoff (Unix seconds). Timeouts round up to seconds. A zero fallback
+	// excludes sandboxes without a positive timeout.
+	ListForIdleCodeDelete(cutoff, fallbackSeconds int64) ([]*SandboxRecord, error)
 
 	CreateTenant(tenant *Tenant) error
 	// CreateTenantWithAPIKey inserts the tenant and its first API key in one transaction.

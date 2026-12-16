@@ -35,11 +35,13 @@ A sandbox has no maximum lifetime; it lives as long as it is used.
 | --- | --- | --- |
 | Idle time before a sandbox is stopped, or deleted if `ephemeral` | 1 h | `SANDBOX_API_IDLE_STOP_AFTER` |
 | Idle time before a stopped sandbox is deleted; requests get `404` from then on | 24 h | `SANDBOX_API_IDLE_DELETE_AFTER` |
-| Extra wait before a delete | 1 min | `SANDBOX_API_IDLE_DELETE_SAFETY_BUFFER` |
-| How often the sweeper checks | 1 min | `SANDBOX_API_IDLE_SWEEP_INTERVAL` |
+| Extra wait before a general sandbox delete | 1 min | `SANDBOX_API_IDLE_DELETE_SAFETY_BUFFER` |
+| How often the sweeper checks general sandboxes | 1 min | `SANDBOX_API_IDLE_SWEEP_INTERVAL` |
+| Extra wait before a code sandbox delete | 15 s | `SANDBOX_API_CODE_IDLE_DELETE_SAFETY_BUFFER` |
+| How often the sweeper checks code sandboxes | 15 s | `SANDBOX_API_CODE_IDLE_SWEEP_INTERVAL` |
 | How often the API checks the drain deadlines of code sandboxes | 1 min | fixed |
 
-Exec, file and code sandbox task requests the sandbox served count as use, `GET /sandboxes/{id}` does not ([details](API.md#get-sandboxesid)). Use is recorded when a response starts, so a command that runs longer than the idle stop window can be stopped mid-run.
+Exec, file, task and output download requests count as use; `GET /sandboxes/{id}` does not. Code sandboxes have their own [idle windows and sweep timing](architecture.md#sandbox-activity).
 
 ## Executions
 
@@ -71,7 +73,7 @@ Output arrives in pieces of at most 64 KiB; there is no limit on total output.
 | Code sandbox task request | 64 MiB of input files, plus 1 MiB for the `spec` and the multipart headers | `SANDBOX_API_MAX_TASK_INPUT_BYTES`, `SANDBOX_RUNNER_MAX_TASK_INPUT_BYTES` and `CODE_DAEMON_MAX_INPUT_BYTES`; the lowest wins | `400` `request body too large` |
 | Code sandbox memory | the `memoryMb` of the create, at most 1024 MB | `SANDBOX_API_CODE_MAX_MEMORY_MB` sets the maximum. Keep it at or below `SANDBOX_RUNNER_CODE_MAX_MEMORY_MB`. The minimum, 64 MB, is fixed | `400` on create. `502` when over the maximum of the runner only |
 | Code sandbox lanes | one lane. The `maxConcurrency` of the create, at most 32, is checked but not applied yet | `SANDBOX_API_CODE_MAX_CONCURRENCY` | `400` on create |
-| Code sandbox idle timeout | the idle time of an `ephemeral` sandbox: `SANDBOX_API_IDLE_STOP_AFTER`, or `SANDBOX_API_IDLE_DELETE_AFTER` when it is `0`. The `idleTimeoutMs` of the create, at most 1 h, is checked but not applied yet | `SANDBOX_API_CODE_MAX_IDLE_TIMEOUT` | `400` on create |
+| Code sandbox idle timeout | `idleTimeoutMs` (at most 1 h by default), rounded up to seconds for cleanup. If unset or `0`, use `SANDBOX_API_IDLE_STOP_AFTER`, then `SANDBOX_API_IDLE_DELETE_AFTER` if stop is off. Both off means no fallback | `SANDBOX_API_CODE_MAX_IDLE_TIMEOUT` | `400` on create |
 | Code sandbox CPU | one core | `SANDBOX_RUNNER_CODE_CPU_PERCENT` | the sandbox is throttled |
 | File download | no limit | | |
 | File listing, copy, move | no limit | | |

@@ -187,6 +187,8 @@ func startFakeRunnerControl(t *testing.T, fake *fakeSandboxControl) string {
 
 func idleSweepConfig() *config.APIConfig {
 	return withRunnerTLS(&config.APIConfig{
+		CodeIdleDeleteSafetyBuffer: 15 * time.Second,
+
 		RunnerAPIKey:           "runner-key",
 		IdleStopAfter:          time.Hour,
 		IdleDeleteAfter:        24 * time.Hour,
@@ -234,11 +236,12 @@ func mustGet(t *testing.T, sandboxStore store.SandboxStore, id string) *store.Sa
 	return rec
 }
 
-// runSweep runs one full sweep pass exactly as StartIdleSweeper would, so the
-// tests cover the config gating as well as each sweep's own logic.
+// runSweep runs both passes at the same time for tests.
 func runSweep(t *testing.T, sandboxStore store.SandboxStore, cfg *config.APIConfig, now time.Time) {
 	t.Helper()
-	if err := sweepIdleSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), nil, now); err != nil {
+	reg := registry.New(45 * time.Second)
+	sweepIdleCodeSandboxes(t.Context(), sandboxStore, reg, cfg, runnerControlTLS(cfg), nil, now)
+	if err := sweepIdleGeneralSandboxes(t.Context(), sandboxStore, reg, cfg, runnerControlTLS(cfg), now); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 }

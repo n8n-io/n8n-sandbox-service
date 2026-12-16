@@ -191,6 +191,10 @@ func containsSandbox(rows []*SandboxRecord, id string) bool {
 	return slices.Contains(sandboxIDs(rows), id)
 }
 
+func TestPostgresListForIdleCodeDelete(t *testing.T) {
+	testListForIdleCodeDelete(t, openTestPostgresStore(t), uuid.New().String())
+}
+
 func TestPostgresRecordActivity(t *testing.T) {
 	testRecordActivity(t, openTestPostgresStore(t), "pg-activity-"+uuid.New().String())
 }

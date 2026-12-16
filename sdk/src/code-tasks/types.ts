@@ -34,7 +34,7 @@ export interface CreateCodeSandboxOptions extends RequestOptions {
   maxConcurrency: number;
   /** Total sandbox memory in MB. At least 64. More than the service maximum fails with `400`. */
   memoryMb: number;
-  /** Not applied yet. More than the service maximum fails with `400`. */
+  /** Idle time before deletion. Zero or omitted uses the service's ephemeral window. */
   idleTimeoutMs?: number;
   maxAgeMs?: number;
 }
@@ -49,10 +49,7 @@ export interface DeleteCodeSandboxOptions extends RequestOptions {
   gracePeriodSeconds?: number;
 }
 
-/**
- * Limits a code sandbox runs with. Only `memoryMb` is the value of the create.
- * The service sets the other two: it does not apply their create values yet.
- */
+/** Effective limits. The daemon uses its default number of lanes. */
 export interface CodeSandboxLimits {
   maxConcurrency: number;
   memoryMb: number;

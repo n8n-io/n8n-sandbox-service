@@ -86,7 +86,7 @@ func TestCreateCodeSandboxIsIdempotentOnName(t *testing.T) {
 		t.Fatalf("first create: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusCreated)
 	}
 	first := decodeCodeSandbox(t, rr)
-	wantLimits := codeSandboxLimits{MaxConcurrency: 1, MemoryMb: 1024, IdleTimeoutMs: idleSweepConfig().IdleStopAfter.Milliseconds()}
+	wantLimits := codeSandboxLimits{MaxConcurrency: 1, MemoryMb: 1024, IdleTimeoutMs: 30000}
 	if !first.Created || first.Name != "scope-1" || first.State != "ready" || !isValidUUID(first.ID) || first.Limits != wantLimits {
 		t.Fatalf("first create response = %+v", first)
 	}
@@ -443,11 +443,26 @@ func TestCreateCodeSandboxReplacesIdleSandbox(t *testing.T) {
 	if err := sandboxStore.Delete(old.ID); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	old.LastActiveAt = time.Now().Add(-2 * cfg.IdleStopAfter).Unix()
+	old.LastActiveAt = time.Now().Add(-31*time.Second - activityLag(cfg)).Unix()
 	if err := sandboxStore.Create(old); err != nil {
 		t.Fatalf("re-create: %v", err)
 	}
 
+	// A task admitted just before the fence may still have a pending write.
+	rr = postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody)
+	if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") == "" {
+		t.Fatalf("create inside safety buffer: got %d body=%s", rr.Code, rr.Body.String())
+	}
+	if _, deleted := fake.calls(); len(deleted) != 0 {
+		t.Fatalf("deleted inside safety buffer: %v", deleted)
+	}
+	if err := sandboxStore.Delete(old.ID); err != nil {
+		t.Fatal(err)
+	}
+	old.LastActiveAt = time.Now().Add(-70 * time.Second).Unix()
+	if err := sandboxStore.Create(old); err != nil {
+		t.Fatal(err)
+	}
 	rr = postCreateCodeSandbox(t, router, tenant.Key.APIKey, codeCreateBody)
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("create after idle: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusCreated)
@@ -726,8 +741,7 @@ func TestCreateCodeSandboxLimits(t *testing.T) {
 	}
 
 	router, _ := newCodeTestGatewayWith(t, &fakeSandboxControl{}, limits)
-	// Only memoryMb is applied: the lanes and the idle window are not those of the request.
-	want := codeSandboxLimits{MaxConcurrency: 1, MemoryMb: 512, IdleTimeoutMs: idleSweepConfig().IdleStopAfter.Milliseconds()}
+	want := codeSandboxLimits{MaxConcurrency: 1, MemoryMb: 512, IdleTimeoutMs: 45500}
 	for _, wantCode := range []int{http.StatusCreated, http.StatusOK} {
 		rr := postCreateCodeSandbox(t, router, "admin-key", body("4", "512", "45500"))
 		if rr.Code != wantCode || decodeCodeSandbox(t, rr).Limits != want {
@@ -735,7 +749,8 @@ func TestCreateCodeSandboxLimits(t *testing.T) {
 		}
 	}
 
-	// idleTimeoutMs can be left out.
+	// An omitted timeout uses the ephemeral window.
+	want.IdleTimeoutMs = idleSweepConfig().IdleStopAfter.Milliseconds()
 	noIdle := strings.Replace(strings.Replace(body("1", "64", "0"), `,"idleTimeoutMs":0`, ``, 1), `"scope-1"`, `"scope-2"`, 1)
 	rr := postCreateCodeSandbox(t, router, "admin-key", noIdle)
 	if want.MemoryMb = 64; rr.Code != http.StatusCreated || decodeCodeSandbox(t, rr).Limits != want {

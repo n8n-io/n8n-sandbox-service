@@ -211,13 +211,15 @@ type APIConfig struct {
 	// IdleDeleteAfter is how long after last activity the API deletes the sandbox
 	// (0 = disabled). Wakes are refused after this window until the row is removed.
 	IdleDeleteAfter time.Duration
-	// IdleDeleteSafetyBuffer is added to a sandbox's idle window before the sweeper
+	// IdleDeleteSafetyBuffer is added to a general sandbox's idle window before the sweeper
 	// deletes it (race guard). Ephemeral sandboxes use IdleStopAfter as their window
 	// (IdleDeleteAfter when idle stop is disabled), so when either window is > 0 and
 	// this is unset, it defaults to 1m.
 	IdleDeleteSafetyBuffer time.Duration
-	// IdleSweepInterval is how often the idle stop/delete sweeper runs (default 1m).
-	IdleSweepInterval time.Duration
+	// IdleSweepInterval is how often the sweeper checks general sandboxes.
+	IdleSweepInterval          time.Duration
+	CodeIdleDeleteSafetyBuffer time.Duration
+	CodeIdleSweepInterval      time.Duration
 	// IdleSweepConcurrency is how many runner calls one sweep keeps in flight (default 8).
 	IdleSweepConcurrency int
 	// OrphanReapBuffer is how long after a runner deregisters before the idle
@@ -525,6 +527,14 @@ func LoadAPI() (*APIConfig, error) {
 		cfg.IdleDeleteSafetyBuffer = time.Minute
 	}
 
+	cfg.CodeIdleDeleteSafetyBuffer = 15 * time.Second
+	if err := envvar.PositiveDuration("SANDBOX_API_CODE_IDLE_DELETE_SAFETY_BUFFER", &cfg.CodeIdleDeleteSafetyBuffer); err != nil {
+		return nil, err
+	}
+	cfg.CodeIdleSweepInterval = 15 * time.Second
+	if err := envvar.PositiveDuration("SANDBOX_API_CODE_IDLE_SWEEP_INTERVAL", &cfg.CodeIdleSweepInterval); err != nil {
+		return nil, err
+	}
 	cfg.IdleSweepInterval = time.Minute
 	if err := envvar.PositiveDuration("SANDBOX_API_IDLE_SWEEP_INTERVAL", &cfg.IdleSweepInterval); err != nil {
 		return nil, err

@@ -38,7 +38,7 @@ const sandbox = {
   name: "scope-1",
   created: true,
   state: "ready",
-  limits: { maxConcurrency: 1, memoryMb: 1024, idleTimeoutMs: 3600000 },
+  limits: { maxConcurrency: 1, memoryMb: 1024, idleTimeoutMs: 30000 },
 };
 
 type Answer = { status: number; body: unknown };
