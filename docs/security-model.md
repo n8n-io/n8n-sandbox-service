@@ -485,7 +485,9 @@ operations resolve every path against the sandbox's root filesystem, so the
 containment is the sandbox itself and the daemon's uid, not a workspace
 directory: whatever uid 1000 can read or write in the guest is reachable
 through the file API. The daemon authenticates nobody, so reachability is the
-whole boundary in front of its exec and file APIs, on both runtimes.
+whole boundary in front of its exec and file APIs, on every runtime. On Docker
+and Firecracker the runner's network rules provide it. On the remote runtime the
+adapter must: only the runner may reach port 8081 of a sandbox.
 
 The runner treats the daemon as part of the guest. Of a proxied request's
 headers it passes on only `Content-Type`, so the fleet `X-Api-Key` and every

@@ -1,0 +1,24 @@
+# Remote runtime
+
+The remote runtime runs sandboxes on a platform you already trust, instead of Docker or Firecracker. You implement a small gRPC service, the runtime adapter, on your platform. `runner-remote` calls it to create and delete sandboxes. The sandboxes run n8n's sandbox image, and the runner talks to the daemon in each one directly, so new features need no work in the adapter.
+
+The remote runtime and its contract are experimental, and can still change in incompatible ways until they are marked stable.
+
+The contract is [`proto/remoteruntime/v1/remoteruntime.proto`](../proto/remoteruntime/v1/remoteruntime.proto); its comments are normative. Its `go_package` points into `internal/` of this repository, so generate your own bindings from the proto file and set your own `go_package`.
+
+## Run it
+
+Build the image with `make docker-runner-remote-amd64` (or `-arm64`). It reads the [shared runner variables](configuration.md#shared-runner-config) and the [remote variables](configuration.md#remote-runner-backend-config): the adapter address, token and CA, an optional client certificate, and the sandbox image pinned by digest. Give each runner a stable, unique `SANDBOX_RUNNER_ID`: a restarted runner deletes the sandboxes with its ID, because it keeps no record of them. The default is the hostname, so use a StatefulSet. The adapter token is sent only over TLS 1.3.
+
+Not supported yet: code sandboxes and required volumes are refused, and optional volumes are left out. A stop deletes the sandbox whatever `stop_keeps` says, and the next request finds it gone, so n8n creates a new one.
+
+## Rules for the adapter
+
+These are not in the proto:
+
+- **Retries.** After `UNAVAILABLE` or `DEADLINE_EXCEEDED`, the runner repeats a call while its budget lasts (create 3 minutes, `GetInfo` and `ListSandboxes` 10 seconds, others 2). An attempt has its own deadline: 60 seconds for a create, 5 for `GetInfo` and `ListSandboxes`, 30 for the others. Every other code is final. A create that fails or runs out of budget is followed by `DeleteSandbox`, except one refused for capacity, which creates nothing.
+- **A create past its deadline** can go on, and a repeat waits for it. `DeleteSandbox` must cancel a running create first, so the sandbox does not appear afterwards. A repeat of an existing create changes nothing and is never refused for capacity.
+- **Secrets.** Error messages must not contain tokens: the runner logs them, and the API returns some. `headers` of the daemon endpoint must not contain `Host`, `Content-Type`, `Content-Length` or a hop-by-hop header.
+- **Daemon.** The daemon authenticates nobody, and sandbox code runs as its user, so make sure that only the runner can reach port 8081 of a sandbox, as the Docker and Firecracker runtimes do with their networks. The runner sends `headers` with each request and waits for `/healthz` after a create; a `401` or `403` fails the create. Use `https` for `base_url` on a network you do not trust.
+- **Image.** The adapter runs exactly the digest, with the image's own entrypoint, user 1000, no capabilities, `no-new-privileges`, the limits of the request, no IPv6, and `/home/user`, `/work`, `/tmp` and `/dev/shm` writable.
+- **Tar rules** (for volumes, not used yet): unpack within the counts, read-only, and refuse absolute paths, `..`, hard links, devices and paths through an earlier symlink. A symlink may point anywhere.
