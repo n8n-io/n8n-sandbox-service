@@ -1,4 +1,4 @@
-// This file defines the most volume drives a Firecracker sandbox can have.
+// Define the most volume drives a Firecracker sandbox can have.
 
 package volume
 

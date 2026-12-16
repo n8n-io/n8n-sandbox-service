@@ -1,5 +1,5 @@
-// This file lets the shared volume queries run on SQLite and Postgres. It hides
-// the differences between them, such as placeholders, transactions and locks.
+// Let the shared volume queries run on SQLite and Postgres. Hide the
+// differences between them, such as placeholders, transactions and locks.
 
 package store
 

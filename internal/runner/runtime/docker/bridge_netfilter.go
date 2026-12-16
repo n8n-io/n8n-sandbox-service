@@ -1,6 +1,6 @@
-// This file checks at startup that bridged traffic goes through iptables, or on
-// a kernel before 5.3 that the operator said it does. Without it, the network
-// rules do not stop one sandbox from reaching another.
+// Check at startup that bridged traffic goes through iptables, or on a kernel
+// before 5.3 that the operator said it does. Without it, the network rules do
+// not stop one sandbox from reaching another.
 
 package docker
 

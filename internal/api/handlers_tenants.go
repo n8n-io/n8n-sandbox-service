@@ -1,5 +1,6 @@
-// This file serves the admin and provisioner routes that manage tenants and
-// their API keys.
+// Serve the routes that manage tenants and their API keys. An admin key can
+// call all of them; a provisioner key only the tenant create, limit update and
+// delete.
 
 package api
 

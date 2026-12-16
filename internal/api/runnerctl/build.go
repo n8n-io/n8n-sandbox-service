@@ -1,5 +1,5 @@
-// This file sends a volume build to a runner over gRPC and defines the error a
-// runner returns for a build that failed.
+// Send a volume build to a runner over gRPC and define the error a runner
+// returns for a build that failed.
 
 package runnerctl
 

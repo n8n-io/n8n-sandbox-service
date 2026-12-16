@@ -1,5 +1,5 @@
-// This file gets the volumes of a sandbox from the volume cache and mounts them
-// read-only into its container. It reports the optional volumes it left out.
+// Get the volumes of a sandbox from the volume cache and mount them read-only
+// into its container. Report the optional volumes that were left out.
 
 package docker
 

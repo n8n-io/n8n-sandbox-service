@@ -1,5 +1,5 @@
-// This file serves the objects of the local volume store to runners. It ends a
-// download when the client stops reading.
+// Serve the objects of the local volume store to runners. End a download when
+// the client stops reading.
 
 package api
 

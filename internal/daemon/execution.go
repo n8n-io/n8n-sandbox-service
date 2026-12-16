@@ -1,6 +1,6 @@
-// This file holds the events of one execution, so that a client can read the
-// events again or follow the new ones after its connection broke. It drops the
-// oldest events when the history is full.
+// Hold the events of one execution, so that a client can read the events again
+// or follow the new ones after its connection broke. Drop the oldest events
+// when the history is full.
 
 package daemon
 

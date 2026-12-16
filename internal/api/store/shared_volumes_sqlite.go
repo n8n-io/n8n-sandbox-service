@@ -1,5 +1,5 @@
-// This file holds the SQLite schema of shared volumes and connects the shared
-// volume queries to the SQLite store.
+// Hold the SQLite schema of shared volumes and connect the shared volume
+// queries to the SQLite store.
 
 package store
 

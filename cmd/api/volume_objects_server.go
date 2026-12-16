@@ -1,5 +1,5 @@
-// This file builds the mutual TLS listener that serves the objects of the local
-// volume store to runners. It builds none for another volume store.
+// Build the mutual TLS listener that serves the objects of the local volume
+// store to runners. Build none for another volume store.
 
 package main
 

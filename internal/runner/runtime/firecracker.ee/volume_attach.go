@@ -1,6 +1,5 @@
-// This file gets the volumes of a sandbox from the volume cache and binds them
-// into the jail as read-only drives. It reports the optional volumes it left
-// out.
+// Get the volumes of a sandbox from the volume cache and bind them into the
+// jail as read-only drives. Report the optional volumes that were left out.
 
 package firecracker
 

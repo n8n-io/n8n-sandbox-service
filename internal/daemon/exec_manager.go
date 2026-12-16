@@ -1,5 +1,5 @@
-// This file keeps the executions of the daemon by ID, starts them, and removes
-// them on delete or, once completed, after the retain period.
+// Keep the executions of the daemon by ID, start them, and remove them on
+// delete or, once completed, after the retain period.
 
 package daemon
 

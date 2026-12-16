@@ -1,5 +1,5 @@
-// This file implements the file operations of the daemon: list, write, append,
-// delete, copy, move, mkdir, archive and stat.
+// Implement the file operations of the daemon: list, write, append, delete,
+// copy, move, mkdir, archive and stat.
 
 package daemon
 

@@ -1,5 +1,5 @@
-// This file keeps the runner registry in the memory of one API process, for a
-// single API pod with SQLite.
+// Keep the runner registry in the memory of one API process, for a single API
+// pod with SQLite.
 
 package registry
 

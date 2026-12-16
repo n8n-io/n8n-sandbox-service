@@ -1,5 +1,5 @@
-// This file defines the resource limits of a Docker sandbox: memory, CPU,
-// processes and disk.
+// Define the resource limits of a Docker sandbox: memory, CPU, processes and
+// disk.
 
 package docker
 

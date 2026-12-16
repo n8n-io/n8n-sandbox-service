@@ -1,6 +1,6 @@
-// This file holds the create route of code sandboxes. It validates the request,
-// makes concurrent creates of the same tenant and name on one pod run one at a
-// time, gets the runtime volume and places the sandbox on a runner.
+// Hold the create route of code sandboxes. Validate the request, make
+// concurrent creates of the same tenant and name on one pod run one at a time,
+// get the runtime volume and place the sandbox on a runner.
 
 package api
 

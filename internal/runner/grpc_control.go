@@ -1,5 +1,5 @@
-// This file serves the control gRPC service that the API uses to create, stop
-// and delete sandboxes on this runner and to read and set its cordon.
+// Serve the control gRPC service that the API uses to create, stop and delete
+// sandboxes on this runner and to read and set its cordon.
 
 package runner
 

@@ -1,5 +1,5 @@
-// This file holds the SQL that creates and upgrades the Postgres tables of
-// sandboxes, runners, tenants and tenant API keys.
+// Hold the SQL that creates and upgrades the Postgres tables of sandboxes,
+// runners, tenants and tenant API keys.
 
 package store
 

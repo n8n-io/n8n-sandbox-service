@@ -1,6 +1,6 @@
-// This file holds the general sandbox routes: create, list, get and delete. It
-// also holds the reverse proxy that sends the other sandbox routes to the
-// runner of the sandbox.
+// Hold the general sandbox routes: create, list, get and delete. Also hold the
+// reverse proxy that sends the other sandbox routes to the runner of the
+// sandbox.
 
 package api
 

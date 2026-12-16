@@ -1,6 +1,6 @@
-// This file makes the script that links an empty read-only placeholder file at
-// the jail path of each volume drive, so the path exists before a volume is
-// bound over it.
+// Make the script that links an empty read-only placeholder file at the jail
+// path of each volume drive, so the path exists before a volume is bound over
+// it.
 
 package firecracker
 

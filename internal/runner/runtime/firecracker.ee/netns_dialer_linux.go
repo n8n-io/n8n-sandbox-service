@@ -1,7 +1,6 @@
 //go:build linux
 
-// This file opens a TCP connection from inside a network namespace, on a locked
-// OS thread.
+// Open a connection from inside a network namespace, on a locked OS thread.
 
 package firecracker
 

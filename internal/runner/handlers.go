@@ -1,5 +1,5 @@
-// This file serves the route that answers with one sandbox when the runtime
-// knows it, and 404 when it does not.
+// Serve the route that answers with one sandbox when the runtime knows it, and
+// 404 when it does not.
 
 package runner
 

@@ -1,5 +1,7 @@
-// This file reads and logs the identity of a TLS certificate: its serial
-// number, the certificate of a gRPC peer, and the first time a peer is seen.
+// Support logging the certificates this process sees. Format a certificate
+// serial number, get the certificate of a gRPC peer, and log a peer certificate
+// the first time this process sees it for its subject, so a renewal is logged
+// too.
 
 package grpctls
 

@@ -1,5 +1,5 @@
-// This file sets the trace context of each non-probe request and logs one event
-// when its handler returns. It keeps signed URL signatures out of the log.
+// Set the trace context of each non-probe request and log one event when its
+// handler returns. Keep signed URL signatures out of the log.
 
 package api
 

@@ -1,6 +1,6 @@
-// This file builds a volume image inside a builder microVM, when it runs as PID
-// 1 and root. It records the result on the status drive and reboots, whether
-// the build worked or not.
+// Build a volume image inside a builder microVM, when it runs as PID 1 and
+// root. Record the result on the status drive and reboot, whether the build
+// worked or not.
 
 package volumebuild
 

@@ -1,5 +1,5 @@
-// This file opens the SQLite store, sets its journal mode and runs its
-// migrations. It also gives the immediate transactions that serialize writes.
+// Open the SQLite store, set its journal mode and run its migrations. Also give
+// the immediate transactions that serialize writes.
 
 package store
 

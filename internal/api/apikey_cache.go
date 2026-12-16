@@ -1,5 +1,5 @@
-// This file keeps the result of tenant API key lookups for the cache TTL, so
-// that authentication does not read the store on every request.
+// Keep the result of tenant API key lookups for the cache TTL, so that
+// authentication does not read the store on every request.
 
 package api
 

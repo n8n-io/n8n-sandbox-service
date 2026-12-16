@@ -1,5 +1,5 @@
-// This file builds the iptables rules that block the egress of a sandbox: all
-// of it for egress none, and private IPv4 ranges otherwise.
+// Build the iptables rules that block the egress of a sandbox: all of it for
+// egress none, and private IPv4 ranges otherwise.
 
 package network
 

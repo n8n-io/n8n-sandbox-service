@@ -1,6 +1,6 @@
-// This file watches the Docker events for sandbox containers that died without
-// a stop from the runner. It marks such a sandbox as restarted, so the next
-// request can tell the client.
+// Watch the Docker events for sandbox containers that died without a stop from
+// the runner. Mark such a sandbox as restarted, so the next request can tell
+// the client.
 
 package docker
 

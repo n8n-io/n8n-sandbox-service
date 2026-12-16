@@ -1,5 +1,5 @@
-// This file checks where a volume may be mounted in a sandbox, and whether two
-// mount paths overlap.
+// Check where a volume may be mounted in a sandbox, and whether two mount paths
+// overlap.
 
 package volume
 

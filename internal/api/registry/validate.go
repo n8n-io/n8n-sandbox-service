@@ -1,5 +1,4 @@
-// This file checks that the HTTP base URL a runner registers is an absolute
-// https URL.
+// Check that the HTTP base URL a runner registers is an absolute https URL.
 
 package registry
 

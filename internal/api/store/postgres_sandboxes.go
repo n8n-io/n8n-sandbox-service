@@ -1,4 +1,4 @@
-// This file implements the sandbox record queries on Postgres.
+// Implement the sandbox record queries on Postgres.
 
 package store
 

@@ -1,7 +1,7 @@
-// This file builds a missing golden snapshot at startup and sets the number of
-// sandbox slots. It takes the number from SANDBOX_RUNNER_CAPACITY_TOTAL when
-// that is set and memory holds it, and else derives it from the host memory and
-// the guest size.
+// Build a missing golden snapshot at startup and set the number of sandbox
+// slots. Take the number from SANDBOX_RUNNER_CAPACITY_TOTAL when that is set
+// and memory holds it, and else derive it from the host memory and the guest
+// size.
 
 package firecracker
 

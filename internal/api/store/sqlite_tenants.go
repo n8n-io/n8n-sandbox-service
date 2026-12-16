@@ -1,4 +1,4 @@
-// This file implements the tenant queries on SQLite.
+// Implement the tenant queries on SQLite.
 
 package store
 

@@ -1,5 +1,5 @@
-// This file serves the route that, in a daemon started as root, mounts the
-// volume drives of the sandbox once and then drops root.
+// Serve the route that, in a daemon started as root, mounts the volume drives
+// of the sandbox once and then drops root.
 
 package daemon
 

@@ -1,5 +1,5 @@
-// This file defines the status record that the builder leaves on the status
-// drive, and parses it.
+// Define the status record that the builder leaves on the status drive, and
+// parse it.
 
 package volumebuild
 

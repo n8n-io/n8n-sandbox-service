@@ -1,5 +1,5 @@
-// This file checks the scope of a volume (shared or a tenant ID) and the digest
-// of its content.
+// Check the scope of a volume (shared or a tenant ID) and the digest of its
+// content.
 
 package volume
 

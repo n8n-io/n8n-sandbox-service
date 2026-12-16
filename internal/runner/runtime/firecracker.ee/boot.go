@@ -1,5 +1,5 @@
-// This file boots a microVM from scratch with the values of the golden
-// snapshot, for a sandbox whose snapshot cannot be restored.
+// Boot a microVM from scratch with the values of the golden snapshot, for a
+// sandbox whose snapshot cannot be restored.
 
 package firecracker
 

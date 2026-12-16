@@ -1,4 +1,4 @@
-// This file implements the tenant API key queries on SQLite.
+// Implement the tenant API key queries on SQLite.
 
 package store
 

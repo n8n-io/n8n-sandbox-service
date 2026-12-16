@@ -1,6 +1,6 @@
-// This file runs the idle sweeper. It stops idle running sandboxes that are not
-// ephemeral and deletes idle stopped or ephemeral ones. When the runner of one
-// has been gone for a long time, it drops the record instead.
+// Run the idle sweeper. Stop idle running sandboxes that are not ephemeral and
+// delete idle stopped or ephemeral ones. When the runner of one has been gone
+// for a long time, drop the record instead.
 
 package api
 

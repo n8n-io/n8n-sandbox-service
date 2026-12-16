@@ -1,5 +1,5 @@
-// This file handles a Firecracker process that exited without a stop from the
-// runner. It leaves the sandbox stopped, with its slot freed.
+// Handle a Firecracker process that exited without a stop from the runner.
+// Leave the sandbox stopped, with its slot freed.
 
 package firecracker
 

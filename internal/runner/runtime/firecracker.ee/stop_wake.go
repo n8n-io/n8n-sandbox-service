@@ -1,6 +1,6 @@
-// This file stops a sandbox by writing a snapshot and freeing its slot. It
-// wakes the sandbox from that snapshot, or cold boots its rootfs when the
-// snapshot cannot be used, and serializes the transitions of one sandbox.
+// Stop a sandbox by writing a snapshot and freeing its slot. Wake the sandbox
+// from that snapshot, or cold boot its rootfs when the snapshot cannot be used,
+// and serialize the transitions of one sandbox.
 
 package firecracker
 

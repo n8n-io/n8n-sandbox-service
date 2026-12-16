@@ -1,4 +1,4 @@
-// This file defines which entries a volume tar may hold.
+// Define which entries a volume tar may hold.
 
 package volume
 

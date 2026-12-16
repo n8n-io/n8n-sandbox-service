@@ -1,4 +1,4 @@
-// This file implements the tenant API key queries on Postgres.
+// Implement the tenant API key queries on Postgres.
 
 package store
 

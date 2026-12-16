@@ -1,4 +1,4 @@
-// This file defines the formats of a volume object: ext4 image or tar.
+// Define the formats of a volume object: ext4 image or tar.
 
 package volume
 

@@ -1,4 +1,4 @@
-// This file implements the sandbox record queries on SQLite.
+// Implement the sandbox record queries on SQLite.
 
 package store
 

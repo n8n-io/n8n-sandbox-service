@@ -1,5 +1,5 @@
-// This file marks the mount of the volume cache directory nosuid and nodev, and
-// checks that mount.
+// Mark the mount of the volume cache directory nosuid and nodev, and check that
+// mount.
 
 package docker
 

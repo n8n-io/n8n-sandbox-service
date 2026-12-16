@@ -1,5 +1,5 @@
-// This file chooses the runner for a new sandbox. It tries another runner when
-// one refuses for lack of capacity, up to a limit of attempts and time.
+// Choose the runner for a new sandbox. Try another runner when one refuses for
+// lack of capacity, up to a limit of attempts and time.
 
 package api
 

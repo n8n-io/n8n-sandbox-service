@@ -1,8 +1,8 @@
 //go:build !linux
 
-// This file gives the volume builder a system for platforms other than Linux.
-// It answers the process checks and fails the volume operations, so that the
-// package builds there.
+// Give the volume builder a system for platforms other than Linux. Answer the
+// process checks and fail the volume operations, so that the package builds
+// there.
 
 package volumebuild
 

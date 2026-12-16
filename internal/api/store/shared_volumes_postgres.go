@@ -1,5 +1,5 @@
-// This file holds the Postgres schema of shared volumes and connects the shared
-// volume queries to the Postgres store.
+// Hold the Postgres schema of shared volumes and connect the shared volume
+// queries to the Postgres store.
 
 package store
 

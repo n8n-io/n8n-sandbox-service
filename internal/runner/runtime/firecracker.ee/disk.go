@@ -1,5 +1,5 @@
-// This file checks that the data volume has enough free space for a create and
-// for the snapshot of a stop.
+// Check that the data volume has enough free space for a create and for the
+// snapshot of a stop.
 
 package firecracker
 

@@ -1,5 +1,5 @@
-// This file sets the trace context of each non-probe request from its
-// traceparent header, and logs one line when its handler returns.
+// Set the trace context of each non-probe request from its traceparent header,
+// and log one line when its handler returns.
 
 package runner
 

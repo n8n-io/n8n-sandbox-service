@@ -1,6 +1,6 @@
-// This file loads the settings of the Firecracker runtime from
-// SANDBOX_RUNNER_FIRECRACKER_* environment variables, sets their defaults and
-// checks them.
+// Load the settings of the Firecracker runtime from
+// SANDBOX_RUNNER_FIRECRACKER_* environment variables, set their defaults and
+// check them.
 
 package firecracker
 

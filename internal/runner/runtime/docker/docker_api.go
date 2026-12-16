@@ -1,5 +1,5 @@
-// This file reads container state from the Docker REST API over its Unix
-// socket. The request path uses it because starting the docker CLI is slow.
+// Read container state from the Docker REST API over its Unix socket. The
+// request path uses it because starting the docker CLI is slow.
 
 package docker
 

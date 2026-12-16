@@ -1,4 +1,4 @@
-// This file implements the tenant queries on Postgres.
+// Implement the tenant queries on Postgres.
 
 package store
 
