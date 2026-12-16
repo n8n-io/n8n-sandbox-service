@@ -138,7 +138,7 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 		}
 
 		for attempt := range execMaxRetries {
-			backoff := execRetryBaseBackoff << attempt // base backoff doubled for each attempt
+			backoff := execRetryBaseBackoff << attempt // 50ms, 100ms, 200ms for attempts 0 to 2
 			select {
 			case <-request.Context().Done():
 				return
