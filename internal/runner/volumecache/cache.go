@@ -301,7 +301,7 @@ func (c *Cache) prepareDirLocked() error {
 				return fmt.Errorf("own volume cache dir: %w", withoutPath(err))
 			}
 		}
-		if err := os.Chmod(c.config.Dir, 0o700); err != nil {
+		if err := os.Chmod(c.config.Dir, 0o700); err != nil { //nolint:gosec // The cache dir is a directory; 0o700 is its mode.
 			return fmt.Errorf("chmod volume cache dir: %w", withoutPath(err))
 		}
 		entries, err := os.ReadDir(c.config.Dir)

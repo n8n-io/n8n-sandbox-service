@@ -109,7 +109,7 @@ func resolveConfig(ctx context.Context, runnerCfg *config.Config, meminfo string
 	if err != nil {
 		return Config{}, err
 	}
-	runnerCfg.CapacityTotal = int32(slots)
+	runnerCfg.CapacityTotal = int32(slots) //nolint:gosec // slots is the int32 CapacityTotal, or at most fcnetwork.MaxSlots.
 	slog.Info("firecracker slot count set", "slots", slots, "limit", limit, "mem_size_mib", boot.MemSizeMiB)
 	return cfg, nil
 }

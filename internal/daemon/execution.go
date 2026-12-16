@@ -84,7 +84,7 @@ func (ex *Execution) eventsAfter(after *uint64) [][]byte {
 			if offset >= uint64(len(ex.events)) {
 				return nil
 			}
-			start = int(offset)
+			start = int(offset) //nolint:gosec // offset is below len(ex.events), checked above, so it fits in int.
 		}
 	}
 	if start >= len(ex.events) {

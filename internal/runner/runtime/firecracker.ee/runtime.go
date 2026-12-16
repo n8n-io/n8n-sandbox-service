@@ -427,8 +427,8 @@ func (r *Runtime) Capacity(context.Context) (runnerruntime.Capacity, error) {
 		}
 	}
 	return runnerruntime.Capacity{
-		Used:    int32(r.occupiedSlotsLocked()),
-		Total:   int32(len(r.slots)),
+		Used:    int32(r.occupiedSlotsLocked()), //nolint:gosec // r.slots is made from the int32 CapacityTotal, and used is at most its length.
+		Total:   int32(len(r.slots)),            //nolint:gosec // r.slots is made from the int32 CapacityTotal.
 		Stopped: int32(stopped),
 	}, nil
 }
@@ -935,7 +935,7 @@ umount -l %[3]s 2>/dev/null || true
 // runCommand executes a host command and includes combined output in failures
 // so setup problems are visible in runner logs.
 func runCommand(ctx context.Context, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // Every caller passes sudo, /bin/sh or rm as the command.
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s failed: %w: %s", commandString(name, args), err, strings.TrimSpace(string(output)))
@@ -950,7 +950,7 @@ func startCommand(ctx context.Context, onExit func(error), name string, args ...
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command(name, args...) //nolint:gosec // The only non-test caller starts sudo, with the operator-set jailer and Firecracker paths.
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

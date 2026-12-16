@@ -123,12 +123,12 @@ func HandleFileWrite(path string, data []byte, maxBytes int64, overwrite bool) e
 
 	// Ensure parent directory exists.
 	dir := filepath.Dir(resolved)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path; 0o755 is the usual mode of a directory.
 		return fmt.Errorf("file_write mkdir %s: %w", dir, err)
 	}
 
 	if overwrite {
-		if err := os.WriteFile(resolved, data, 0o644); err != nil {
+		if err := os.WriteFile(resolved, data, 0o644); err != nil { //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path; the other write paths use 0o644 too.
 			return fmt.Errorf("file_write write %s: %w", resolved, err)
 		}
 		return nil
@@ -158,7 +158,7 @@ func HandleFileAppend(path string, data []byte) error {
 	resolved := resolvePath(path)
 
 	dir := filepath.Dir(resolved)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path; 0o755 is the usual mode of a directory.
 		return fmt.Errorf("file_append mkdir %s: %w", dir, err)
 	}
 
@@ -248,7 +248,7 @@ func HandleFileMove(srcPath, destPath string, overwrite bool) error {
 	}
 
 	// Ensure parent directory of destination exists.
-	if err := os.MkdirAll(filepath.Dir(resolvedDest), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(resolvedDest), 0o755); err != nil { //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path; 0o755 is the usual mode of a directory.
 		return fmt.Errorf("file_move mkdir dest: %w", err)
 	}
 
@@ -281,11 +281,11 @@ func HandleFileMkdir(path string, recursive bool) error {
 	resolved := resolvePath(path)
 
 	if recursive {
-		if err := os.MkdirAll(resolved, 0o755); err != nil {
+		if err := os.MkdirAll(resolved, 0o755); err != nil { //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path; 0o755 is the usual mode of a directory.
 			return fmt.Errorf("file_mkdir mkdirall %s: %w", resolved, err)
 		}
 	} else {
-		if err := os.Mkdir(resolved, 0o755); err != nil {
+		if err := os.Mkdir(resolved, 0o755); err != nil { //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path; 0o755 is the usual mode of a directory.
 			return fmt.Errorf("file_mkdir mkdir %s: %w", resolved, err)
 		}
 	}
@@ -302,7 +302,7 @@ func HandleFileMkdir(path string, recursive bool) error {
 func HandleFileArchive(path string, body io.Reader) (ArchiveResult, error) {
 	resolved := resolvePath(path)
 
-	if err := os.MkdirAll(resolved, 0o755); err != nil {
+	if err := os.MkdirAll(resolved, 0o755); err != nil { //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path; 0o755 is the usual mode of a directory.
 		return ArchiveResult{}, fmt.Errorf("file_archive mkdir %s: %w", resolved, err)
 	}
 	root, err := os.OpenRoot(resolved)
@@ -364,11 +364,11 @@ func fileInfoFrom(name string, fi os.FileInfo) FileInfo {
 
 // copyFile copies a single file from src to dest, creating parent directories as needed.
 func copyFile(src, dest string) error {
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil { //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path; 0o755 is the usual mode of a directory.
 		return err
 	}
 
-	srcFile, err := os.Open(src)
+	srcFile, err := os.Open(src) //nolint:gosec // The daemon runs as the sandbox user; src is the client's path or an entry below it.
 	if err != nil {
 		return err
 	}
@@ -379,7 +379,7 @@ func copyFile(src, dest string) error {
 		return err
 	}
 
-	destFile, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode())
+	destFile, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, srcInfo.Mode()) //nolint:gosec // The daemon runs as the sandbox user; dest is the client's path or an entry below it.
 	if err != nil {
 		return err
 	}

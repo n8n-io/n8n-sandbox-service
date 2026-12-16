@@ -126,7 +126,7 @@ func (r *Runtime) acquireVolumes(ctx context.Context, state *sandboxState, volum
 			drive:     index,
 			sha256:    vol.SHA256,
 			image:     paths[index],
-			sectors:   uint64(vol.Size) / volumeSectorBytes,
+			sectors:   uint64(vol.Size) / volumeSectorBytes, //nolint:gosec // validate requires a positive Size.
 			mountPath: vol.MountPath,
 			optional:  vol.Optional,
 		})

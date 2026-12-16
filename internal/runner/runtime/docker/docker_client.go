@@ -159,7 +159,7 @@ func (dc *dockerClient) run(ctx context.Context, args ...string) (string, error)
 }
 
 func (dc *dockerClient) runWithStdin(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // The command is always docker; the runner builds the arguments.
 	cmd.Env = append(os.Environ(), "DOCKER_HOST="+dc.host)
 	if stdin != nil {
 		cmd.Stdin = stdin

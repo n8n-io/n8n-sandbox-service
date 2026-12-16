@@ -342,7 +342,7 @@ func output(name string, args ...string) (string, error) {
 	if name == "iptables" {
 		args = append([]string{"-w", "5", "-W", "10000"}, args...)
 	}
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command(name, args...) //nolint:gosec // Every caller passes iptables as the command.
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	cmd.Stdout = &stdout
