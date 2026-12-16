@@ -36,8 +36,8 @@ ARG NODE_ARM64_SHA256=99064162db575e6a4cf77a6c34ea278b41d535808078766ec6ebd83391
 # e2fsprogs is in the base image already. It is listed because the daemon's
 # volume build mode runs /sbin/mke2fs and /sbin/e2fsck.
 #
-# tini is the init: platforms that cannot add one (Kubernetes) run the image as
-# it is.
+# tini is the init of the image (PID 1). It reaps orphaned processes, which
+# would otherwise stay as zombies and use up the pids limit.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     python3-venv \
@@ -110,6 +110,5 @@ RUN cd workspace && npm ci --ignore-scripts && rm .npmrc
 
 EXPOSE 8081
 
-# -s: when Docker's --init is PID 1 already, tini still reaps the orphans.
-ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
+ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["/usr/local/bin/sandbox-daemon", "--listen-addr", ":8081"]

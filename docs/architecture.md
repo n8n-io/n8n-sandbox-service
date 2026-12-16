@@ -124,7 +124,7 @@ Each runner hosts sandboxes through the shared `runtime.Runtime` contract. The D
 
 A lightweight HTTP server embedded in every sandbox container. It is the only process that runs commands and touches files inside the sandbox.
 
-The sandbox and code base images run the daemon under `tini` (`ENTRYPOINT ["/usr/bin/tini", "-s", "--"]`), so they have their own init on any platform. Docker containers are also created with `--init`: Docker's init (`docker-init`, which the Docker daemon's host must have) is PID 1, and `tini -s` runs below it as a subreaper that reaps orphaned processes. This also covers an older image without `tini`. In a Firecracker guest the image entrypoint is not used: the daemon itself is PID 1 and does not reap orphaned processes.
+The sandbox and code base images bundle `tini` as PID 1 (`ENTRYPOINT ["/usr/bin/tini", "--"]`), and it reaps orphaned processes. Docker containers are not created with `--init`, so an image built before `tini` was added no longer reaps them. In a Firecracker guest the image entrypoint is not used: the daemon itself is PID 1 and does not reap orphaned processes.
 
 | Subcomponent | Location | Responsibility |
 | --- | --- | --- |
