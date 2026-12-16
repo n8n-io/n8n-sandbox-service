@@ -91,6 +91,7 @@ type RemoteRuntimeClient interface {
 	// uses it at start to delete its sandboxes from an earlier run.
 	ListSandboxes(ctx context.Context, in *ListSandboxesRequest, opts ...grpc.CallOption) (*ListSandboxesResponse, error)
 	// PutVolume keeps a volume by its SHA-256, only when mounts_volumes is true.
+	// The runner does not call it yet.
 	// The first message is the metadata, each later one a chunk. The adapter
 	// keeps the volume only if the data matches sha256 and size_bytes. It
 	// succeeds if it already has the volume. DATA_LOSS: the data does not match.
@@ -255,6 +256,7 @@ type RemoteRuntimeServer interface {
 	// uses it at start to delete its sandboxes from an earlier run.
 	ListSandboxes(context.Context, *ListSandboxesRequest) (*ListSandboxesResponse, error)
 	// PutVolume keeps a volume by its SHA-256, only when mounts_volumes is true.
+	// The runner does not call it yet.
 	// The first message is the metadata, each later one a chunk. The adapter
 	// keeps the volume only if the data matches sha256 and size_bytes. It
 	// succeeds if it already has the volume. DATA_LOSS: the data does not match.

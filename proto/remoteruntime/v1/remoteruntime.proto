@@ -67,6 +67,7 @@ service RemoteRuntime {
   rpc ListSandboxes(ListSandboxesRequest) returns (ListSandboxesResponse);
 
   // PutVolume keeps a volume by its SHA-256, only when mounts_volumes is true.
+  // The runner does not call it yet.
   // The first message is the metadata, each later one a chunk. The adapter
   // keeps the volume only if the data matches sha256 and size_bytes. It
   // succeeds if it already has the volume. DATA_LOSS: the data does not match.
@@ -88,6 +89,7 @@ enum StopKeeps {
 }
 
 enum SandboxKind {
+  // The runner never sends it. The adapter refuses it with INVALID_ARGUMENT.
   SANDBOX_KIND_UNSPECIFIED = 0;
   SANDBOX_KIND_WORKSPACE = 1;
   SANDBOX_KIND_CODE = 2;
@@ -115,10 +117,14 @@ message GetInfoResponse {
   // 1. The runner refuses another version.
   int32 protocol_version = 1;
   StopKeeps stop_keeps = 2;
-  // When false, CreateSandbox gets no volumes: the runner copies them in.
+  // When false, CreateSandbox gets no volumes: the runner copies them in. The
+  // runner does not send volumes yet, whatever this says.
   bool mounts_volumes = 3;
   bool code_sandboxes = 4;
-  // The most sandboxes at one time. 0: no platform limit.
+  // The most sandboxes that one runner has at one time. The runner counts only
+  // its own sandboxes (label runner_id). 0: no limit, and the runner's own
+  // SANDBOX_RUNNER_CAPACITY_TOTAL applies. A limit that several runners share
+  // reaches a runner as CAPACITY_EXHAUSTED on create.
   int32 capacity_total = 5;
 }
 
@@ -137,6 +143,8 @@ message CreateSandboxRequest {
   map<string, string> env = 7;
   // Includes "runner_id".
   map<string, string> labels = 8;
+  // The runner does not send volumes yet: it refuses a required one and leaves
+  // out an optional one.
   repeated VolumeMount volumes = 9;
 }
 

@@ -1,0 +1,172 @@
+// Test helpers: a fake runtime adapter served in process, and a fake daemon.
+
+package remote
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
+
+	"github.com/n8n-io/sandbox-service/internal/runner/config"
+	"github.com/n8n-io/sandbox-service/internal/runner/runtime/remote/pb"
+)
+
+const (
+	testRunnerID  = "runner-1"
+	testSandboxID = "550e8400-e29b-41d4-a716-446655440000"
+	testDigest    = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	testImage     = "registry.example/n8n-sandbox@" + testDigest
+)
+
+// fakeAdapter keeps sandboxes in memory and records its creates and deletes.
+type fakeAdapter struct {
+	pb.UnimplementedRemoteRuntimeServer
+
+	mutex         sync.Mutex
+	info          *pb.GetInfoResponse
+	daemonBaseURL string
+	daemonHeaders map[string]string
+	labelsByID    map[string]map[string]string
+	creates       []*pb.CreateSandboxRequest
+	deletes       []string
+	// createErrors are returned one each by the next creates, before one works.
+	createErrors []error
+	// deleteErrors are returned one each by the next deletes, before one works.
+	deleteErrors []error
+	// ignoreLabelFilter makes ListSandboxes return every sandbox.
+	ignoreLabelFilter bool
+}
+
+func newFakeAdapter(daemonBaseURL string) *fakeAdapter {
+	return &fakeAdapter{
+		info:          &pb.GetInfoResponse{ProtocolVersion: 1, StopKeeps: pb.StopKeeps_STOP_KEEPS_NOTHING},
+		daemonBaseURL: daemonBaseURL,
+		labelsByID:    map[string]map[string]string{},
+	}
+}
+
+func (adapter *fakeAdapter) GetInfo(context.Context, *pb.GetInfoRequest) (*pb.GetInfoResponse, error) {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	return adapter.info, nil
+}
+
+func (adapter *fakeAdapter) CreateSandbox(_ context.Context, request *pb.CreateSandboxRequest) (*pb.CreateSandboxResponse, error) {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	adapter.creates = append(adapter.creates, request)
+	if len(adapter.createErrors) > 0 {
+		err := adapter.createErrors[0]
+		adapter.createErrors = adapter.createErrors[1:]
+		return nil, err
+	}
+	adapter.labelsByID[request.GetSandboxId()] = request.GetLabels()
+	return &pb.CreateSandboxResponse{DaemonEndpoint: &pb.DaemonEndpoint{BaseUrl: adapter.daemonBaseURL, Headers: adapter.daemonHeaders}}, nil
+}
+
+func (adapter *fakeAdapter) DeleteSandbox(_ context.Context, request *pb.DeleteSandboxRequest) (*pb.DeleteSandboxResponse, error) {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	adapter.deletes = append(adapter.deletes, request.GetSandboxId())
+	if len(adapter.deleteErrors) > 0 {
+		err := adapter.deleteErrors[0]
+		adapter.deleteErrors = adapter.deleteErrors[1:]
+		return nil, err
+	}
+	delete(adapter.labelsByID, request.GetSandboxId())
+	return &pb.DeleteSandboxResponse{}, nil
+}
+
+func (adapter *fakeAdapter) ListSandboxes(_ context.Context, request *pb.ListSandboxesRequest) (*pb.ListSandboxesResponse, error) {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	response := &pb.ListSandboxesResponse{}
+	for sandboxID, labels := range adapter.labelsByID {
+		if adapter.ignoreLabelFilter || labels[runnerIDLabel] == request.GetLabels()[runnerIDLabel] {
+			response.Sandboxes = append(response.Sandboxes, &pb.SandboxSummary{SandboxId: sandboxID, Labels: labels})
+		}
+	}
+	return response, nil
+}
+
+func (adapter *fakeAdapter) seen() (creates []*pb.CreateSandboxRequest, deletes []string) {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	return adapter.creates, adapter.deletes
+}
+
+func (adapter *fakeAdapter) has(sandboxID string) bool {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	_, found := adapter.labelsByID[sandboxID]
+	return found
+}
+
+func capacityRefusal() error {
+	refusal, _ := status.New(codes.ResourceExhausted, "").WithDetails(&errdetails.ErrorInfo{Domain: adapterErrorDomain, Reason: capacityExhaustedCause})
+	return refusal.Err()
+}
+
+// startFakeDaemon answers /healthz with healthStatus and records the request headers.
+func startFakeDaemon(t *testing.T, healthStatus int) (server *httptest.Server, requestHeaders func() []http.Header) {
+	t.Helper()
+	var mutex sync.Mutex
+	var seen []http.Header
+	server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		mutex.Lock()
+		seen = append(seen, request.Header.Clone())
+		mutex.Unlock()
+		writer.WriteHeader(healthStatus)
+	}))
+	t.Cleanup(server.Close)
+	return server, func() []http.Header {
+		mutex.Lock()
+		defer mutex.Unlock()
+		return append([]http.Header(nil), seen...)
+	}
+}
+
+// newTestRuntime connects a runtime to adapter in process. It is not prepared.
+func newTestRuntime(t *testing.T, adapter *fakeAdapter) *Runtime {
+	t.Helper()
+	listener := bufconn.Listen(1 << 20) // 1 MiB buffer
+	server := grpc.NewServer()
+	pb.RegisterRemoteRuntimeServer(server, adapter)
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	connection, err := grpc.NewClient("passthrough:///adapter",
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
+	runtime := newRuntime(pb.NewRemoteRuntimeClient(connection), &config.Config{RunnerID: testRunnerID, CapacityTotal: 7}, Config{SandboxImage: testImage, DefaultMemoryMB: 256, DefaultCPUPercent: 150, DefaultPidsMax: 99})
+	runtime.retryDelay = time.Millisecond
+	return runtime
+}
+
+func prepareTestRuntime(t *testing.T, adapter *fakeAdapter) *Runtime {
+	t.Helper()
+	runtime := newTestRuntime(t, adapter)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	runtime.Prepare(ctx)
+	select {
+	case <-runtime.ReadyCh():
+	default:
+		t.Fatal("runtime is not ready after Prepare")
+	}
+	return runtime
+}
