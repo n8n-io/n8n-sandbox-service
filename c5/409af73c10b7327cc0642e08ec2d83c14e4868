@@ -1,0 +1,21 @@
+internal/api/code_drain_metrics_test.go
+  s_42a385e7b21a3f::t_fe27571f770319 45-557,559-612
+internal/api/handlers_code_delete_grace_period_test.go
+  s_42a385e7b21a3f::t_3d077f1d3e28b5 1-395
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c5409af73c10b7327cc0642e08ec2d83c14e4868",
+  "prompts": {},
+  "sessions": {
+    "s_42a385e7b21a3f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7d4cc04f-ece9-4395-ba9c-807dab29ed82",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

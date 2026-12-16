@@ -1,0 +1,31 @@
+internal/api/store/postgres_integration_test.go
+  s_8cf6dcbc33b876::t_4a5c467972e8d8 90
+internal/api/store/sandboxes_test.go
+  s_8cf6dcbc33b876::t_4a5c467972e8d8 250
+internal/api/store/sqlite_sandboxes.go
+  s_8cf6dcbc33b876::t_4a5c467972e8d8 16
+internal/api/store/migrations_sqlite.go
+  s_8cf6dcbc33b876::t_4a5c467972e8d8 49-50,60
+internal/api/store/postgres_sandboxes.go
+  s_8cf6dcbc33b876::t_4a5c467972e8d8 14
+internal/api/store/migrations_postgres.go
+  s_8cf6dcbc33b876::t_4a5c467972e8d8 21,81,92,106
+internal/api/store/sqlite.go
+  s_8cf6dcbc33b876::t_4a5c467972e8d8 82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "667d808d261dd2a0bdae85d10cf78f4cd1c78828",
+  "prompts": {},
+  "sessions": {
+    "s_8cf6dcbc33b876": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a532d7f9-059b-4c0c-b901-01996156c1ec",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}

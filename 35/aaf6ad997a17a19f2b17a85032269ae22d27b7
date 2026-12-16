@@ -1,0 +1,25 @@
+internal/api/code_drain_metrics_test.go
+  s_42a385e7b21a3f::t_fe27571f770319 45-612
+internal/api/code_drain_test.go
+  s_42a385e7b21a3f::t_a392edadf7949f 1-24,26-42,44-379,381-609,612-660,663-729,731-781,784-849
+internal/api/handlers_code_delete_group.go
+  s_42a385e7b21a3f::t_4010b374176070 1-6,8-59,61,63-69,71-77,79-115,117-122,124-127,129-132,145-150,152-169,171,173-176
+internal/api/handlers_code_delete_group_test.go
+  s_42a385e7b21a3f::t_f6dfe5453047e2 1-393,396-399,401-402,410-425,428-491,545-755,757,759-763
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "35aaf6ad997a17a19f2b17a85032269ae22d27b7",
+  "prompts": {},
+  "sessions": {
+    "s_42a385e7b21a3f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7d4cc04f-ece9-4395-ba9c-807dab29ed82",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
