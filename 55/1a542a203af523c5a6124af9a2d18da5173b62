@@ -1,0 +1,66 @@
+charts/n8n-sandbox-service/Chart.yaml
+  h_8fb27e0cdf6d1e 5
+charts/n8n-sandbox-service/templates/configmap.yaml
+  h_8fb27e0cdf6d1e 25-26
+charts/n8n-sandbox-service/testdata/default-render.yaml
+  h_8fb27e0cdf6d1e 31-32
+charts/n8n-sandbox-service/values.yaml
+  h_8fb27e0cdf6d1e 213-214
+docs/API.md
+  h_8fb27e0cdf6d1e 913,920,924,936,940
+docs/architecture.md
+  h_8fb27e0cdf6d1e 213-215
+docs/configuration.md
+  h_8fb27e0cdf6d1e 61-64
+docs/limits.md
+  h_8fb27e0cdf6d1e 38-41,43,75
+internal/api/activity.go
+  h_8fb27e0cdf6d1e 1,56,59,158-170,176-212
+internal/api/activity_test.go
+  h_8fb27e0cdf6d1e 215-226
+internal/api/config/config.go
+  h_8fb27e0cdf6d1e 209,214-217,525-532
+internal/api/config/config_test.go
+  h_8fb27e0cdf6d1e 86-88,488-504
+internal/api/handlers.go
+  h_8fb27e0cdf6d1e 340-342
+internal/api/handlers_code.go
+  h_8fb27e0cdf6d1e 164,169,557,559-570,572-574
+internal/api/handlers_code_proxy.go
+  h_8fb27e0cdf6d1e 94-112
+internal/api/handlers_code_proxy_test.go
+  h_8fb27e0cdf6d1e 255,264-266,317-319,327-365,527,540-542
+internal/api/handlers_code_test.go
+  h_8fb27e0cdf6d1e 89,395,400-414,693,701-702
+internal/api/store/postgres_integration_test.go
+  h_8fb27e0cdf6d1e 194-197
+internal/api/store/postgres_sandboxes.go
+  h_8fb27e0cdf6d1e 241-242,246-256
+internal/api/store/sandboxes_test.go
+  h_8fb27e0cdf6d1e 146,148-150,532-599
+internal/api/store/sqlite_sandboxes.go
+  h_8fb27e0cdf6d1e 232-233,237-247
+internal/api/store/store.go
+  h_8fb27e0cdf6d1e 223-224,226-229
+internal/api/ttl.go
+  h_8fb27e0cdf6d1e 1,29-32,35,47-48,92,103,107-112,114-115,117-121,126-129,135-151,471-499,513
+internal/api/ttl_code_test.go
+  h_8fb27e0cdf6d1e 1-118
+internal/api/ttl_test.go
+  h_8fb27e0cdf6d1e 184-185,233,236-238
+sdk/src/code-tasks/types.ts
+  h_8fb27e0cdf6d1e 31,36
+sdk/test/code-tasks/code-sandboxes.test.ts
+  h_8fb27e0cdf6d1e 40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "551a542a203af523c5a6124af9a2d18da5173b62",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
