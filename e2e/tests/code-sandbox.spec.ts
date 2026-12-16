@@ -173,13 +173,13 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
     // Use a literal IP so a DNS failure cannot hide an open route.
     const host = '1.1.1.1';
     const port = 80;
-    const id = await createCodeSandbox();
-    const open = await createSandbox({ egress: 'public' });
+    const codeSandboxId = await createCodeSandbox();
+    const regularSandboxId = await createSandbox({ egress: 'public' });
     try {
-      const control = await execWithTransientRetry(open, `timeout 3 bash -c 'exec 3<>/dev/tcp/${host}/${port}'`);
+      const control = await execWithTransientRetry(regularSandboxId, `timeout 3 bash -c 'exec 3<>/dev/tcp/${host}/${port}'`);
       expect(control.exitCode, 'public sandbox must reach the target').toBe(0);
 
-      const event = await runTask(id, `
+      const event = await runTask(codeSandboxId, `
         const net = require('node:net');
         return await new Promise((resolve) => {
           const socket = net.createConnection({ host: '${host}', port: ${port} });
@@ -194,7 +194,7 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
         result: { result: expect.stringMatching(/^(ENETUNREACH|EHOSTUNREACH|ETIMEDOUT)$/) },
       });
     } finally {
-      await deleteSandbox(open);
+      await deleteSandbox(regularSandboxId);
     }
   });
 
