@@ -16,7 +16,7 @@ PROTO_FILE=proto/runner/v1/runner.proto
 
 ## Runner: `SandboxControl` (unary)
 
-The runner listens on `SANDBOX_RUNNER_CONTROL_GRPC_LISTEN_ADDR` (compose default advertise addresses: `n8n-sandbox-service-runner-dind-local-1:9091` and `n8n-sandbox-service-runner-dind-local-2:9091` on the Docker `sandbox` network).
+The runner listens on `SANDBOX_RUNNER_CONTROL_GRPC_LISTEN_ADDR` (compose default advertise addresses: `n8n-sandbox-service-runner-dind-local-1:9091` and `n8n-sandbox-service-runner-dind-local-2:9091` on the Docker `sandbox` network). Compose does not publish port `9091`: run the commands from a container on that network, or publish the port and dial `localhost:9091`, a SAN of the control server certificate.
 
 ```bash
 TLS_API_DIR=.tls/api
@@ -33,7 +33,7 @@ grpcurl \
 
 `create_options_json` is a JSON `CreateOptions` (`internal/runner/runtime`): `{}` for the defaults, `{"egress":"none"}` for no egress. Unknown values are `InvalidArgument`. The response echoes what was applied in `applied_create_options_json`; the API refuses a sandbox whose echo does not match.
 
-`volumes` lists read-only volumes, `ext4` images for Firecracker, `tar`s for Docker: `{"volumes":[{"scope":"shared","sha256":"<hex>","size":<bytes>,"kind":"ext4","url":"https://…","mount_path":"/mnt/data","optional":true}]}`. A `tar` also carries what the API counted in it, which bounds its unpack: `{"volumes":[{"scope":"shared","sha256":"<hex>","size":<bytes>,"kind":"tar","url":"https://…","mount_path":"/mnt/data","tar":{"entries":<n>,"content_bytes":<n>,"decompressed_bytes":<n>}}]}` (`go run ./cmd/e2e-runnerctl tar-counts <tar>` prints the counts). Invalid volumes are `InvalidArgument`, an `ext4` size that isn't whole 512-byte sectors among them (rules: `ParseCreateOptions`). A runner that can't attach them refuses with `FailedPrecondition`: a runner of the other kind, a Firecracker runner asked for more volumes than its golden snapshot has drives, or a Docker runner that can't make its volume cache `nosuid,nodev`. The echo repeats each volume without its `url`, with `"attached"`, and a `"reason"` for an optional volume left out. The API sends no volumes and checks only the echo's egress.
+`volumes` lists read-only volumes, `ext4` images for Firecracker, `tar`s for Docker: `{"volumes":[{"scope":"shared","sha256":"<hex>","size":<bytes>,"kind":"ext4","url":"https://…","mount_path":"/mnt/data","optional":true}]}`. A `tar` also carries what the API counted in it, which bounds its unpack: `{"volumes":[{"scope":"shared","sha256":"<hex>","size":<bytes>,"kind":"tar","url":"https://…","mount_path":"/mnt/data","tar":{"entries":<n>,"content_bytes":<n>,"decompressed_bytes":<n>}}]}` (`go run ./cmd/e2e-runnerctl tar-counts <tar>` prints the counts). Invalid volumes are `InvalidArgument`, an `ext4` size that isn't whole 512-byte sectors among them (rules: `ParseCreateOptions`). A runner that can't attach them refuses with `FailedPrecondition`: a runner of the other kind, a Firecracker runner asked for more volumes than its golden snapshot has drives, or a Docker runner that can't make its volume cache `nosuid,nodev`. The echo repeats each volume without its `url`, with `"attached"`, and a `"reason"` for an optional volume left out. The API checks the echo's egress and volumes; a runner that did not apply what the create asked for fails it with `502`.
 
 Cordon a runner: it takes no new creates, and the API deletes its stopped sandboxes instead of waking them ([API.md](API.md#put-adminrunnersidcordon--delete-adminrunnersidcordon)), until it is uncordoned (`{"cordoned": false}`) or restarts. The API doesn't know who set such a cordon, so scaler keys can't change it. `runner_id` is optional; when set, a runner with another id refuses. `GetCordon` with `-d '{}'` reads the state.
 
@@ -55,7 +55,7 @@ The bootstrap script puts **both** compose runner hostnames in the **same** cont
 
 ## API: `RunnerRegistry` (bidirectional stream)
 
-Registration uses a **client-streaming / server-streaming** RPC (`Connect`), not a single unary call. `grpcurl` can be awkward here; prefer exercising registration by running a runner process or a small Go test client.
+Registration uses a **bidirectional streaming** RPC (`Connect`), not a single unary call. `grpcurl` can be awkward here; prefer exercising registration by running a runner process or a small Go test client.
 
 For a quick **TLS sanity check** that the API registry port answers with TLS (and requires client certificates), you can use `openssl` instead of `grpcurl`:
 

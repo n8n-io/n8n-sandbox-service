@@ -101,7 +101,7 @@ sudo install -m 0755 bin/runner-firecracker /usr/local/bin/sandbox-runner
 
 ## 3. API + mTLS (same host)
 
-From the repo checkout (`n8n-sandbox-service/`):
+From the extracted bundle directory:
 
 ```bash
 export VERSION API_KEY=test SANDBOX_API_RUNNER_REGISTRATION_TOKEN=dev-reg-token
@@ -111,6 +111,8 @@ curl -fsSL -o bootstrap-mtls.sh \
   https://raw.githubusercontent.com/n8n-io/n8n-sandbox-service/main/scripts/bootstrap-mtls.sh
 chmod +x bootstrap-mtls.sh
 ./bootstrap-mtls.sh --out-dir .tls --api-san "$API_TLS_DNS" --control-sans localhost --force
+# The API image runs as uid 100, gid 101 and the keys are mode 600.
+sudo chown -R 100:101 .tls/api
 
 docker run -d --name sandbox-api --network host \
   -v "$(pwd)/.tls/api:/tls:ro" \
@@ -176,7 +178,7 @@ export SANDBOX_API_BASE=http://127.0.0.1:8080 SANDBOX_API_KEY="$API_KEY"
 curl -fsS -H "X-Api-Key: $SANDBOX_API_KEY" -X POST "$SANDBOX_API_BASE/sandboxes" -d '{}'
 ```
 
-Or run the full smoke script (from a repo checkout):
+Or run the full smoke script (from a checkout of the repository; the bundle does not contain it):
 
 ```bash
 SANDBOX_API_BASE=http://127.0.0.1:8080 SANDBOX_API_KEY=test ./scripts/smoke-sandbox.sh

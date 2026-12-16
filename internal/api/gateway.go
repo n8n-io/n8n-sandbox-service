@@ -53,7 +53,7 @@ func NewGatewayRouter(sandboxStore store.SandboxStore, cfg *config.APIConfig, re
 	}
 
 	limitTenant := tenantLimit(limits.NewKeyedLimiter(cfg.MaxInflightPerTenant), rec)
-	// Execution DELETEs have a limit of their own, so a tenant can cancel work
+	// Execution and task DELETEs have a limit of their own, so a tenant can cancel work
 	// while its other requests fill theirs. Turning the tenant limit off turns
 	// this one off too.
 	maxDeletes := 0

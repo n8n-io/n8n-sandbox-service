@@ -6,11 +6,12 @@ Deploy the API and a Docker runner on one Linux host, with [sysbox-runc](https:/
 
 - Docker >= 24.
 - A distribution sysbox supports: Ubuntu 18–24 or Debian 10–11 on amd64/arm64 with kernel > 5.19; other distributions need sysbox built from source (see the [compatibility matrix](https://github.com/nestybox/sysbox/blob/master/docs/distro-compat.md)).
+- The `br_netfilter` kernel module loaded: the runner refuses to start without it. The sysbox setup script below loads it and persists it across reboots.
 - Not an immutable-rootfs distribution (Talos, Bottlerocket, Flatcar, Fedora CoreOS): sysbox must write to the node filesystem. On Kubernetes, use the chart's [privileged isolation](quickstart-k8s.md#immutable-rootfs-distributions-privileged-isolation) there.
 
 ## Install sysbox
 
-The setup script installs sysbox v0.7.1 (v0.7.0 is also supported):
+The setup script installs sysbox v0.7.1:
 
 ```bash
 curl -fsSL -o setup-sysbox.sh https://raw.githubusercontent.com/n8n-io/n8n-sandbox-service/refs/heads/main/scripts/setup-sysbox.sh
