@@ -22,7 +22,7 @@ import (
 // maxDrainWaitsPerSandbox caps the DeleteSandbox calls that wait for the
 // daemon of one sandbox. Bounded, because a wait holds a connection to the
 // daemon until the daemon has drained or the grace period ends.
-const maxDrainWaitsPerSandbox = 4
+const maxDrainWaitsPerSandbox = 1
 
 // daemonDrainClient sends the drain request to a code daemon. It has no
 // timeout: the grace period of each call bounds its request.
