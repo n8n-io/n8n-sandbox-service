@@ -21,9 +21,10 @@ func newTaskGate() *taskGate {
 	return &taskGate{drained: make(chan struct{})}
 }
 
-// enter reports whether a task request can start. A request that enters must
-// call leave when it ends.
-func (g *taskGate) enter() bool {
+// enterUnlessDraining lets a task request in, unless the gate is draining. It
+// reports whether the request entered. A request that entered must call leave
+// when it ends.
+func (g *taskGate) enterUnlessDraining() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.draining {

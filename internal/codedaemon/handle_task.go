@@ -17,7 +17,7 @@ const uploadTimeout = 2 * time.Minute // Total time for reading the request body
 // handleTask runs one task through the pipeline. Each step either passes the
 // task on or answers the client and stops.
 func (d *Daemon) handleTask(writer http.ResponseWriter, request *http.Request) {
-	if !d.gate.enter() {
+	if !d.gate.enterUnlessDraining() {
 		rejectDraining(writer, request)
 		return
 	}

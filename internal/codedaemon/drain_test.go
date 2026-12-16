@@ -88,12 +88,12 @@ func expectDone(t *testing.T, dec *json.Decoder) {
 func TestTaskGateDrainsWhenLastTaskRequestLeaves(t *testing.T) {
 	gate := newTaskGate()
 	for range 2 {
-		if !gate.enter() {
+		if !gate.enterUnlessDraining() {
 			t.Fatal("a gate that does not drain refused a task request")
 		}
 	}
 	first, second := gate.drain(), gate.drain()
-	if gate.enter() {
+	if gate.enterUnlessDraining() {
 		t.Fatal("a draining gate let a task request in")
 	}
 	gate.leave()
@@ -130,7 +130,7 @@ func TestDrainRefusesLocalClients(t *testing.T) {
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("drain from a local client: status = %d, want 403", recorder.Code)
 	}
-	if !daemon.gate.enter() {
+	if !daemon.gate.enterUnlessDraining() {
 		t.Fatal("a local client started a drain")
 	}
 }
@@ -145,7 +145,7 @@ func TestDrainRouteMatchesTheRootOnly(t *testing.T) {
 		if recorder.Code != http.StatusNotFound && recorder.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("DELETE %s: status = %d, want 404 or 405", path, recorder.Code)
 		}
-		if !daemon.gate.enter() {
+		if !daemon.gate.enterUnlessDraining() {
 			t.Fatalf("DELETE %s started a drain", path)
 		}
 	}
