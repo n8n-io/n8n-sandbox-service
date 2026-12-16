@@ -98,7 +98,7 @@ type Runtime struct {
 
 	// mu guards what the event watcher and request-serving goroutines share: which
 	// containers the runner is stopping on purpose, and which sandboxes Docker
-	// restarted under it. Everything else about a sandbox is read back from Docker.
+	// restarted under it, and the per-sandbox locks (sandboxLocks). Everything else about a sandbox is read back from Docker.
 	mu            sync.Mutex
 	expectedStops map[string]expectedStop
 	stopToken     uint64

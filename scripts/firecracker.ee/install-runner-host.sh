@@ -26,7 +26,9 @@ usage() {
 Usage: $0 [options]
 
 Install host packages, Firecracker binaries, runtime directories, persistent IP
-forwarding, and NAT/FORWARD rules for sandbox netns egress.
+forwarding, and NAT/FORWARD rules for sandbox netns egress. It also disables
+nested KVM (a modprobe conf and an initramfs update). It exits 3 when the loaded
+kvm module still has nested on: reboot, then run it again.
 
 Options:
   --skip-packages           Skip apt package install

@@ -1,4 +1,5 @@
-// Package runnerctl dials a runner's SandboxControl gRPC (create/stop/delete sandbox, cordon).
+// Package runnerctl dials a runner's SandboxControl gRPC (create, stop and delete sandbox,
+// cordon, and volume image builds).
 package runnerctl
 
 import (

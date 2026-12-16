@@ -212,7 +212,7 @@ func daemonRedirected(request *http.Request, resp *http.Response, component stri
 //
 // A non-nil notRunning is for a route that must not start a stopped sandbox. It answers the
 // request here rather than leaving the caller to check first and proxy after: the
-// lookup below is a docker ps and inspect, so a caller that decided on its own
+// lookup below can be a docker ps and inspect (Docker runtime), so a caller that decided on its own
 // lookup and then reached a handler that repeats it leaves a window a crash fits
 // inside — one wide enough to have failed in CI. One lookup, one decision.
 func resolveDaemonURL(writer http.ResponseWriter, request *http.Request, rt runnerruntime.Runtime, rec *metrics.RunnerRecorder, notRunning func(http.ResponseWriter)) (string, bool) {

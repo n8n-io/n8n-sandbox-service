@@ -14,7 +14,7 @@ import (
 // LoggingMiddleware establishes the request's trace context and emits one
 // canonical event per request when it finishes.
 //
-// It runs outermost so that rejected requests are logged too, which means the
+// It runs outside auth so that rejected requests are logged too, which means the
 // contexts that later middleware and handlers derive are invisible here. They
 // contribute fields through the *obs.Fields pointer instead.
 func LoggingMiddleware(next http.Handler) http.Handler {

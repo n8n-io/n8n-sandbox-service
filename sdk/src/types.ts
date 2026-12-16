@@ -13,9 +13,9 @@ export interface SandboxClientOptions {
    * Time limit in milliseconds for one attempt of a request, until its response is
    * complete. Defaults to 300000 (5 minutes); set to 0 for no limit. Must be an
    * integer, at most 2147483647.
-   * Does not apply to `exec`, `resumeExecution` and `runCodeTask`, whose responses are
-   * streams, nor to `writeFiles` and the upload of `publishSharedVolume`, whose upload
-   * time depends on its size.
+   * Does not apply to `exec`, `resumeExecution`, `runCodeTask` and
+   * `downloadCodeTaskOutput`, whose responses are streams, nor to `writeFiles` and the
+   * upload of `publishSharedVolume`, whose upload time depends on its size.
    */
   requestTimeoutMs?: number;
 }
@@ -77,7 +77,8 @@ export interface RetryOptions {
   maxDelayMs?: number;
   /**
    * HTTP statuses that should be retried. Defaults to [429, 503] (transient; see API.md).
-   * Network/transport errors (status 0) are always considered retryable.
+   * Network/transport errors (status 0) are retried regardless of this list, within the
+   * retry mode and `attempts`.
    */
   retryOnStatuses?: number[];
   /** Enable delay jitter (0.5x..1.5x). Defaults to true. */

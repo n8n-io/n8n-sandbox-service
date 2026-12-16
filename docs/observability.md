@@ -32,7 +32,7 @@ Rules:
 
 ## Events
 
-Four log messages are canonical events: one line that explains one operation,
+These log messages are canonical events: one line that explains one operation,
 and what the queries below select on.
 
 | Event | Emitter | Emitted when |
@@ -260,7 +260,7 @@ To follow a renewal through both processes:
   `server_cert_not_after`.
 
 `serial` is formatted like `openssl x509 -serial`, so it compares directly with
-the files. `sandbox_tls_certificate_expiry_timestamp_seconds{path}` (both
+the files. `sandbox_tls_certificate_expiry_timestamp_seconds{role,path}` (both
 binaries) is the expiry of the certificate the process presents on its next
 handshake. It picks up renewed files before every scrape, even while a
 long-lived connection still uses the older certificate; if they don't load, it
