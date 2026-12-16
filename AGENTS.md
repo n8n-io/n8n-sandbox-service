@@ -103,7 +103,7 @@ Firecracker-only e2e spec `FIRECRACKER_ONLY` instead.
   `request`. `t *testing.T` and `t testing.TB` are exceptions.
 - Do not use a boolean parameter to switch the behaviour of a function. Use two
   functions, a named type or an options struct instead. `make lint` reports a
-  boolean parameter that a condition of the function reads.
+  boolean parameter that an `if` condition of the function reads.
 
 ### SDK
 
