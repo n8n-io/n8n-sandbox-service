@@ -1,5 +1,6 @@
-// This file writes the error responses that tell a client its sandbox is gone
-// or was restarted, or that its execution or task is gone.
+// This file writes the responses that tell a client its sandbox is gone or was
+// restarted, and the answers to a delete of an execution or task when its
+// sandbox is not running.
 
 package runner
 

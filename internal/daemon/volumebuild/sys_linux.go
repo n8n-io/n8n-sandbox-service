@@ -1,7 +1,8 @@
 //go:build linux
 
-// This file implements the system calls and tools of the volume builder on
-// Linux: tar read, mkfs, mount, flush, status write and reboot.
+// This file implements the system interface of the volume builder on Linux with
+// real system calls and the mke2fs and e2fsck tools. It also writes the status
+// record and reboots the guest.
 
 package volumebuild
 

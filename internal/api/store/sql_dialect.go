@@ -1,6 +1,5 @@
-// This file lets one set of queries run on SQLite and Postgres. It hides the
-// differences in placeholders, transactions, locks and unique constraint
-// errors.
+// This file lets the shared volume queries run on SQLite and Postgres. It hides
+// the differences between them, such as placeholders, transactions and locks.
 
 package store
 

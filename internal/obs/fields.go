@@ -1,5 +1,5 @@
 // This file gives requests a place to collect fields for the one log event that
-// the logging middleware writes when a request ends.
+// the API logging middleware writes when a request ends.
 
 package obs
 

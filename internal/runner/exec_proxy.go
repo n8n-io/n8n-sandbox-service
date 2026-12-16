@@ -1,6 +1,6 @@
 // This file proxies the exec route of a sandbox to its daemon and streams the
-// events back. When the daemon connection drops before the last event, it
-// resumes the stream from the last event it saw.
+// events back. When the daemon connection drops before the exit or error event,
+// it resumes the stream from the last event it saw.
 
 package runner
 

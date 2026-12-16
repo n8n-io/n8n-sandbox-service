@@ -1,6 +1,6 @@
-// This file records which sandboxes this API pod serves and writes their
-// last_active_at in one batch for each interval. The idle sweeper uses these
-// times to find idle sandboxes.
+// This file records when this API pod last served each sandbox and writes the
+// last_active_at times in batches. The idle sweeper uses these times to find
+// idle sandboxes.
 
 package api
 

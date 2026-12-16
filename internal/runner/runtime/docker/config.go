@@ -1,5 +1,5 @@
-// This file loads the settings of the Docker runtime from
-// SANDBOX_RUNNER_DOCKER_* environment variables and sets their defaults.
+// This file loads the settings of the Docker runtime from SANDBOX_RUNNER_*
+// environment variables and sets their defaults.
 
 package docker
 

@@ -1,5 +1,6 @@
-// This file turns a panic in a handler into a 500 response, when the response
-// has not started yet.
+// This file turns a panic in a handler into a 500 response when the response
+// has not started yet. It aborts the connection when the response has started,
+// and passes on http.ErrAbortHandler.
 
 package api
 

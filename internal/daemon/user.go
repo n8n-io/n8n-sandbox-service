@@ -1,5 +1,6 @@
-// This file drops the daemon from root to the sandbox user. It also sets the
-// user and the process group of each command the daemon runs.
+// This file drops the daemon from root to the sandbox user when it runs as
+// root. It also gives each command the daemon runs its own process group, and
+// the sandbox user when the daemon is root.
 
 package daemon
 

@@ -1,5 +1,5 @@
-// This file limits how many requests a tenant can have in progress at the same
-// time on this replica.
+// This file limits how many requests a tenant key can have in progress at the
+// same time on this replica, on the routes it wraps.
 
 package api
 

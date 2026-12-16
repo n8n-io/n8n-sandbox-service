@@ -1,5 +1,4 @@
-// This file adds the trace ID of the context, when it has one, to each log
-// record.
+// This file adds the trace ID to each log record whose context carries one.
 
 package obs
 

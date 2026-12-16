@@ -1,5 +1,5 @@
-// This file runs the docker CLI commands that create, start and stop sandbox
-// containers, and sets their network, security and resource options.
+// This file runs the docker CLI commands for sandbox containers, and sets the
+// network, security and resource options of the containers it creates.
 
 package docker
 

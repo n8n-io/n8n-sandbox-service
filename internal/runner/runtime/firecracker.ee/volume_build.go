@@ -1,6 +1,6 @@
 // This file builds a volume image on the runner. It boots a builder microVM
-// without a network that unpacks the tar into an ext4 image, and returns the
-// image.
+// without a network that unpacks the tar into an ext4 image, and passes the
+// image to a delivery callback.
 
 package firecracker
 

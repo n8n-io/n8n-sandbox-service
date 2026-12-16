@@ -1,5 +1,5 @@
-// This file builds the Prometheus listener of the API for when /metrics is not
-// on the main listener.
+// This file builds the dedicated Prometheus listener of the API when metrics
+// are on and /metrics is not on the main listener.
 
 package main
 

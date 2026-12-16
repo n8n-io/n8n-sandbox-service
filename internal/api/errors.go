@@ -1,5 +1,5 @@
 // This file defines the JSON error body and the helpers that write error and
-// JSON responses. It removes internal sandbox paths from error messages.
+// JSON responses. It removes internal sandbox paths from error responses.
 
 package api
 

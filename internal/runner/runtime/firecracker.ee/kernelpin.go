@@ -1,5 +1,6 @@
-// This file records which template kernel a sandbox was created with and checks
-// that it has not changed when the sandbox is activated again.
+// This file checks the template kernel: that root owns it and no other user can
+// write it, and that a cold boot does not use a kernel replaced since the
+// sandbox was created.
 
 package firecracker
 

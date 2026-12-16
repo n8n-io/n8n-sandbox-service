@@ -1,5 +1,5 @@
 // This file builds the network namespaces of free slots in the background, so
-// that a create or wake finds its slot already wired.
+// that a create or wake can often find its slot already wired.
 
 package firecracker
 

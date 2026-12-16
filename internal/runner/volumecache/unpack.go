@@ -1,5 +1,6 @@
-// This file unpacks a tar volume into a directory tree in the cache, within the
-// counts the API gave, and measures what the tree takes on disk.
+// This file unpacks a tar volume into a directory tree in the cache. Extraction
+// enforces the counts supplied by the API, then the tree gets safe modes and
+// its disk use is measured.
 
 package volumecache
 

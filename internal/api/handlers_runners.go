@@ -1,5 +1,5 @@
-// This file serves the admin routes that list the runners and that cordon or
-// uncordon a runner.
+// This file serves the routes for admin and scaler keys that list the runners
+// and that cordon or uncordon a runner.
 
 package api
 

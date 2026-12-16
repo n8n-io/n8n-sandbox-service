@@ -1,5 +1,6 @@
-// This file times each step of a create or a wake and reports the durations to
-// metrics and to the log event of the operation.
+// This file times the steps of a runtime operation such as a create or a wake.
+// It reports the durations to the step metric when the operation has a
+// recorder, and to the log event of the operation.
 
 package firecracker
 

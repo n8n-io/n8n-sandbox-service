@@ -1,5 +1,5 @@
-// This file runs one command with /bin/sh and streams its output lines as
-// events. It kills the process group when the context ends.
+// This file runs one command with /bin/sh and streams its output as events. It
+// kills the process group when the context ends.
 
 package daemon
 

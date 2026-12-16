@@ -1,6 +1,7 @@
-// This file holds the reverse proxies that send the other sandbox routes
-// (including file uploads, tasks and execution deletes) to the daemon of the
-// sandbox. They refuse redirects from the daemon.
+// This file holds the reverse proxies from the runner to the daemon of a
+// sandbox. They wake a stopped sandbox, except the execution and task deletes,
+// which answer for a stopped one themselves. All refuse redirects from the
+// daemon.
 
 package runner
 

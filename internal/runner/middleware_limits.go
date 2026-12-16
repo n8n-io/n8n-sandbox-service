@@ -1,5 +1,5 @@
 // This file limits how many requests each sandbox can have in progress at the
-// same time.
+// same time, on the routes it wraps.
 
 package runner
 

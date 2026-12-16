@@ -1,5 +1,5 @@
-// This file gives the paths of the per-sandbox data directory, and copies the
-// template rootfs and golden snapshot files into it.
+// This file gives the paths of the per-sandbox data directory, copies the
+// template rootfs and golden snapshot files into it, and removes it.
 
 package firecracker
 
