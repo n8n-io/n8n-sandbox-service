@@ -190,6 +190,15 @@ type VolumeAttacher interface {
 	SetVolumeCache(cache VolumeCache)
 }
 
+// DaemonHeaderProvider is a runtime whose daemons need extra request headers,
+// for example a gateway's. The runner drops Host, Content-Type, Content-Length,
+// the hop-by-hop headers Connection, Keep-Alive, TE, Trailer, Transfer-Encoding
+// and Upgrade, and any header that starts with Proxy-.
+type DaemonHeaderProvider interface {
+	// FindDaemonHeaders must not block, and the caller must not change the map.
+	FindDaemonHeaders(sandboxID string) map[string]string
+}
+
 // Runtime is the sandbox backend contract used by the shared runner process.
 type Runtime interface {
 	Prepare(ctx context.Context)

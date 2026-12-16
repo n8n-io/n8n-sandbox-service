@@ -93,6 +93,7 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 			return
 		}
 		upReq.Header.Set("Content-Type", "application/json")
+		setDaemonRequestHeaders(upReq.Header, rt, request.PathValue("id"))
 
 		upResp, err := client.Do(upReq)
 		if err != nil {
@@ -104,6 +105,11 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 
 		if daemonRedirected(request, upResp, "exec proxy") {
 			writeError(writer, http.StatusBadGateway, errDaemonRedirect.Error())
+			return
+		}
+		if upResp.StatusCode == http.StatusUnauthorized {
+			slog.WarnContext(request.Context(), "exec proxy: daemon refused the endpoint's headers", "sandbox_id", request.PathValue("id"))
+			writeError(writer, http.StatusBadGateway, errDaemonUnauthorized.Error())
 			return
 		}
 		if upResp.StatusCode != http.StatusOK {
@@ -154,6 +160,8 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 				slog.Warn("exec proxy: failed to build resume request", "exec_id", execID, "err", err)
 				continue
 			}
+
+			setDaemonRequestHeaders(resumeReq.Header, rt, request.PathValue("id"))
 
 			resumeResp, err := client.Do(resumeReq)
 			if err != nil {
