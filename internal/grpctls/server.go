@@ -18,7 +18,7 @@ import (
 // rejects an unauthenticated peer in the handshake; with VerifyClientCertIfGiven
 // the handler must require a peer certificate on every route that needs one.
 func NewServerTLSConfig(serverCertFile, serverKeyFile, clientCAFile string, clientAuth tls.ClientAuthType) (*tls.Config, error) {
-	caPEM, err := os.ReadFile(clientCAFile) //nolint:gosec // Every caller passes the operator-set CA file path.
+	caPEM, err := os.ReadFile(clientCAFile) //nolint:gosec // Every non-test caller passes the operator-set CA file path.
 	if err != nil {
 		return nil, fmt.Errorf("grpctls: read client CA: %w", err)
 	}

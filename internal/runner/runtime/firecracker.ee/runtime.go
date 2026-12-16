@@ -950,7 +950,7 @@ func startCommand(ctx context.Context, onExit func(error), name string, args ...
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(name, args...) //nolint:gosec // The only caller starts sudo, with the operator-set jailer and Firecracker paths.
+	cmd := exec.Command(name, args...) //nolint:gosec // The only non-test caller starts sudo, with the operator-set jailer and Firecracker paths.
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

@@ -140,10 +140,10 @@ func statDisk(path string) (diskSpace, error) {
 		return diskSpace{}, fmt.Errorf("read free space of the volume cache dir: %w", err)
 	}
 	return diskSpace{
-		free:        int64(st.Bavail) * int64(st.Bsize), //nolint:gosec // A filesystem's size is far below 2^63 bytes.
-		total:       int64(st.Blocks) * int64(st.Bsize), //nolint:gosec // A filesystem's size is far below 2^63 bytes.
-		freeInodes:  int64(st.Ffree),                    //nolint:gosec // A filesystem's inode count is far below 2^63.
-		totalInodes: int64(st.Files),                    //nolint:gosec // A filesystem's inode count is far below 2^63.
+		free:        int64(st.Bavail) * int64(st.Bsize),
+		total:       int64(st.Blocks) * int64(st.Bsize),
+		freeInodes:  int64(st.Ffree),
+		totalInodes: int64(st.Files),
 	}, nil
 }
 

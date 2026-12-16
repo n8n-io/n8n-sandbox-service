@@ -29,8 +29,8 @@ func statVolume(path string) (volumeSpace, error) {
 		return volumeSpace{}, fmt.Errorf("read free space of the sandbox data dir: %w", err)
 	}
 	return volumeSpace{
-		free:  int64(stat.Bavail) * int64(stat.Bsize), //nolint:gosec // A filesystem's size is far below 2^63 bytes.
-		total: int64(stat.Blocks) * int64(stat.Bsize), //nolint:gosec // A filesystem's size is far below 2^63 bytes.
+		free:  int64(stat.Bavail) * int64(stat.Bsize),
+		total: int64(stat.Blocks) * int64(stat.Bsize),
 	}, nil
 }
 

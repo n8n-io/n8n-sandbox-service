@@ -55,5 +55,5 @@ func VolumeTotal(path string) (int64, error) {
 	if err := syscall.Statfs(path, &stat); err != nil {
 		return 0, fmt.Errorf("read size of %s: %w", path, err)
 	}
-	return int64(stat.Blocks) * int64(stat.Bsize), nil //nolint:gosec // A filesystem's size is far below 2^63 bytes.
+	return int64(stat.Blocks) * int64(stat.Bsize), nil
 }

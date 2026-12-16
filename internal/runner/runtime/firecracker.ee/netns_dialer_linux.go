@@ -42,7 +42,7 @@ func dialContextInNetNSOnLockedThread(ctx context.Context, netnsPath string, net
 	}
 	defer current.Close()
 
-	target, err := os.Open(netnsPath) //nolint:gosec // The callers build netnsPath as /run/netns plus a name from fcnetwork.NetnsName or a fixed constant.
+	target, err := os.Open(netnsPath) //nolint:gosec // The non-test callers build netnsPath as /run/netns plus a name from fcnetwork.NetnsName or a fixed constant.
 	if err != nil {
 		return nil, err
 	}

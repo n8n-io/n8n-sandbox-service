@@ -57,7 +57,7 @@ func bootParamsPath(cfg Config) string {
 }
 
 func loadBootParams(path string) (*bootParams, error) {
-	raw, err := os.ReadFile(path) //nolint:gosec // Every caller passes bootParamsPath, which is in the operator-set snapshot directory.
+	raw, err := os.ReadFile(path) //nolint:gosec // Every non-test caller passes bootParamsPath, which is in the operator-set snapshot directory.
 	if err != nil {
 		return nil, fmt.Errorf("read golden snapshot boot parameters: %w", err)
 	}
