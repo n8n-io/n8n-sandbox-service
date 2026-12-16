@@ -1,0 +1,26 @@
+docs/API.md
+  h_8fb27e0cdf6d1e 924
+internal/api/handlers_code.go
+  h_8fb27e0cdf6d1e 399-400,403-405,556-558,561,569-571,579,583,585
+internal/api/handlers_code_test.go
+  h_8fb27e0cdf6d1e 11,381-393,398,409,416,419-423
+sdk/README.md
+  h_8fb27e0cdf6d1e 104
+sdk/src/code-tasks/code-sandboxes.ts
+  h_8fb27e0cdf6d1e 36-37
+sdk/src/http.ts
+  h_8fb27e0cdf6d1e 21-22,118,287,299-304
+sdk/test/code-tasks/code-sandboxes.test.ts
+  h_8fb27e0cdf6d1e 43,78-79,121-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b50b83b4a718da5b683b7abc924336450a7f77d0",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
