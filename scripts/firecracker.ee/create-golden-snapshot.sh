@@ -8,6 +8,7 @@ set -euo pipefail
 KERNEL=""
 ROOTFS=""
 DAEMON_BIN=""
+INIT_NAME="sandbox-daemon"
 OUT_DIR=""
 MEM_MIB="${MEM_MIB:-512}"
 VCPUS="${VCPUS:-1}"
@@ -36,7 +37,9 @@ ROOTFS_MOUNT=""
 # Prints the required CLI arguments for the snapshot helper.
 usage() {
 	cat >&2 <<EOF
-Usage: $0 --kernel PATH --ext4 PATH --daemon-bin PATH --out DIR
+Usage: $0 --kernel PATH --ext4 PATH --daemon-bin PATH --out DIR [--init-name NAME]
+
+The daemon is installed into the rootfs as /NAME and is the guest init (default: sandbox-daemon).
 EOF
 }
 
@@ -52,6 +55,10 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--daemon-bin)
 		DAEMON_BIN="$2"
+		shift 2
+		;;
+	--init-name)
+		INIT_NAME="$2"
 		shift 2
 		;;
 	--out)
@@ -72,6 +79,11 @@ done
 
 if [[ -z "$KERNEL" || -z "$ROOTFS" || -z "$DAEMON_BIN" || -z "$OUT_DIR" ]]; then
 	usage
+	exit 1
+fi
+# The name becomes a path in the rootfs and part of the kernel command line.
+if ! [[ "$INIT_NAME" =~ ^[A-Za-z0-9._-]+$ && "$INIT_NAME" != "." && "$INIT_NAME" != ".." ]]; then
+	echo "ERROR: --init-name must be a file name of letters, digits, '-', '_' and '.', got ${INIT_NAME}" >&2
 	exit 1
 fi
 if ! [[ "$VOLUME_DRIVES" =~ ^([0-9]|1[0-5])$ ]]; then
@@ -139,7 +151,7 @@ trap cleanup EXIT
 echo "==> Installing sandbox daemon into Firecracker rootfs..."
 ROOTFS_MOUNT="$(mktemp -d)"
 mount -o loop "$ROOTFS" "$ROOTFS_MOUNT"
-install -m 0755 "$DAEMON_BIN" "${ROOTFS_MOUNT}/sandbox-daemon"
+install -m 0755 "$DAEMON_BIN" "${ROOTFS_MOUNT}/${INIT_NAME}"
 sync
 umount "$ROOTFS_MOUNT"
 rmdir "$ROOTFS_MOUNT"
@@ -205,7 +217,7 @@ fi
 # clocksource=kvm-clock: the runner's clock_realtime restore only advances
 # kvm-clock. Where the guest sees an invariant TSC, the kernel would otherwise
 # switch to tsc, which resumes at snapshot time.
-boot_args="console=ttyS0 reboot=k panic=1 pci=off ipv6.disable=1 sysctl.user.max_user_namespaces=0 clocksource=kvm-clock init=/sandbox-daemon ip=${GUEST_IP}::${HOST_TAP_IP}:255.255.255.0::eth0:off"
+boot_args="console=ttyS0 reboot=k panic=1 pci=off ipv6.disable=1 sysctl.user.max_user_namespaces=0 clocksource=kvm-clock init=/${INIT_NAME} ip=${GUEST_IP}::${HOST_TAP_IP}:255.255.255.0::eth0:off"
 
 echo "==> Configuring and booting Firecracker snapshot VM..."
 api_put "/machine-config" "{\"vcpu_count\":${VCPUS},\"mem_size_mib\":${MEM_MIB},\"smt\":false}"

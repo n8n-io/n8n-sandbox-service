@@ -110,6 +110,9 @@ install -m 0755 "${FC_SCRIPTS}/setup-firecracker-e2e-vm.sh" "${BUNDLE}/scripts/"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "${BUNDLE}/bin/sandbox-daemon" "${ROOT}/cmd/daemon"
 chmod 0755 "${BUNDLE}/bin/sandbox-daemon"
 DAEMON_SHA256="$(sha256sum "${BUNDLE}/bin/sandbox-daemon" | awk '{print $1}')"
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "${BUNDLE}/bin/code-daemon" "${ROOT}/cmd/code-daemon"
+chmod 0755 "${BUNDLE}/bin/code-daemon"
+CODE_DAEMON_SHA256="$(sha256sum "${BUNDLE}/bin/code-daemon" | awk '{print $1}')"
 # Read back from the binary, so the manifest names the Go that built it:
 # "go version FILE" prints "FILE: go1.N.P".
 GO_VERSION="$(go version "${BUNDLE}/bin/sandbox-daemon")"
@@ -152,6 +155,10 @@ cat >"${BUNDLE}/MANIFEST.json" <<EOF
     "sandbox-daemon": {
       "path": "bin/sandbox-daemon",
       "sha256": "${DAEMON_SHA256}"
+    },
+    "code-daemon": {
+      "path": "bin/code-daemon",
+      "sha256": "${CODE_DAEMON_SHA256}"
     }
   },
   "assets": [
@@ -164,7 +171,8 @@ cat >"${BUNDLE}/MANIFEST.json" <<EOF
     "scripts/configure-host-nat.sh",
     "scripts/create-golden-snapshot.sh",
     "scripts/setup-firecracker-e2e-vm.sh",
-    "bin/sandbox-daemon"
+    "bin/sandbox-daemon",
+    "bin/code-daemon"
   ]
 }
 EOF
