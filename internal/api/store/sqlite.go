@@ -88,6 +88,7 @@ func NewSQLite(dbPath string, options SQLiteOptions) (*SQLiteStore, error) {
 		{sql: sqliteAddDrainingSinceCol, name: "draining_since"},
 		{sql: sqliteAddVolumesCol, name: "volumes"},
 		{sql: sqliteAddGroupKeyCol, name: "group_key"},
+		{sql: sqliteAddDrainDeadlineCol, name: "drain_deadline"},
 	} {
 		if _, err := db.Exec(stmt.sql); err != nil {
 			if strings.Contains(err.Error(), "duplicate column") ||
