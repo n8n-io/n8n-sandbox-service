@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/n8n-io/sandbox-service/internal/codedaemon"
+	"github.com/n8n-io/sandbox-service/internal/daemon/guestinit"
 	"github.com/n8n-io/sandbox-service/internal/envvar"
 	"github.com/n8n-io/sandbox-service/internal/logging"
 )
@@ -29,6 +30,11 @@ func main() {
 	if err != nil {
 		slog.Error("load code daemon config", "error", err)
 		os.Exit(1)
+	}
+	// In a Firecracker guest the daemon starts without the runtime volume, so
+	// the registry is read after the runner mounts it.
+	if guestinit.RunsAsGuestDaemon() {
+		codedaemon.RunInGuest(cfg)
 	}
 	if err := cfg.LoadRuntime(); err != nil {
 		slog.Error("load code runtime", "error", err)

@@ -114,7 +114,7 @@ func NewHandler(cfg ExecConfig) *Handler {
 	// A daemon started as root (Firecracker) keeps root to mount volume drives
 	// on the runner's request, then drops it. One started as uid 1000 (Docker)
 	// mounts nothing. The request is called by the runner itself; never proxied.
-	handler := &Handler{root: rootphase.New(PrepareSandboxUser, nil).Wrap(mux), em: em}
+	handler := &Handler{root: rootphase.New(rootphase.DropRoot, nil).Wrap(mux), em: em}
 
 	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, request *http.Request) {
 		writeJSON(writer, http.StatusOK, map[string]string{"status": "ok"})
