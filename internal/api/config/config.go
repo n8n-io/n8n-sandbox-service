@@ -57,19 +57,25 @@ const (
 
 const (
 	defaultIdleSweepConcurrency = 8
-	// Caps sweep connections per replica. The documented two-replica
-	// deployment stays under the default max_connections=100 with 4 left for
-	// other clients: 2 * (25 store + 5 lock headroom + 2 drain deletes + 16) = 96.
+	// Two replicas can use 80 Postgres connections at the default concurrency
+	// and 96 at the maximum: 2 * (25 store + concurrency + 7).
 	maxIdleSweepConcurrency = 16
-	// Postgres sandbox-lock connections kept free while the sweeper holds its
-	// full concurrency worth. The request path gets 4 and the drain timeout
-	// sweep gets 1.
+	// Reserve four sandbox locks for requests and one for the drain timeout sweep.
 	sandboxLockRequestHeadroom = 5
 	// CodeDrainDeleteConcurrency is the number of drained code sandboxes that
 	// an API replica deletes at the same time. Each delete holds one Postgres
 	// sandbox-lock connection.
 	CodeDrainDeleteConcurrency = 2
 )
+
+// SandboxLockPoolSize uses the shared idle sweep limit.
+// A zero concurrency selects the default.
+func SandboxLockPoolSize(concurrency int) int {
+	if concurrency == 0 {
+		concurrency = defaultIdleSweepConcurrency
+	}
+	return concurrency + CodeDrainDeleteConcurrency + sandboxLockRequestHeadroom
+}
 
 // StoreBackend selects the API sandbox store implementation.
 type StoreBackend string
@@ -220,7 +226,7 @@ type APIConfig struct {
 	IdleSweepInterval          time.Duration
 	CodeIdleDeleteSafetyBuffer time.Duration
 	CodeIdleSweepInterval      time.Duration
-	// IdleSweepConcurrency is how many runner calls one sweep keeps in flight (default 8).
+	// IdleSweepConcurrency is the combined limit for both idle sweepers per replica (default 8).
 	IdleSweepConcurrency int
 	// OrphanReapBuffer is how long after a runner deregisters before the idle
 	// sweeper removes its orphaned sandbox rows from the store.
@@ -544,7 +550,7 @@ func LoadAPI() (*APIConfig, error) {
 	if err := envvar.IntBetween("SANDBOX_API_IDLE_SWEEP_CONCURRENCY", &cfg.IdleSweepConcurrency, 1, maxIdleSweepConcurrency); err != nil {
 		return nil, err
 	}
-	cfg.Postgres.LockPoolSize = cfg.IdleSweepConcurrency + CodeDrainDeleteConcurrency + sandboxLockRequestHeadroom
+	cfg.Postgres.LockPoolSize = SandboxLockPoolSize(cfg.IdleSweepConcurrency)
 
 	if err := envvar.PositiveDuration("SANDBOX_API_ORPHAN_REAP_BUFFER", &cfg.OrphanReapBuffer); err != nil {
 		return nil, err

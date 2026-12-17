@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -21,7 +20,6 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/runnerctl"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
-	"github.com/n8n-io/sandbox-service/internal/metrics"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
@@ -30,17 +28,13 @@ import (
 // finishes it regardless, and stop/delete are idempotent. Var so tests can shrink it.
 var runnerLifecycleBudget = runnerruntime.TransitionBudget + time.Minute
 
-func idleSweepEnabled(cfg *config.APIConfig) bool {
-	return cfg.IdleStopAfter > 0 || cfg.IdleDeleteAfter > 0 || cfg.ServesSandboxKind(runnerruntime.KindCode)
-}
-
 // LogIdleSweepConfig logs whether the idle sweeper runs and with which settings.
 func LogIdleSweepConfig(cfg *config.APIConfig) {
-	if !idleSweepEnabled(cfg) {
-		slog.Info("idle sandbox sweeper disabled")
+	if ephemeralIdleWindow(cfg) <= 0 {
+		slog.Info("general idle sweeper disabled")
 		return
 	}
-	slog.Info("idle sandbox sweeper enabled",
+	slog.Info("general idle sweeper enabled",
 		"idle_stop_after", formatIdleDur(cfg.IdleStopAfter),
 		"idle_delete_after", formatIdleDur(cfg.IdleDeleteAfter),
 		"idle_delete_safety_buffer", cfg.IdleDeleteSafetyBuffer.String(),
@@ -48,8 +42,6 @@ func LogIdleSweepConfig(cfg *config.APIConfig) {
 		"max_response_activity", maxResponseActivity(cfg).String(),
 		"orphan_reap_buffer", orphanReapBuffer(cfg).String(),
 		"sweep_interval", cfg.IdleSweepInterval.String(),
-		"code_sweep_interval", cfg.CodeIdleSweepInterval.String(),
-		"code_delete_buffer", cfg.CodeIdleDeleteSafetyBuffer.String(),
 		"sweep_concurrency", sweepConcurrency(cfg))
 }
 
@@ -93,7 +85,6 @@ func logSandboxDeleted(sandboxID, runnerID, reason string) {
 // sweeperStore is the store of the idle sweeper.
 type sweeperStore interface {
 	ListForIdleReapDelete(cutoff int64) ([]*store.SandboxRecord, error)
-	ListForIdleCodeDelete(cutoff, fallbackSeconds int64) ([]*store.SandboxRecord, error)
 	ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*store.SandboxRecord, error)
 	GetAnyKind(id string) (*store.SandboxRecord, error)
 	UpdateStatus(id, status string) error
@@ -101,72 +92,67 @@ type sweeperStore interface {
 	LockSandbox(ctx context.Context, id string) (unlock func(), err error)
 }
 
-// StartIdleSweeper runs periodic stop/delete for idle sandboxes until ctx is done.
-// When sweepLockDB is non-nil (Postgres multi-pod), only the advisory-lock holder runs each sweep.
-func StartIdleSweeper(ctx context.Context, sandboxStore sweeperStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, sweepLockDB *sql.DB) {
-	if !idleSweepEnabled(cfg) {
+// IdleSweepWorkers shares one sandbox lock budget across both idle sweepers on this replica.
+type IdleSweepWorkers struct {
+	slots chan struct{}
+}
+
+func NewIdleSweepWorkers(cfg *config.APIConfig) *IdleSweepWorkers {
+	return &IdleSweepWorkers{slots: make(chan struct{}, sweepConcurrency(cfg))}
+}
+
+// RunGeneralIdleSweeps stops or deletes idle general sandboxes until ctx ends.
+func (w *IdleSweepWorkers) RunGeneralIdleSweeps(ctx context.Context, sandboxStore sweeperStore, reg registry.RunnerRegistry, cfg *config.APIConfig, sweepLockDB *sql.DB) {
+	if ephemeralIdleWindow(cfg) <= 0 {
 		return
 	}
 	tlsCfg := runnerControlTLS(cfg)
-	sweepCode := func() error {
-		sweepIdleCodeSandboxes(ctx, sandboxStore, reg, cfg, tlsCfg, mrec, time.Now())
-		return ctx.Err()
-	}
-	sweepGeneral := func() error {
-		return sweepIdleGeneralSandboxes(ctx, sandboxStore, reg, cfg, tlsCfg, time.Now())
-	}
+	runIdleSweeps(ctx, cfg.IdleSweepInterval, sweepLockDB, store.GeneralIdleSweepLock, func() error {
+		return w.sweepIdleGeneralSandboxes(ctx, sandboxStore, reg, cfg, tlsCfg, time.Now())
+	})
+}
 
-	// One loop keeps the passes from competing for the same sweep lock.
-	go func() {
-		general := time.NewTicker(cfg.IdleSweepInterval)
-		defer general.Stop()
-		// Code sandboxes can outlive the route that created them.
-		code := time.NewTicker(cfg.CodeIdleSweepInterval)
-		defer code.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-code.C:
-				runIdleSweep(ctx, sweepLockDB, sweepCode)
-			case <-general.C:
-				runIdleSweep(ctx, sweepLockDB, sweepGeneral)
-			}
+// Each idle sweeper has its own ticker and Postgres leader lock.
+func runIdleSweeps(ctx context.Context, interval time.Duration, sweepLockDB *sql.DB, key store.SweepLockKey, sweep func() error) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
-	}()
-}
-
-func runIdleSweep(ctx context.Context, sweepLockDB *sql.DB, sweep func() error) {
-	if sweepLockDB == nil {
-		_ = sweep()
-		return
-	}
-	ran, err := store.TryRun(ctx, sweepLockDB, sweep)
-	if err != nil {
-		slog.Error("idle sweep failed", "err", err)
-	} else if !ran {
-		slog.Debug("idle sweep skipped: another pod holds the lock")
+		if sweepLockDB == nil {
+			_ = sweep()
+			continue
+		}
+		ran, err := store.TryRun(ctx, sweepLockDB, key, sweep)
+		if err != nil {
+			slog.Error("idle sweep failed", "lock", key, "err", err)
+		} else if !ran {
+			slog.Debug("idle sweep skipped: another pod holds the lock", "lock", key)
+		}
 	}
 }
 
-func sweepIdleGeneralSandboxes(ctx context.Context, sandboxStore sweeperStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, now time.Time) error {
+func (w *IdleSweepWorkers) sweepIdleGeneralSandboxes(ctx context.Context, sandboxStore sweeperStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, now time.Time) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if cfg.IdleStopAfter > 0 {
-		sweepIdleStopSandboxes(ctx, sandboxStore, reg, cfg, tlsCfg, now)
+		w.sweepIdleStopSandboxes(ctx, sandboxStore, reg, cfg, tlsCfg, now)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if cfg.IdleDeleteAfter > 0 {
-		sweepIdleDeleteSandboxes(ctx, sandboxStore, reg, cfg, tlsCfg, now)
+		w.sweepIdleDeleteSandboxes(ctx, sandboxStore, reg, cfg, tlsCfg, now)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if ephemeralIdleWindow(cfg) > 0 {
-		sweepEphemeralSandboxes(ctx, sandboxStore, reg, cfg, tlsCfg, now)
+		w.sweepEphemeralSandboxes(ctx, sandboxStore, reg, cfg, tlsCfg, now)
 	}
 	return nil
 }
@@ -271,41 +257,42 @@ func runnerUnreachable(err error) bool {
 	return errors.As(err, &rpcErr) && status.Code(rpcErr.err) == codes.Unavailable
 }
 
-// workPool runs tasks with bounded concurrency. Go blocks while full, so
-// callers queue FIFO.
-type workPool struct{ group *errgroup.Group }
-
-func newWorkPool(limit int) *workPool {
-	group := new(errgroup.Group)
-	group.SetLimit(limit)
-	return &workPool{group: group}
-}
-
-func (w *workPool) Go(fn func()) { w.group.Go(func() error { fn(); return nil }) }
-
-func (w *workPool) Wait() { _ = w.group.Wait() }
-
 // sweepPool runs a phase's candidates with bounded concurrency and skips a
 // runner's remaining candidates once one call proves it unreachable.
 type sweepPool struct {
-	ctx   context.Context
-	store sweeperStore
-	phase string
-	act   sweepAction
-	pool  *workPool
+	ctx     context.Context
+	store   sweeperStore
+	phase   string
+	act     sweepAction
+	workers *IdleSweepWorkers
+	pending sync.WaitGroup
 
 	mu          sync.Mutex
 	unreachable map[string]struct{}
 	stats       sweepStats
 }
 
-func newSweepPool(ctx context.Context, sandboxStore sweeperStore, phase string, limit, candidates int, act sweepAction) *sweepPool {
+// Each phase waits only for its own operations, even when the other sweep is busy.
+func (p *sweepPool) schedule(operation func()) bool {
+	select {
+	case <-p.ctx.Done():
+		return false
+	case p.workers.slots <- struct{}{}:
+	}
+	p.pending.Go(func() {
+		defer func() { <-p.workers.slots }()
+		operation()
+	})
+	return true
+}
+
+func (w *IdleSweepWorkers) newSweepPool(ctx context.Context, sandboxStore sweeperStore, phase string, candidates int, act sweepAction) *sweepPool {
 	return &sweepPool{
 		ctx:         ctx,
 		store:       sandboxStore,
 		phase:       phase,
 		act:         act,
-		pool:        newWorkPool(limit),
+		workers:     w,
 		unreachable: make(map[string]struct{}),
 		stats:       sweepStats{candidates: candidates},
 	}
@@ -355,10 +342,12 @@ func (p *sweepPool) submit(groups map[string][]*store.SandboxRecord) {
 // only if the probe reached it, so a dead runner costs one call per sweep.
 func (p *sweepPool) submitRunner(key string, group []*store.SandboxRecord) {
 	probed := make(chan struct{})
-	p.pool.Go(func() {
+	if !p.schedule(func() {
 		p.run(group[0])
 		close(probed)
-	})
+	}) {
+		return
+	}
 	<-probed
 
 	rest := group[1:]
@@ -375,13 +364,15 @@ func (p *sweepPool) submitRunner(key string, group []*store.SandboxRecord) {
 		if down {
 			return
 		}
-		p.pool.Go(func() { p.run(rec) })
+		if !p.schedule(func() { p.run(rec) }) {
+			return
+		}
 	}
 }
 
 // wait blocks until every submitted call is done and returns the stats.
 func (p *sweepPool) wait() sweepStats {
-	p.pool.Wait()
+	p.pending.Wait()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.stats
@@ -395,9 +386,9 @@ func (p *sweepPool) unreachableCount() int {
 }
 
 // sweepConcurrently runs act over records with a bounded, runner-aware pool.
-func sweepConcurrently(ctx context.Context, sandboxStore sweeperStore, cfg *config.APIConfig, phase string, records []*store.SandboxRecord, act sweepAction) sweepStats {
+func (w *IdleSweepWorkers) sweepConcurrently(ctx context.Context, sandboxStore sweeperStore, phase string, records []*store.SandboxRecord, act sweepAction) sweepStats {
 	start := time.Now()
-	pool := newSweepPool(ctx, sandboxStore, phase, sweepConcurrency(cfg), len(records), act)
+	pool := w.newSweepPool(ctx, sandboxStore, phase, len(records), act)
 	pool.submit(groupByRunner(records))
 	stats := pool.wait()
 
@@ -456,7 +447,7 @@ func deleteActivityLag(cfg *config.APIConfig) int64 {
 	return 2 * idleSeconds(activityLag(cfg))
 }
 
-func sweepIdleDeleteSandboxes(ctx context.Context, sandboxStore sweeperStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, now time.Time) sweepStats {
+func (w *IdleSweepWorkers) sweepIdleDeleteSandboxes(ctx context.Context, sandboxStore sweeperStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, now time.Time) sweepStats {
 	deleteCutoff := now.Unix() - idleSeconds(cfg.IdleDeleteAfter) - deleteActivityLag(cfg) - idleSeconds(cfg.IdleDeleteSafetyBuffer)
 
 	records, err := sandboxStore.ListForIdleReapDelete(deleteCutoff)
@@ -465,7 +456,7 @@ func sweepIdleDeleteSandboxes(ctx context.Context, sandboxStore sweeperStore, re
 		return sweepStats{}
 	}
 
-	return sweepConcurrently(ctx, sandboxStore, cfg, "delete", records, func(ctx context.Context, rec *store.SandboxRecord) (bool, error) {
+	return w.sweepConcurrently(ctx, sandboxStore, "delete", records, func(ctx context.Context, rec *store.SandboxRecord) (bool, error) {
 		if rec.Status != "stopped" || rec.LastActiveAt > deleteCutoff {
 			return false, nil
 		}
@@ -473,43 +464,11 @@ func sweepIdleDeleteSandboxes(ctx context.Context, sandboxStore sweeperStore, re
 	})
 }
 
-func codeIdleWindow(cfg *config.APIConfig, timeoutMs int64) time.Duration {
-	if timeoutMs > 0 {
-		return time.Duration(timeoutMs) * time.Millisecond
-	}
-	return ephemeralIdleWindow(cfg)
-}
-
-// A same-name create must also allow a final activity write from another pod.
-func codeDeleteCutoff(cfg *config.APIConfig, now time.Time) int64 {
-	return now.Unix() - deleteActivityLag(cfg) - idleSeconds(cfg.CodeIdleDeleteSafetyBuffer)
-}
-
-func sweepIdleCodeSandboxes(ctx context.Context, sandboxStore sweeperStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, mrec *metrics.APIRecorder, now time.Time) sweepStats {
-	cutoff := codeDeleteCutoff(cfg, now)
-	records, err := sandboxStore.ListForIdleCodeDelete(cutoff, idleSeconds(ephemeralIdleWindow(cfg)))
-	if err != nil {
-		slog.Error("idle sweep list code candidates failed", "err", err)
-		return sweepStats{}
-	}
-	return sweepConcurrently(ctx, sandboxStore, cfg, "code", records, func(ctx context.Context, rec *store.SandboxRecord) (bool, error) {
-		window := codeIdleWindow(cfg, rec.IdleTimeoutMs)
-		if rec.Kind != store.KindCode || rec.Status != "running" || window <= 0 || rec.LastActiveAt > cutoff-idleSeconds(window) {
-			return false, nil
-		}
-		deleted, err := deleteIdleSandbox(ctx, sandboxStore, reg, cfg, tlsCfg, rec, now, "code")
-		if deleted {
-			observeDrainEndedByOtherDelete(mrec, rec)
-		}
-		return deleted, err
-	})
-}
-
 // sweepEphemeralSandboxes deletes running general ephemeral sandboxes idle past their
 // window, twice the activity lag and the safety buffer. The request path
 // already refuses them past the window and one lag, so the fence is up before
 // the irreversible delete.
-func sweepEphemeralSandboxes(ctx context.Context, sandboxStore sweeperStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, now time.Time) sweepStats {
+func (w *IdleSweepWorkers) sweepEphemeralSandboxes(ctx context.Context, sandboxStore sweeperStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, now time.Time) sweepStats {
 	cutoff := now.Unix() - idleSeconds(ephemeralIdleWindow(cfg)) - deleteActivityLag(cfg) - idleSeconds(cfg.IdleDeleteSafetyBuffer)
 
 	records, err := sandboxStore.ListForIdleReapStop(cutoff, true)
@@ -518,7 +477,7 @@ func sweepEphemeralSandboxes(ctx context.Context, sandboxStore sweeperStore, reg
 		return sweepStats{}
 	}
 
-	return sweepConcurrently(ctx, sandboxStore, cfg, "ephemeral", records, func(ctx context.Context, rec *store.SandboxRecord) (bool, error) {
+	return w.sweepConcurrently(ctx, sandboxStore, "ephemeral", records, func(ctx context.Context, rec *store.SandboxRecord) (bool, error) {
 		if rec.Kind == store.KindCode || !rec.Ephemeral || rec.Status != "running" || rec.LastActiveAt > cutoff {
 			return false, nil
 		}
@@ -526,7 +485,7 @@ func sweepEphemeralSandboxes(ctx context.Context, sandboxStore sweeperStore, reg
 	})
 }
 
-func sweepIdleStopSandboxes(ctx context.Context, sandboxStore sweeperStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, now time.Time) sweepStats {
+func (w *IdleSweepWorkers) sweepIdleStopSandboxes(ctx context.Context, sandboxStore sweeperStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tlsCfg *runnerctl.TLS, now time.Time) sweepStats {
 	stopCutoff := now.Unix() - idleSeconds(cfg.IdleStopAfter) - idleSeconds(activityLag(cfg))
 
 	records, err := sandboxStore.ListForIdleReapStop(stopCutoff, false)
@@ -535,7 +494,7 @@ func sweepIdleStopSandboxes(ctx context.Context, sandboxStore sweeperStore, reg 
 		return sweepStats{}
 	}
 
-	return sweepConcurrently(ctx, sandboxStore, cfg, "stop", records, func(ctx context.Context, rec *store.SandboxRecord) (bool, error) {
+	return w.sweepConcurrently(ctx, sandboxStore, "stop", records, func(ctx context.Context, rec *store.SandboxRecord) (bool, error) {
 		if rec.Status != "running" || rec.LastActiveAt > stopCutoff {
 			return false, nil
 		}
