@@ -15,12 +15,15 @@ import (
 )
 
 // refusedHeaders are headers that an endpoint must not set: the runner sets
-// them itself, or they change how a request is framed or routed.
+// them itself, or they change how a request is framed or routed. It also
+// refuses every header that starts with refusedHeaderPrefix.
 var refusedHeaders = map[string]struct{}{
 	"Host": {}, "Content-Type": {}, "Content-Length": {},
-	"Connection": {}, "Keep-Alive": {}, "Proxy-Authenticate": {}, "Proxy-Authorization": {},
-	"Proxy-Connection": {}, "Te": {}, "Trailer": {}, "Transfer-Encoding": {}, "Upgrade": {},
+	"Connection": {}, "Keep-Alive": {}, "Te": {}, "Trailer": {}, "Transfer-Encoding": {}, "Upgrade": {},
 }
+
+// refusedHeaderPrefix is in canonical form. The proxy drops these headers from each request.
+const refusedHeaderPrefix = "Proxy-"
 
 type daemonEndpoint struct {
 	// baseURL has no trailing slash, query or fragment.
@@ -47,7 +50,7 @@ func parseEndpoint(endpoint *pb.DaemonEndpoint) (*daemonEndpoint, error) {
 			return nil, fmt.Errorf("adapter returned an invalid daemon header %q", name)
 		}
 		canonicalName := http.CanonicalHeaderKey(name)
-		if _, refused := refusedHeaders[canonicalName]; refused {
+		if _, refused := refusedHeaders[canonicalName]; refused || strings.HasPrefix(canonicalName, refusedHeaderPrefix) {
 			return nil, fmt.Errorf("adapter returned the daemon header %q, which an endpoint must not set", name)
 		}
 		if _, duplicate := canonicalNames[canonicalName]; duplicate {

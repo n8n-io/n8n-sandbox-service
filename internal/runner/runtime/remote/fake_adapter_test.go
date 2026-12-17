@@ -47,7 +47,14 @@ type fakeAdapter struct {
 	// ignoreLabelFilter makes ListSandboxes return every sandbox.
 	ignoreLabelFilter bool
 
-	stateByID   map[string]pb.SandboxState
+	stateByID map[string]pb.SandboxState
+	// getSandboxError is returned by GetSandbox when set.
+	getSandboxError error
+	// deleteDelay makes each delete slow. activeDeletes and maxActiveDeletes count
+	// the deletes at one time.
+	deleteDelay                     time.Duration
+	activeDeletes, maxActiveDeletes int
+
 	kept        pb.StopKeeps // what StartSandbox reports
 	startDelay  time.Duration
 	startsCount int
@@ -84,7 +91,14 @@ func (adapter *fakeAdapter) CreateSandbox(_ context.Context, request *pb.CreateS
 
 func (adapter *fakeAdapter) DeleteSandbox(_ context.Context, request *pb.DeleteSandboxRequest) (*pb.DeleteSandboxResponse, error) {
 	adapter.mutex.Lock()
+	adapter.activeDeletes++
+	adapter.maxActiveDeletes = max(adapter.maxActiveDeletes, adapter.activeDeletes)
+	delay := adapter.deleteDelay
+	adapter.mutex.Unlock()
+	time.Sleep(delay)
+	adapter.mutex.Lock()
 	defer adapter.mutex.Unlock()
+	adapter.activeDeletes--
 	adapter.deletes = append(adapter.deletes, request.GetSandboxId())
 	if len(adapter.deleteErrors) > 0 {
 		err := adapter.deleteErrors[0]
@@ -103,6 +117,9 @@ func (adapter *fakeAdapter) endpoint() *pb.DaemonEndpoint {
 func (adapter *fakeAdapter) GetSandbox(_ context.Context, request *pb.GetSandboxRequest) (*pb.GetSandboxResponse, error) {
 	adapter.mutex.Lock()
 	defer adapter.mutex.Unlock()
+	if adapter.getSandboxError != nil {
+		return nil, adapter.getSandboxError
+	}
 	state, found := adapter.stateByID[request.GetSandboxId()]
 	if !found {
 		return &pb.GetSandboxResponse{State: pb.SandboxState_SANDBOX_STATE_GONE}, nil

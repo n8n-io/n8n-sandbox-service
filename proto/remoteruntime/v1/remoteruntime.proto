@@ -40,7 +40,9 @@ service RemoteRuntime {
   // CreateSandbox starts a sandbox, and returns when port 8081 accepts
   // connections. The runner then checks /healthz itself.
   // It is idempotent per sandbox_id, and a repeat call is never refused for
-  // capacity. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
+  // capacity. A create goes on after the deadline of its call ends: a repeat
+  // call with the same sandbox_id waits for the create in progress and returns
+  // its result. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
   // honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
   // lacks volumes, required or optional. The ErrorInfo metadata "missing_volumes"
   // lists their SHA-256 digests, separated by commas. The runner sends them
@@ -48,6 +50,9 @@ service RemoteRuntime {
   rpc CreateSandbox(CreateSandboxRequest) returns (CreateSandboxResponse);
 
   // GetSandbox returns the state. An unknown sandbox is GONE, not an error.
+  // The runner calls it when the daemon of a sandbox does not answer. GONE, or
+  // NOT_FOUND, means the platform lost the sandbox: the runner forgets it, and
+  // n8n creates a new one.
   rpc GetSandbox(GetSandboxRequest) returns (GetSandboxResponse);
 
   // StopSandbox is idempotent. The runner calls it only when stop_keeps is not
