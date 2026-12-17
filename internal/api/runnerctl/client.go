@@ -95,19 +95,29 @@ func StopSandbox(ctx context.Context, target, apiKey string, tlsCfg *TLS, sandbo
 
 // DeleteSandbox calls SandboxControl.DeleteSandbox and closes the connection.
 func DeleteSandbox(ctx context.Context, target, apiKey string, tlsCfg *TLS, sandboxID string) error {
+	_, err := DeleteSandboxAfterGracePeriod(ctx, target, apiKey, tlsCfg, sandboxID, 0)
+	return err
+}
+
+// DeleteSandboxAfterGracePeriod calls SandboxControl.DeleteSandbox with a
+// grace period and closes the connection. The runner gives the tasks of a
+// code sandbox gracePeriodSeconds to end, then removes the sandbox. The call
+// lasts that long at most, plus the removal. It reports whether the call
+// stopped no task. A gracePeriodSeconds of 0 removes the sandbox at once.
+func DeleteSandboxAfterGracePeriod(ctx context.Context, target, apiKey string, tlsCfg *TLS, sandboxID string, gracePeriodSeconds uint32) (bool, error) {
 	opts, err := dialOpts(target, tlsCfg)
 	if err != nil {
-		return err
+		return false, err
 	}
 	conn, err := grpc.NewClient(target, opts...)
 	if err != nil {
-		return fmt.Errorf("runnerctl dial: %w", err)
+		return false, fmt.Errorf("runnerctl dial: %w", err)
 	}
 	defer conn.Close()
 
 	cli := pb.NewSandboxControlClient(conn)
-	_, err = cli.DeleteSandbox(withCallMetadata(ctx, apiKey), &pb.DeleteSandboxRequest{SandboxId: sandboxID})
-	return err
+	resp, err := cli.DeleteSandbox(withCallMetadata(ctx, apiKey), &pb.DeleteSandboxRequest{SandboxId: sandboxID, GracePeriodSeconds: gracePeriodSeconds})
+	return resp.GetDrained(), err
 }
 
 // GetCordon calls SandboxControl.GetCordon and closes the connection.

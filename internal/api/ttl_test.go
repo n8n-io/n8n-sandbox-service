@@ -45,6 +45,9 @@ type fakeSandboxControl struct {
 	createHook func(ctx context.Context)
 	stopHook   func(ctx context.Context)
 	deleteHook func(ctx context.Context)
+	// Answers each delete RPC that has a grace period, when set. The fake
+	// does not record these RPCs.
+	drainHook func(ctx context.Context, req *pb.DeleteSandboxRequest) (*pb.DeleteSandboxResponse, error)
 	// Every SetCordon value, and the x-api-key and runner id it came with, in order.
 	cordonCalls []bool
 	cordonKeys  []string
@@ -123,6 +126,9 @@ func (f *fakeSandboxControl) StopSandbox(ctx context.Context, req *pb.StopSandbo
 }
 
 func (f *fakeSandboxControl) DeleteSandbox(ctx context.Context, req *pb.DeleteSandboxRequest) (*pb.DeleteSandboxResponse, error) {
+	if f.drainHook != nil && req.GetGracePeriodSeconds() > 0 {
+		return f.drainHook(ctx, req)
+	}
 	if f.deleteHook != nil {
 		f.deleteHook(ctx)
 	}
