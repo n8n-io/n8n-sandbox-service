@@ -1,0 +1,42 @@
+cmd/api/main.go
+  h_8fb27e0cdf6d1e 29,104-107
+docs/configuration.md
+  h_8fb27e0cdf6d1e 299
+docs/observability.md
+  h_8fb27e0cdf6d1e 251,264-283
+internal/api/code_metrics.go
+  h_8fb27e0cdf6d1e 1-105
+internal/api/code_metrics_test.go
+  h_8fb27e0cdf6d1e 1-105
+internal/api/gateway.go
+  h_8fb27e0cdf6d1e 81,124-126
+internal/api/handlers_code.go
+  h_8fb27e0cdf6d1e 296,324-329,335-336
+internal/api/handlers_code_proxy.go
+  h_8fb27e0cdf6d1e 77
+internal/api/store/code_sandbox_counts.go
+  h_8fb27e0cdf6d1e 1-70
+internal/api/store/postgres_integration_test.go
+  h_8fb27e0cdf6d1e 250-253
+internal/api/store/sandboxes_test.go
+  h_8fb27e0cdf6d1e 7,471-526
+internal/api/store/store.go
+  h_8fb27e0cdf6d1e 265-266
+internal/metrics/code.go
+  h_8fb27e0cdf6d1e 1-43
+internal/metrics/code_test.go
+  h_8fb27e0cdf6d1e 1-34
+internal/metrics/metrics.go
+  h_8fb27e0cdf6d1e 222-223,264,276-277
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a55bbe8469a53778b049840a8354de0d85c2c607",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
