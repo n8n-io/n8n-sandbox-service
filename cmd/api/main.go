@@ -112,8 +112,6 @@ func main() {
 			"addr", cfg.MetricsListenAddr)
 	}
 
-	api.LogIdleSweepConfig(cfg)
-
 	sweepCtx, sweepCancel := context.WithCancel(context.Background())
 	defer sweepCancel()
 	idleWorkers := api.NewIdleSweepWorkers(cfg)

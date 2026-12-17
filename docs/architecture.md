@@ -89,8 +89,10 @@ The API gateway is the single public-facing service. It exposes a REST API for s
 | gRPC server | `internal/api/grpc/` | `RunnerRegistry` service — accepts runner heartbeat streams |
 | Store | `internal/api/store/` | Sandbox metadata (`sqlite` default, `postgres` for multi-pod) |
 | Sweeper lock | `internal/api/store/postgres.go` | Postgres advisory lock for idle sweeper leadership |
-| General idle sweeper | `internal/api/ttl.go` | Stops or deletes idle general sandboxes and provides bounded workers for both idle sweepers |
-| Code idle sweeper | `internal/api/code_idle_sweep.go` | Deletes code sandboxes past their individual idle windows, even when general cleanup is off |
+| Idle sweep scheduling | `internal/api/idle_sweep.go` | Runs each sweeper on its own ticker and leader lock, and shares deletion and timing helpers |
+| Idle sweep workers | `internal/api/idle_sweep_workers.go` | Limits concurrent operations across both sweepers and skips unreachable runners |
+| General idle sweeper | `internal/api/idle_sweep_general_sandboxes.go` | Stops or deletes idle general sandboxes |
+| Code idle sweeper | `internal/api/idle_sweep_code_sandboxes.go` | Deletes code sandboxes past their individual idle windows, even when general cleanup is off |
 | Shared volume sweep | `internal/api/volumes/sweep.go` | Removes what failed shared volume publishes and deletes left, every 5 min in every API pod |
 | Drain timeout sweep | `internal/api/code_drain_sweep.go` | Deletes the draining code sandboxes whose drain deadline is passed, one at a time, every minute in every API pod, also when the idle sweeper is off. If the runner does not delete the sandbox, the record stays and the next sweep tries again, and once the runner is gone for `SANDBOX_API_ORPHAN_REAP_BUFFER` the sweep deletes only the record |
 | Code drainer | `internal/api/code_drain.go` | Has the runner of each code sandbox that a delete with a grace period on its pod makes draining remove the sandbox when its tasks have ended, or at its drain deadline, and then deletes the sandbox |

@@ -11,7 +11,7 @@ import (
 )
 
 type countingSweepStore struct {
-	sweeperStore
+	generalIdleSweepStore
 	code, general  int
 	releaseGeneral <-chan struct{}
 }
