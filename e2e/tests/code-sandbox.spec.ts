@@ -8,8 +8,9 @@ import { DOCKER_ONLY } from './tags';
 // Runs against the code base image and the e2e-only runtime volume
 // (e2e/code-runtime). Its runtime runs the `code` of task.json as an async
 // function body with `require` and `console`, and puts {result, console} in
-// result.json. e2e/run.sh builds the volume, enables code sandboxes on the
-// runner and sets the limits checked here.
+// result.json. e2e/run.sh and e2e/run-firecracker.sh build the volume and
+// enable code sandboxes on the runner. e2e/run.sh also sets the limits checked
+// here.
 
 // Without the variables, the API and runner defaults apply.
 const CPU_PERCENT = Number(process.env.E2E_CODE_CPU_PERCENT || '100');
@@ -41,7 +42,7 @@ async function createCodeSandbox(memoryMb = MEMORY_MB): Promise<string> {
 async function publishRuntimeVolume(): Promise<void> {
   const tarPath = process.env.E2E_CODE_RUNTIME_TAR;
   if (!tarPath) {
-    throw new Error('E2E_CODE_RUNTIME_TAR is not set (e2e/run.sh sets it)');
+    throw new Error('E2E_CODE_RUNTIME_TAR is not set (e2e/run.sh and e2e/run-firecracker.sh set it)');
   }
   const name = `code-runtime-n8n-js-${RUNTIME_VERSION}`;
   const digest = await sha256Digest(tarPath);
@@ -97,8 +98,8 @@ const READ_LIMITS = `
   };
 `;
 
-test.describe('code sandboxes', DOCKER_ONLY, () => {
-  test.skip(!process.env.E2E_CODE_SANDBOXES, 'needs a runner with code sandboxes enabled (e2e/run.sh)');
+test.describe('code sandboxes', () => {
+  test.skip(!process.env.E2E_CODE_SANDBOXES, 'needs a runner with code sandboxes enabled (e2e/run.sh or e2e/run-firecracker.sh)');
   test.describe.configure({ timeout: 180_000 });
 
   test.beforeAll(publishRuntimeVolume);
@@ -140,7 +141,8 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
     });
   });
 
-  test('applies memoryMb and the runner CPU limit', async () => {
+  // A Firecracker guest has no cgroups and does not enforce memoryMb.
+  test('applies memoryMb and the runner CPU limit', DOCKER_ONLY, async () => {
     const id = await createCodeSandbox();
 
     const event = await runTask(id, READ_LIMITS);
