@@ -74,6 +74,7 @@ func codeSandboxProxyHandler(sandboxStore codeSandboxStore, cfg *config.APIConfi
 				return
 			}
 
+			setCodeScope(writer, rec.Group)
 			fields := obs.FieldsFrom(request.Context())
 			fields.Add("sandbox_id", id, "runner_id", rec.RunnerID)
 

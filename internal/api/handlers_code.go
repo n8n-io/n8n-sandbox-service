@@ -294,6 +294,7 @@ func handleCreateCodeSandbox(sandboxStore codeSandboxStore, tenants tenantGetter
 			writeError(writer, http.StatusBadRequest, "invalid request body")
 			return
 		}
+		setCodeScope(writer, req.Group)
 		if err := req.validate(); err != nil {
 			writeError(writer, http.StatusBadRequest, err.Error())
 			return
@@ -321,12 +322,19 @@ func handleCreateCodeSandbox(sandboxStore codeSandboxStore, tenants tenantGetter
 		// progress finishes anyway (see runnerCreateBudget).
 		shared := request.WithContext(context.WithoutCancel(request.Context()))
 		res, ran, err := createInTurn(request.Context(), flight, tenantID+"\x00"+req.Name, hash, func() (*codeCreateResult, error) {
-			return createCodeSandbox(shared, sandboxStore, reg, cfg, mrec, quota, attacher, owner, &req, hash)
+			start := time.Now()
+			result, err := createCodeSandbox(shared, sandboxStore, reg, cfg, mrec, quota, attacher, owner, &req, hash)
+			if err == nil && result.created {
+				mrec.ObserveCodeCreate(store.CodeScopeType(result.rec.Group), time.Since(start))
+			}
+			return result, err
 		})
 		if err != nil {
 			writeCodeCreateError(writer, err)
 			return
 		}
+		// A reused sandbox keeps its original group.
+		setCodeScope(writer, res.rec.Group)
 		obs.FieldsFrom(request.Context()).Add("sandbox_id", res.rec.ID)
 		if res.rec.OptionsHash != hash {
 			writeErrorReason(writer, http.StatusConflict, "sandbox name exists with other settings", reasonSettingsMismatch)
