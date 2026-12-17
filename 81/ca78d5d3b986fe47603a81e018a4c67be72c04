@@ -1,0 +1,14 @@
+e2e/tests/code-sandbox.spec.ts
+  h_8fb27e0cdf6d1e 176-177,179,182,197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "81ca78d5d3b986fe47603a81e018a4c67be72c04",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
