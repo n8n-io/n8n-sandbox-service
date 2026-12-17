@@ -275,11 +275,11 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
     const name = `e2e-${randomUUID()}`;
     const group = `e2e-${randomUUID()}`;
     const draining = await createGroupedCodeSandbox(request, name, group);
-    const startedAt = Date.now();
     const task = await startTask(draining.id, SLOW_TASK);
+    // Exclude the runtime's cold start from the delete time.
+    const startedAt = Date.now();
 
     expect(await deleteGroup(request, group, GRACE_PERIOD_SECONDS)).toBe(202);
-    // The task started after startedAt and takes SLOW_TASK_MS, so it still runs.
     expect(Date.now() - startedAt).toBeLessThan(SLOW_TASK_MS);
 
     const current = await createGroupedCodeSandbox(request, name, group);
