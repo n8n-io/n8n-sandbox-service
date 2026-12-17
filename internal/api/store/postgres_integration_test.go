@@ -191,6 +191,10 @@ func containsSandbox(rows []*SandboxRecord, id string) bool {
 	return slices.Contains(sandboxIDs(rows), id)
 }
 
+func TestPostgresListForIdleCodeDelete(t *testing.T) {
+	testListForIdleCodeDelete(t, openTestPostgresStore(t), uuid.New().String())
+}
+
 func TestPostgresRecordActivity(t *testing.T) {
 	testRecordActivity(t, openTestPostgresStore(t), "pg-activity-"+uuid.New().String())
 }
@@ -523,51 +527,45 @@ func TestPostgresSandboxLockKeepsStoreUsableAndReleasesAfterCancellation(t *test
 	unlock()
 }
 
-func TestTryRunExcludesConcurrentHolder(t *testing.T) {
+func TestTryRunExcludesOnlySameSweep(t *testing.T) {
 	postgres := openTestPostgresStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
-	hold := make(chan struct{})
-	release := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		ran, err := TryRun(ctx, postgres.DB(), func() error {
-			close(hold)
-			<-release
+	generalRan, err := TryRun(ctx, postgres.DB(), GeneralIdleSweepLock, func() error {
+		codeRan, err := TryRun(ctx, postgres.DB(), CodeIdleSweepLock, func() error {
+			for _, key := range []SweepLockKey{GeneralIdleSweepLock, CodeIdleSweepLock} {
+				ran, err := TryRun(ctx, postgres.DB(), key, func() error {
+					t.Fatalf("second sweep ran with held key %d", key)
+					return nil
+				})
+				if err != nil || ran {
+					t.Fatalf("TryRun with held key %d: ran %v err %v", key, ran, err)
+				}
+			}
 			return nil
 		})
-		if err != nil {
-			t.Errorf("holder TryRun: %v", err)
+		if err != nil || !codeRan {
+			t.Fatalf("code sweep during general sweep: ran %v err %v", codeRan, err)
 		}
-		if !ran {
-			t.Error("holder should have acquired lock")
-		}
+		return nil
 	})
-
-	<-hold
-	ran, err := TryRun(ctx, postgres.DB(), func() error { return nil })
-	if err != nil {
-		t.Fatalf("second TryRun: %v", err)
+	if err != nil || !generalRan {
+		t.Fatalf("general sweep: ran %v err %v", generalRan, err)
 	}
-	if ran {
-		t.Fatal("second TryRun should not acquire lock while holder active")
-	}
-	close(release)
-	wg.Wait()
 }
 
 func TestTryRunReleasesAfterFnReturns(t *testing.T) {
 	postgres := openTestPostgresStore(t)
 	ctx := context.Background()
 
-	ran, err := TryRun(ctx, postgres.DB(), func() error { return nil })
+	ran, err := TryRun(ctx, postgres.DB(), GeneralIdleSweepLock, func() error { return nil })
 	if err != nil || !ran {
 		t.Fatalf("first TryRun = ran %v err %v", ran, err)
 	}
 
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		ran, err = TryRun(ctx, postgres.DB(), func() error { return nil })
+		ran, err = TryRun(ctx, postgres.DB(), GeneralIdleSweepLock, func() error { return nil })
 		if err != nil {
 			t.Fatalf("retry TryRun: %v", err)
 		}

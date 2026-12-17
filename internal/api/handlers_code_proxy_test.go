@@ -252,6 +252,7 @@ func TestCodeTaskOutputRefusesInvalidRequests(t *testing.T) {
 // while the client still holds the rest, and the client reads the first event
 // while the runner still holds the last.
 func TestCodeTaskStreamsBothWays(t *testing.T) {
+	router, sandboxStore, activity := newCodeProxyTestGateway(t)
 	firstPartRead := make(chan struct{})
 	firstEventRead := make(chan struct{})
 	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -259,6 +260,9 @@ func TestCodeTaskStreamsBothWays(t *testing.T) {
 		if _, err := io.ReadFull(request.Body, buf); err != nil || string(buf) != "first" {
 			t.Errorf("first part = %q, %v", buf, err)
 			return
+		}
+		if got := activity.takeUnwritten()[codeProxySandboxID]; got == 0 {
+			t.Error("no activity during task upload")
 		}
 		close(firstPartRead)
 		if rest, _ := io.ReadAll(request.Body); string(rest) != "rest" {
@@ -275,7 +279,6 @@ func TestCodeTaskStreamsBothWays(t *testing.T) {
 		_, _ = writer.Write([]byte(`{"type":"done"}` + "\n"))
 	}))
 
-	router, sandboxStore, _ := newCodeProxyTestGateway(t)
 	createCodeProxySandbox(t, sandboxStore, codeProxySandboxID, store.AdminTenantID, runner.URL, store.KindCode, time.Now().Unix())
 	api := httptest.NewServer(router)
 	defer api.Close()
@@ -311,10 +314,52 @@ func TestCodeTaskStreamsBothWays(t *testing.T) {
 	if err != nil || first != `{"type":"accepted"}`+"\n" {
 		t.Fatalf("first event = %q, %v", first, err)
 	}
+	if got := activity.numActiveRequests(codeProxySandboxID); got != 1 {
+		t.Errorf("active requests during stream = %d, want 1", got)
+	}
 	close(firstEventRead)
 	last, err := lines.ReadString('\n')
 	if err != nil || last != `{"type":"done"}`+"\n" {
 		t.Fatalf("last event = %q, %v", last, err)
+	}
+}
+
+func TestCodeTaskOutputActivityBeforeHeadersAndAtCompletion(t *testing.T) {
+	router, sandboxStore, activity := newCodeProxyTestGateway(t)
+	var clock atomic.Int64
+	clock.Store(t0)
+	activity.now = func() time.Time { return time.Unix(clock.Load(), 0) }
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		for _, at := range []int64{t0, t0 + 5} {
+			clock.Store(at)
+			if got := activity.takeUnwritten()[codeProxySandboxID]; got != at {
+				t.Errorf("activity before output headers = %d, want %d", got, at)
+			}
+		}
+		clock.Store(t0 + 7)
+		writer.WriteHeader(http.StatusOK)
+	}))
+	createCodeProxySandbox(t, sandboxStore, codeProxySandboxID, store.AdminTenantID, runner.URL, store.KindCode, time.Now().Unix())
+	if response := getTaskOutput(router, codeProxySandboxID, "admin-key", "task/outputs/file"); response.Code != http.StatusOK {
+		t.Fatalf("output status = %d", response.Code)
+	}
+	clock.Store(t0 + 10)
+	if got := activity.takeUnwritten()[codeProxySandboxID]; got != t0+7 {
+		t.Errorf("activity after output = %d, want %d", got, t0+7)
+	}
+}
+
+func TestCodeTaskQuickServerErrorDoesNotRefreshActivity(t *testing.T) {
+	router, sandboxStore, activity := newCodeProxyTestGateway(t)
+	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	createCodeProxySandbox(t, sandboxStore, codeProxySandboxID, store.AdminTenantID, runner.URL, store.KindCode, time.Now().Unix())
+	if response := postTask(router, codeProxySandboxID, "admin-key", "parts"); response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("task status = %d", response.Code)
+	}
+	if batch := activity.takeUnwritten(); len(batch) != 0 {
+		t.Errorf("server error counted as activity: %v", batch)
 	}
 }
 
@@ -581,7 +626,7 @@ func TestCodeTaskDropsSandboxTheRunnerNoLongerKnows(t *testing.T) {
 		writer.WriteHeader(http.StatusNotFound)
 	}))
 
-	router, sandboxStore, _ := newCodeProxyTestGateway(t)
+	router, sandboxStore, activity := newCodeProxyTestGateway(t)
 	createCodeProxySandbox(t, sandboxStore, codeProxySandboxID, store.AdminTenantID, runner.URL, store.KindCode, time.Now().Unix())
 
 	if rr := postTask(router, codeProxySandboxID, "admin-key", "parts"); rr.Code != http.StatusNotFound {
@@ -593,6 +638,9 @@ func TestCodeTaskDropsSandboxTheRunnerNoLongerKnows(t *testing.T) {
 	}
 	if rec != nil {
 		t.Fatal("record kept after the runner reported the sandbox gone")
+	}
+	if batch := activity.takeUnwritten(); len(batch) != 0 {
+		t.Errorf("gone response counted as activity: %v", batch)
 	}
 }
 

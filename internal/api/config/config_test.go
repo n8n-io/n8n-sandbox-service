@@ -83,6 +83,9 @@ func TestLoadAPIParsesDefaults(t *testing.T) {
 		t.Errorf("expected IdleDeleteSafetyBuffer 1m, got %s", cfg.IdleDeleteSafetyBuffer)
 	}
 
+	if cfg.CodeIdleSweepInterval != 15*time.Second || cfg.CodeIdleDeleteSafetyBuffer != 15*time.Second {
+		t.Errorf("code sweep interval=%s buffer=%s, want 15s each", cfg.CodeIdleSweepInterval, cfg.CodeIdleDeleteSafetyBuffer)
+	}
 	if cfg.OrphanReapBuffer != 5*time.Minute {
 		t.Errorf("expected OrphanReapBuffer 5m, got %s", cfg.OrphanReapBuffer)
 	}
@@ -91,8 +94,8 @@ func TestLoadAPIParsesDefaults(t *testing.T) {
 		t.Errorf("expected IdleSweepConcurrency 8, got %d", cfg.IdleSweepConcurrency)
 	}
 
-	if cfg.Postgres.LockPoolSize != 15 {
-		t.Errorf("expected Postgres.LockPoolSize 15 (concurrency 8 + 2 drain deletes + 5 for the requests and the drain timeout sweep), got %d", cfg.Postgres.LockPoolSize)
+	if cfg.Postgres.LockPoolSize != 15 || cfg.Postgres.LockPoolSize != SandboxLockPoolSize(0) {
+		t.Errorf("expected Postgres.LockPoolSize 15 (8 + 7), got %d, store default %d", cfg.Postgres.LockPoolSize, SandboxLockPoolSize(0))
 	}
 
 	if cfg.LogLevel != slog.LevelInfo {
@@ -482,6 +485,23 @@ func TestLoadAPIRequiresRunnerAPIKey(t *testing.T) {
 	}
 }
 
+func TestLoadAPICodeIdleSettings(t *testing.T) {
+	t.Setenv("SANDBOX_API_KEYS", "test-key")
+	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
+	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
+	setRequiredGRPCMTLS(t)
+	t.Setenv("SANDBOX_API_CODE_IDLE_SWEEP_INTERVAL", "23s")
+	t.Setenv("SANDBOX_API_CODE_IDLE_DELETE_SAFETY_BUFFER", "7s")
+	cfg, err := LoadAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CodeIdleSweepInterval != 23*time.Second || cfg.CodeIdleDeleteSafetyBuffer != 7*time.Second ||
+		cfg.IdleSweepInterval != time.Minute || cfg.IdleDeleteSafetyBuffer != time.Minute {
+		t.Fatal("code and general sweep settings must be independent")
+	}
+}
+
 func TestLoadAPIIdleDeleteAfterZeroDisablesDelete(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
@@ -542,9 +562,7 @@ func TestLoadAPIRejectsNegativeIdleDeleteAfter(t *testing.T) {
 	}
 }
 
-// The lock pool follows the configured concurrency plus five connections the
-// sweeper's workers can never take from the request path.
-func TestLoadAPIIdleSweepConcurrencyKeepsLockPoolAboveIt(t *testing.T) {
+func TestLoadAPILockPoolFitsBothIdleSweeps(t *testing.T) {
 	t.Setenv("SANDBOX_API_KEYS", "test-key")
 	t.Setenv("SANDBOX_API_RUNNER_REGISTRATION_TOKEN", "reg-token")
 	t.Setenv("SANDBOX_API_RUNNER_API_KEY", "runner-key")
@@ -559,7 +577,7 @@ func TestLoadAPIIdleSweepConcurrencyKeepsLockPoolAboveIt(t *testing.T) {
 		t.Fatalf("IdleSweepConcurrency: want 16, got %d", cfg.IdleSweepConcurrency)
 	}
 	if cfg.Postgres.LockPoolSize != 23 {
-		t.Fatalf("Postgres.LockPoolSize: want 23 (16 + 2 drain deletes + 5 for the requests and the drain timeout sweep), got %d", cfg.Postgres.LockPoolSize)
+		t.Fatalf("Postgres.LockPoolSize: want 23 (16 + 7), got %d", cfg.Postgres.LockPoolSize)
 	}
 }
 

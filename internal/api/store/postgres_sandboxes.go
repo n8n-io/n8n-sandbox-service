@@ -299,7 +299,8 @@ func (s *PostgresStore) ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*Sa
 		FROM sandboxes
 		WHERE status = 'running'
 		  AND last_active_at <= $1
-		  AND ephemeral = $2`
+		  AND ephemeral = $2
+		  AND kind <> 'code'`
 	return s.querySandboxRecords(query, cutoff, ephemeral)
 }
 
@@ -310,6 +311,17 @@ func (s *PostgresStore) ListCodeSandboxesPastDrainDeadline(now int64) ([]*Sandbo
 		  AND sandboxes.drain_deadline <> 0
 		  AND sandboxes.drain_deadline <= $1`
 	return s.querySandboxRecords(query, now)
+}
+
+func (s *PostgresStore) ListForIdleCodeDelete(cutoff, fallbackSeconds int64) ([]*SandboxRecord, error) {
+	query := `SELECT ` + pgSandboxCols + `
+		FROM sandboxes
+		WHERE status = 'running' AND kind = 'code'
+		  AND last_active_at <= $1 - (CASE
+		      WHEN idle_timeout_ms > 0 THEN (idle_timeout_ms - 1) / 1000 + 1
+		      ELSE NULLIF($2::bigint, 0)
+		  END)`
+	return s.querySandboxRecords(query, cutoff, fallbackSeconds)
 }
 
 func (s *PostgresStore) querySandboxRecords(query string, args ...any) ([]*SandboxRecord, error) {

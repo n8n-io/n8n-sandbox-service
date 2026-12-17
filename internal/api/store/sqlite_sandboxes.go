@@ -275,7 +275,8 @@ func (s *SQLiteStore) ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*Sand
 		FROM sandboxes
 		WHERE status = 'running'
 		  AND last_active_at <= ?
-		  AND ephemeral = ?`
+		  AND ephemeral = ?
+		  AND kind <> 'code'`
 	return s.querySandboxRecords(query, cutoff, ephemeral)
 }
 
@@ -286,6 +287,17 @@ func (s *SQLiteStore) ListCodeSandboxesPastDrainDeadline(now int64) ([]*SandboxR
 		  AND sandboxes.drain_deadline <> 0
 		  AND sandboxes.drain_deadline <= ?`
 	return s.querySandboxRecords(query, now)
+}
+
+func (s *SQLiteStore) ListForIdleCodeDelete(cutoff, fallbackSeconds int64) ([]*SandboxRecord, error) {
+	query := `SELECT ` + sqliteSandboxCols + `
+		FROM sandboxes
+		WHERE status = 'running' AND kind = 'code'
+		  AND last_active_at <= ? - (CASE
+		      WHEN idle_timeout_ms > 0 THEN (idle_timeout_ms - 1) / 1000 + 1
+		      ELSE NULLIF(?, 0)
+		  END)`
+	return s.querySandboxRecords(query, cutoff, fallbackSeconds)
 }
 
 func (s *SQLiteStore) querySandboxRecords(query string, args ...any) ([]*SandboxRecord, error) {

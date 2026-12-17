@@ -38,10 +38,10 @@ const sandbox = {
   name: "scope-1",
   created: true,
   state: "ready",
-  limits: { maxConcurrency: 1, memoryMb: 1024, idleTimeoutMs: 3600000 },
+  limits: { maxConcurrency: 1, memoryMb: 1024, idleTimeoutMs: 30000 },
 };
 
-type Answer = { status: number; body: unknown };
+type Answer = { status: number; body: unknown; headers?: Record<string, string> };
 
 /** A server that counts its requests and never answers them. */
 async function startSilentServer(): Promise<TestServer & { hits: () => number }> {
@@ -76,8 +76,8 @@ describe("createCodeSandbox", () => {
       req.on("data", (chunk) => (raw += chunk));
       req.on("end", () => {
         requests.push({ method: req.method, url: req.url, body: JSON.parse(raw) });
-        const { status, body } = answer(requests.length);
-        res.writeHead(status, { "Content-Type": "application/json" });
+        const { status, body, headers } = answer(requests.length);
+        res.writeHead(status, { "Content-Type": "application/json", ...headers });
         res.end(JSON.stringify(body));
       });
     });
@@ -125,6 +125,37 @@ describe("createCodeSandbox", () => {
       status: 409,
       reason: "sandbox_settings_mismatch",
     });
+    expect(requests).toHaveLength(1);
+  });
+
+  it("waits for Retry-After before retrying an idle sandbox create", async () => {
+    const http = await client((n) =>
+      n === 1
+        ? { status: 503, headers: { "Retry-After": "1" }, body: { error: "pending activity" } }
+        : { status: 201, body: sandbox },
+    );
+    const start = performance.now();
+    await expect(createCodeSandbox(http, options)).resolves.toEqual(sandbox);
+    expect(performance.now() - start).toBeGreaterThanOrEqual(990);
+    expect(requests).toHaveLength(2);
+  });
+
+  it("can abort the full Retry-After wait before another create", async () => {
+    const http = await client(() => ({
+      status: 503,
+      headers: { "Retry-After": "25" },
+      body: { error: "pending activity" },
+    }));
+    const controller = new AbortController();
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    const create = createCodeSandbox(http, { ...options, signal: controller.signal });
+    try {
+      await vi.waitFor(() => expect(timer).toHaveBeenCalledWith(expect.any(Function), 25_000));
+    } finally {
+      timer.mockRestore();
+      controller.abort();
+      await expect(create).rejects.toMatchObject({ status: 0 });
+    }
     expect(requests).toHaveLength(1);
   });
 

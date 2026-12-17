@@ -69,7 +69,7 @@ For multiple API replicas (e.g. n8n Cloud), set `SANDBOX_API_STORE=postgres`. Al
 
 - **Sandbox metadata** (`sandboxes` table) — any pod can proxy, get, or delete any sandbox using stored runner routing info
 - **Runner registry** (`runners` table) — heartbeats from gRPC streams on any pod are visible cluster-wide
-- **Sweeper leadership** — a Postgres session advisory lock ensures only one pod runs the idle stop/delete sweeper per tick
+- **Sweeper leadership** — separate Postgres advisory locks let general and code idle sweeps run concurrently, each on one pod at a time. On the same pod they share a concurrency limit, taking one slot per sandbox operation
 
 SQLite remains the default for single-pod deployments (`SANDBOX_API_STORE=sqlite` or unset).
 
@@ -89,7 +89,10 @@ The API gateway is the single public-facing service. It exposes a REST API for s
 | gRPC server | `internal/api/grpc/` | `RunnerRegistry` service — accepts runner heartbeat streams |
 | Store | `internal/api/store/` | Sandbox metadata (`sqlite` default, `postgres` for multi-pod) |
 | Sweeper lock | `internal/api/store/postgres.go` | Postgres advisory lock for idle sweeper leadership |
-| Idle sweeper | `internal/api/ttl.go` | Periodic scan to stop/delete idle sandboxes (ephemeral ones are deleted, never stopped), bounded concurrency with per-call runner deadlines |
+| Idle sweep scheduling | `internal/api/idle_sweep.go` | Runs each sweeper on its own ticker and leader lock, and shares deletion and timing helpers |
+| Idle sweep workers | `internal/api/idle_sweep_workers.go` | Limits concurrent operations across both sweepers and skips unreachable runners |
+| General idle sweeper | `internal/api/idle_sweep_general_sandboxes.go` | Stops or deletes idle general sandboxes |
+| Code idle sweeper | `internal/api/idle_sweep_code_sandboxes.go` | Deletes code sandboxes past their individual idle windows, even when general cleanup is off |
 | Shared volume sweep | `internal/api/volumes/sweep.go` | Removes what failed shared volume publishes and deletes left, every 5 min in every API pod |
 | Drain timeout sweep | `internal/api/code_drain_sweep.go` | Deletes the draining code sandboxes whose drain deadline is passed, one at a time, every minute in every API pod, also when the idle sweeper is off. If the runner does not delete the sandbox, the record stays and the next sweep tries again, and once the runner is gone for `SANDBOX_API_ORPHAN_REAP_BUFFER` the sweep deletes only the record |
 | Code drainer | `internal/api/code_drain.go` | Has the runner of each code sandbox that a delete with a grace period on its pod makes draining remove the sandbox when its tasks have ended, or at its drain deadline, and then deletes the sandbox |
@@ -219,7 +222,9 @@ The report is spent by the first request that wakes the sandbox, so `DELETE /san
 
 The idle sweeper stops and deletes sandboxes by `last_active_at`. Writing it on every request would put a database write on every response, and a burst to one sandbox would queue on its row. So each API replica collects the sandboxes it serves in memory and writes them in the background (`internal/api/activity.go`), all in one statement.
 
-**What counts:** an exec, file or code sandbox task response from the sandbox, from when it starts until it ends. `GET /sandboxes/{id}`, `5xx` responses, runner redirects and runner "sandbox gone" answers do not.
+**What counts:** exec, file and task responses count until they end. Task uploads and output downloads also count while waiting for headers: a periodic write can record a pending request even if it later fails. The activity cap covers the whole request in that case. `GET /sandboxes/{id}`, `5xx` responses, runner redirects and runner "sandbox gone" answers do not themselves count.
+
+**Code sandboxes:** only API pods with `code` in `SANDBOX_API_SANDBOX_KINDS` run the independent sweeper that checks individual idle windows (`SANDBOX_API_CODE_IDLE_SWEEP_INTERVAL`, default 15 s). With default settings, a 30 s window allows requests through 40 s of inactivity. The sandbox is eligible for deletion after 65 s (30 s + 20 s write allowance + 15 s safety buffer). The next sweep normally starts by 80 s. Slow sweeps or unavailable runners can delay deletion.
 
 **When `last_active_at` is written**, with `T` = `SANDBOX_API_ACTIVITY_WRITE_INTERVAL` (5 s): every `T`, one statement per replica writes each sandbox it served since the last write. The time written is when its latest response started or ended or, while a response is still open, the time of the write; a response counts as open for at most `SANDBOX_API_MAX_RESPONSE_ACTIVITY` (30 min). A burst to one sandbox therefore costs one row per replica. The statement never moves `last_active_at` back, and it sets `status` to `running`. A request that wakes a stopped sandbox, or comes after a quiet spell, asks for the write at once instead of at the next `T`, so `GET` shows the sandbox running about one database round trip later. A failed write is retried at the next `T`. Writes never delay a response, and each gets up to `T`.
 

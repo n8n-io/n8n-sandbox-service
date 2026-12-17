@@ -145,9 +145,11 @@ func testKindScoping(t *testing.T, sandboxStore SandboxStore, tenantA, tenantB s
 	wantCount("Count(tenantA, all)", ofTenant(tenantA, AllKinds()...), 2)
 	wantCount("Count(tenantB, code)", ofTenant(tenantB, KindCode), 1)
 
-	// The idle reap lists cover every kind.
+	// Running code sandboxes have their own idle pass.
 	recs, err = sandboxStore.ListForIdleReapStop(200, false)
-	wantIDs("ListForIdleReapStop", recs, err, genA, codeA)
+	wantIDs("ListForIdleReapStop", recs, err, genA)
+	recs, err = sandboxStore.ListForIdleCodeDelete(200, 30)
+	wantIDs("ListForIdleCodeDelete", recs, err, codeA)
 	recs, err = sandboxStore.ListForIdleReapDelete(200)
 	wantIDs("ListForIdleReapDelete", recs, err, genB, codeB)
 
@@ -1055,6 +1057,74 @@ func TestListForIdleReapDeleteAndStop(t *testing.T) {
 			t.Fatalf("stop candidates (ephemeral=%v): got %v want [%s]", tc.ephemeral, stopIDs, tc.want)
 		}
 	}
+}
+
+func TestListForIdleCodeDelete(t *testing.T) {
+	sqlite, err := New(":memory:")
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlite.Close() })
+	testListForIdleCodeDelete(t, sqlite, "idle-code")
+}
+
+func testListForIdleCodeDelete(t *testing.T, sandboxStore SandboxStore, prefix string) {
+	t.Helper()
+	const cutoff = 100
+	for _, candidate := range []struct {
+		name         string
+		kind         Kind
+		status       string
+		ephemeral    bool
+		lastActiveAt int64
+		timeoutMs    int64
+	}{
+		{"exact", KindCode, "running", true, 98, 2000},
+		{"rounded", KindCode, "running", true, 98, 1001},
+		{"recent", KindCode, "running", true, 99, 1001},
+		{"long", KindCode, "running", true, 95, 6000},
+		{"fallback", KindCode, "running", true, 95, 0},
+		{"fallback-recent", KindCode, "running", true, 96, 0},
+		{"regular", KindGeneral, "running", false, 90, 0},
+		{"stopped", KindCode, "stopped", true, 90, 1},
+		{"general", KindGeneral, "running", true, 90, 0},
+	} {
+		record := &SandboxRecord{
+			ID: prefix + "-" + candidate.name, Kind: candidate.kind, Status: candidate.status,
+			Ephemeral: candidate.ephemeral, LastActiveAt: candidate.lastActiveAt, IdleTimeoutMs: candidate.timeoutMs,
+		}
+		if record.Kind == KindCode {
+			record.Name = record.ID
+		}
+		if err := sandboxStore.Create(record); err != nil {
+			t.Fatalf("create %s: %v", record.ID, err)
+		}
+		t.Cleanup(func() { _ = sandboxStore.Delete(record.ID) })
+	}
+	check := func(records []*SandboxRecord, err error, want ...string) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, record := range records {
+			if name, matches := strings.CutPrefix(record.ID, prefix+"-"); matches {
+				got = append(got, name)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	records, err := sandboxStore.ListForIdleCodeDelete(cutoff, 5)
+	check(records, err, "exact", "fallback", "rounded")
+	records, err = sandboxStore.ListForIdleCodeDelete(cutoff, 0)
+	check(records, err, "exact", "rounded")
+	records, err = sandboxStore.ListForIdleReapStop(cutoff, true)
+	check(records, err, "general")
+	records, err = sandboxStore.ListForIdleReapStop(cutoff, false)
+	check(records, err, "regular")
 }
 
 func TestRecordActivity(t *testing.T) {

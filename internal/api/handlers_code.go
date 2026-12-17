@@ -180,13 +180,12 @@ type codeSandboxLimits struct {
 }
 
 // appliedLimits returns the limits a sandbox with req's settings runs with.
-// The service does not apply maxConcurrency and idleTimeoutMs yet: the daemon
-// keeps its default lanes, and the idle window is the one of cfg.
+// The daemon still uses its default lanes.
 func (req *createCodeSandboxRequest) appliedLimits(cfg *config.APIConfig) codeSandboxLimits {
 	return codeSandboxLimits{
 		MaxConcurrency: codetask.DefaultSandboxConcurrency,
 		MemoryMb:       req.MemoryMb,
-		IdleTimeoutMs:  ephemeralIdleWindow(cfg).Milliseconds(),
+		IdleTimeoutMs:  codeIdleWindow(cfg, req.IdleTimeoutMs).Milliseconds(),
 	}
 }
 
@@ -416,8 +415,12 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 	if existing != nil {
 		// Past its idle window the sandbox is as good as gone, and its name
 		// would keep pointing to it until the sweeper ran.
-		if err := deleteIdleCodeSandbox(ctx, sandboxStore, reg, cfg, mrec, existing); err != nil {
+		refreshed, err := deleteIdleCodeSandbox(ctx, sandboxStore, reg, cfg, mrec, existing)
+		if err != nil {
 			return nil, err
+		}
+		if refreshed != nil {
+			return &codeCreateResult{rec: refreshed}, nil
 		}
 	}
 
@@ -570,19 +573,35 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 	return &codeCreateResult{rec: record, created: true}, nil
 }
 
-// deleteIdleCodeSandbox deletes found, a code sandbox past its idle window,
-// unless it has been deleted or become active since.
-func deleteIdleCodeSandbox(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, found *store.SandboxRecord) error {
+// deleteIdleCodeSandbox returns the sandbox if it became active while waiting
+// for the lock. Otherwise it deletes it once pending writes have had time to land.
+func deleteIdleCodeSandbox(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, found *store.SandboxRecord) (*store.SandboxRecord, error) {
 	ctx, cancel := context.WithTimeout(ctx, runnerCreateBudget)
 	defer cancel()
+	var refreshed *store.SandboxRecord
+	var retryAfter int64
 	deleted, err := deleteCodeSandbox(ctx, sandboxStore, reg, cfg, found.ID, func(rec *store.SandboxRecord) bool {
-		return rec.TenantID == found.TenantID && rec.Name == found.Name &&
-			isPastIdleDeleteWindow(rec, cfg, time.Now().Unix())
+		if rec.TenantID != found.TenantID || rec.Name != found.Name {
+			return false
+		}
+		now := time.Now()
+		if !isPastIdleDeleteWindow(rec, cfg, now.Unix()) {
+			if rec.DrainingSince == 0 {
+				refreshed = rec
+			}
+			return false
+		}
+		window := codeIdleWindow(cfg, rec.IdleTimeoutMs)
+		retryAfter = rec.LastActiveAt + idleSeconds(window) - codeDeleteCutoff(cfg, now)
+		return retryAfter <= 0
 	})
 	observeDrainEndedByOtherDelete(mrec, deleted)
+	if retryAfter > 0 {
+		return nil, &codeCreateError{code: http.StatusServiceUnavailable, msg: "waiting for pending sandbox activity writes, retry", retryAfter: fmt.Sprint(retryAfter)}
+	}
 	var runnerErr *codeRunnerDeleteError
 	if errors.As(err, &runnerErr) {
-		return &codeCreateError{code: http.StatusBadGateway, msg: "failed to delete idle sandbox: " + runnerErr.err.Error()}
+		return nil, &codeCreateError{code: http.StatusBadGateway, msg: "failed to delete idle sandbox: " + runnerErr.err.Error()}
 	}
-	return err
+	return refreshed, err
 }
