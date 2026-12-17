@@ -121,4 +121,23 @@ test.describe('sandbox package installation', () => {
       await deleteSandbox(id);
     }
   });
+
+  // The n8n assistant runs these on tool results and binary files, and a
+  // sandbox cannot add them later.
+  test('ships tools and Python libraries for binary and structured data', async () => {
+    const id = await createSandbox();
+    try {
+      const tools = await execWithTransientRetry(
+        id,
+        'jq --version && zip -v >/dev/null && unzip -v >/dev/null && file --version >/dev/null && ' +
+          'tree --version >/dev/null && pdftotext -v 2>&1 | head -1 && ' +
+          'python3 -c "import openpyxl, docx, pptx, pypdf, PIL; print(\'ok\')"',
+      );
+      expect(tools).toHaveSucceeded();
+      expect(tools.stdout).toContain('jq-');
+      expect(tools.stdout.trim().endsWith('ok')).toBe(true);
+    } finally {
+      await deleteSandbox(id);
+    }
+  });
 });
