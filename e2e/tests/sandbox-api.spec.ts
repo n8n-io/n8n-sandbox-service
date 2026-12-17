@@ -188,7 +188,7 @@ test.describe('Exec', () => {
   });
 
   // The image's tini reaps orphans. In a Firecracker
-  // guest the daemon is PID 1 and does not, and there is no /proc to check.
+  // guest the daemon is PID 1 and does not.
   test('orphaned processes leave no zombie', DOCKER_ONLY, async () => {
     // The third field of /proc/<pid>/stat is the process state; Z is a zombie.
     const expectNoZombie = async () => {
