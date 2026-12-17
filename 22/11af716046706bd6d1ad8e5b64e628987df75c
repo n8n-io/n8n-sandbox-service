@@ -1,0 +1,21 @@
+internal/runner/grpc_drain.go
+  s_42a385e7b21a3f::t_af106104f0052d 25
+docs/architecture.md
+  s_42a385e7b21a3f::t_298fcd6376ead0 171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "2211af716046706bd6d1ad8e5b64e628987df75c",
+  "prompts": {},
+  "sessions": {
+    "s_42a385e7b21a3f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7d4cc04f-ece9-4395-ba9c-807dab29ed82",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
