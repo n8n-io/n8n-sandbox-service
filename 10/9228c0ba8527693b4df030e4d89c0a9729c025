@@ -1,0 +1,18 @@
+docs/architecture.md
+  h_8fb27e0cdf6d1e 227
+internal/api/idle_sweep_code_sandboxes.go
+  h_8fb27e0cdf6d1e 16,24,26-28
+internal/api/idle_sweep_code_sandboxes_test.go
+  h_8fb27e0cdf6d1e 96-101,113-128,134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "109228c0ba8527693b4df030e4d89c0a9729c025",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
