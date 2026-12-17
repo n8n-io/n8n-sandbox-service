@@ -1,0 +1,370 @@
+.golangci.yml
+  h_8fb27e0cdf6d1e 55-56
+AGENTS.md
+  h_8fb27e0cdf6d1e 105-107
+BUNDLE.md
+  h_8fb27e0cdf6d1e 70-71
+Dockerfile.code-base
+  h_8fb27e0cdf6d1e 18-20,44
+Dockerfile.runner-dind
+  h_8fb27e0cdf6d1e 18-19
+Dockerfile.sandbox
+  h_8fb27e0cdf6d1e 38-40,50,113
+cmd/api/main.go
+  h_8fb27e0cdf6d1e 73
+cmd/api/metrics_server.go
+  h_8fb27e0cdf6d1e 1-3
+cmd/api/volume_objects_server.go
+  h_8fb27e0cdf6d1e 1-4
+cmd/e2e-runnerctl/main.go
+  h_8fb27e0cdf6d1e 233,237,299,317,346
+docs/API.md
+  h_8fb27e0cdf6d1e 42-43,47-48,104-105,1164-1165,1177-1179,1222,1226-1227,1232-1234,1238-1240,1246-1247
+docs/RELEASE.md
+  h_8fb27e0cdf6d1e 52-53,62,71-74
+docs/architecture.md
+  h_8fb27e0cdf6d1e 99-101,119,132,142-143
+docs/configuration.md
+  h_8fb27e0cdf6d1e 45,109,297
+docs/examples/.env.example
+  h_8fb27e0cdf6d1e 3-4
+docs/examples/compose.linux.yaml
+  h_8fb27e0cdf6d1e 8-11
+docs/examples/compose.macos.yaml
+  h_8fb27e0cdf6d1e 11-14
+docs/grpcurl-debug.md
+  h_8fb27e0cdf6d1e 19,36,58
+docs/limits.md
+  h_8fb27e0cdf6d1e 80,124,126,152
+docs/observability.md
+  h_8fb27e0cdf6d1e 35,288
+docs/quickstart-firecracker-linux.md
+  h_8fb27e0cdf6d1e 104,114-115,181
+docs/quickstart-k8s.md
+  h_8fb27e0cdf6d1e 63,106
+docs/quickstart-linux.md
+  h_8fb27e0cdf6d1e 9,14
+docs/security-model.md
+  h_8fb27e0cdf6d1e 27-29,127-130,136-137,591,737
+e2e/tests/network-isolation.spec.ts
+  h_8fb27e0cdf6d1e 517
+e2e/tests/sandbox-api.spec.ts
+  h_8fb27e0cdf6d1e 190-191
+internal/api/activity.go
+  h_8fb27e0cdf6d1e 1-4
+internal/api/apikey_cache.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/code_drain.go
+  h_8fb27e0cdf6d1e 92,129,141-142,147-151,157-158
+internal/api/errors.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/gateway.go
+  h_8fb27e0cdf6d1e 56,97-98
+internal/api/handlers.go
+  h_8fb27e0cdf6d1e 1-4,406-409,442,584,642-646
+internal/api/handlers_code.go
+  h_8fb27e0cdf6d1e 1-4
+internal/api/handlers_code_delete_grace_period_test.go
+  h_8fb27e0cdf6d1e 109,214,225,250,272,457,500,570,580,605,627
+internal/api/handlers_code_delete_group_test.go
+  h_8fb27e0cdf6d1e 136-143,150,198,237,349,376,396,547,587,618,646,672,761,764
+internal/api/handlers_runners.go
+  h_8fb27e0cdf6d1e 1-3,79-85,91-92,99,120,151
+internal/api/handlers_runners_cancel_test.go
+  h_8fb27e0cdf6d1e 25-26,63
+internal/api/handlers_runners_test.go
+  h_8fb27e0cdf6d1e 255
+internal/api/handlers_scaler.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/handlers_tenants.go
+  h_8fb27e0cdf6d1e 1-4
+internal/api/handlers_volume_objects.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/handlers_volume_shared_test.go
+  h_8fb27e0cdf6d1e 45-47,49-50,53-55,66
+internal/api/metrics_router.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/middleware_auth.go
+  h_8fb27e0cdf6d1e 1-4
+internal/api/middleware_cors.go
+  h_8fb27e0cdf6d1e 1-2
+internal/api/middleware_limits.go
+  h_8fb27e0cdf6d1e 1-4
+internal/api/middleware_logging.go
+  h_8fb27e0cdf6d1e 1-3,20
+internal/api/middleware_recovery.go
+  h_8fb27e0cdf6d1e 1-4
+internal/api/placement.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/registry/cordon_owner_test.go
+  h_8fb27e0cdf6d1e 30,84,105,108
+internal/api/registry/memory.go
+  h_8fb27e0cdf6d1e 1-3,40,75,82-83,88,96,103,224
+internal/api/registry/postgres.go
+  h_8fb27e0cdf6d1e 1-3,55,62,73,81
+internal/api/registry/registry.go
+  h_8fb27e0cdf6d1e 39-44,50-59
+internal/api/registry/validate.go
+  h_8fb27e0cdf6d1e 1-2
+internal/api/runnerctl/build.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/runnerctl/client.go
+  h_8fb27e0cdf6d1e 1-2
+internal/api/runnerctl/refusal.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/store/migrations_postgres.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/store/migrations_sqlite.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/store/postgres.go
+  h_8fb27e0cdf6d1e 1-4
+internal/api/store/postgres_apikeys.go
+  h_8fb27e0cdf6d1e 1-2
+internal/api/store/postgres_sandboxes.go
+  h_8fb27e0cdf6d1e 1-2
+internal/api/store/postgres_tenants.go
+  h_8fb27e0cdf6d1e 1-2
+internal/api/store/shared_volumes_postgres.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/store/shared_volumes_sqlite.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/store/sql_dialect.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/store/sqlite.go
+  h_8fb27e0cdf6d1e 1-3,25-29,32-36,51,143,148,162
+internal/api/store/sqlite_apikeys.go
+  h_8fb27e0cdf6d1e 1-2
+internal/api/store/sqlite_sandboxes.go
+  h_8fb27e0cdf6d1e 1-2
+internal/api/store/sqlite_tenants.go
+  h_8fb27e0cdf6d1e 1-2
+internal/api/store/sqlite_test.go
+  h_8fb27e0cdf6d1e 21,41,58,71,88,101,134
+internal/api/store/store.go
+  h_8fb27e0cdf6d1e 1-2,267-268
+internal/api/tenant_quota.go
+  h_8fb27e0cdf6d1e 1-3
+internal/api/ttl.go
+  h_8fb27e0cdf6d1e 1-4
+internal/api/volumestore/local.go
+  h_8fb27e0cdf6d1e 1-3,105,251,329,334,372
+internal/api/volumestore/remote.go
+  h_8fb27e0cdf6d1e 1-3
+internal/codedaemon/execution.go
+  h_8fb27e0cdf6d1e 90
+internal/codedaemon/execution_test.go
+  h_8fb27e0cdf6d1e 37-43,45,49,52,68,89
+internal/codedaemon/worker.go
+  h_8fb27e0cdf6d1e 111-112
+internal/daemon/config.go
+  h_8fb27e0cdf6d1e 1-3
+internal/daemon/daemon.go
+  h_8fb27e0cdf6d1e 250,266,307,356,374,392,406
+internal/daemon/exec.go
+  h_8fb27e0cdf6d1e 1-3,31,37,47-48
+internal/daemon/exec_manager.go
+  h_8fb27e0cdf6d1e 1-3
+internal/daemon/execution.go
+  h_8fb27e0cdf6d1e 1-4,91
+internal/daemon/files.go
+  h_8fb27e0cdf6d1e 1-3,55-60,62-64,67,79,106,122-126,129-131,140,144-145,175,191-196,198-200,204,211,219-224,226-228,237,244,256-260,262-264,268,283,310-315,317,320-321,325,342,404,408,419
+internal/daemon/files_test.go
+  h_8fb27e0cdf6d1e 10,29,52,450,466-468,470-472,474-475,477,524,546,569,585,598,609-679
+internal/daemon/protocol.go
+  h_8fb27e0cdf6d1e 1-2
+internal/daemon/user.go
+  h_8fb27e0cdf6d1e 1-4
+internal/daemon/volume_mount.go
+  h_8fb27e0cdf6d1e 1-3
+internal/daemon/volumebuild/build.go
+  h_8fb27e0cdf6d1e 1-4
+internal/daemon/volumebuild/contract.go
+  h_8fb27e0cdf6d1e 34
+internal/daemon/volumebuild/size.go
+  h_8fb27e0cdf6d1e 1-3
+internal/daemon/volumebuild/status.go
+  h_8fb27e0cdf6d1e 1-3
+internal/daemon/volumebuild/sys_linux.go
+  h_8fb27e0cdf6d1e 3-6,39,99,103,121,161
+internal/daemon/volumebuild/sys_unsupported.go
+  h_8fb27e0cdf6d1e 3-6
+internal/daemon/volumedrives/sys_linux.go
+  h_8fb27e0cdf6d1e 3-4,28
+internal/daemon/volumedrives/sys_unsupported.go
+  h_8fb27e0cdf6d1e 3-5
+internal/daemon/volumedrives/volumedrives.go
+  h_8fb27e0cdf6d1e 55,248,251
+internal/grpctls/certinfo.go
+  h_8fb27e0cdf6d1e 1-5,75
+internal/grpctls/client.go
+  h_8fb27e0cdf6d1e 1-3,22
+internal/grpctls/reloader.go
+  h_8fb27e0cdf6d1e 1-4
+internal/grpctls/server.go
+  h_8fb27e0cdf6d1e 21
+internal/metrics/metrics.go
+  h_8fb27e0cdf6d1e 1004
+internal/metrics/middleware.go
+  h_8fb27e0cdf6d1e 1-3
+internal/obs/fields.go
+  h_8fb27e0cdf6d1e 1-3
+internal/obs/loghandler.go
+  h_8fb27e0cdf6d1e 1-2
+internal/runner/cordon/cordon.go
+  h_8fb27e0cdf6d1e 28
+internal/runner/exec_proxy.go
+  h_8fb27e0cdf6d1e 1-4
+internal/runner/grpc_control.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/grpc_volume_build.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/handlers.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/middleware_auth.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/middleware_limits.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/middleware_logging.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/middleware_recovery.go
+  h_8fb27e0cdf6d1e 1-4
+internal/runner/proxy.go
+  h_8fb27e0cdf6d1e 1-4,219
+internal/runner/response.go
+  h_8fb27e0cdf6d1e 1-4
+internal/runner/runtime/docker/bridge_netfilter.go
+  h_8fb27e0cdf6d1e 1-4,53
+internal/runner/runtime/docker/config.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/docker/crash.go
+  h_8fb27e0cdf6d1e 1-4
+internal/runner/runtime/docker/docker_api.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/docker/docker_client.go
+  h_8fb27e0cdf6d1e 1-3,165,256
+internal/runner/runtime/docker/netrules/netrules.go
+  h_8fb27e0cdf6d1e 345
+internal/runner/runtime/docker/resource_limits.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/docker/runtime.go
+  h_8fb27e0cdf6d1e 101,343
+internal/runner/runtime/docker/volumes.go
+  h_8fb27e0cdf6d1e 1-3,82,122-124,126,133,140-165
+internal/runner/runtime/docker/volumes_linux.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/docker/volumes_other.go
+  h_8fb27e0cdf6d1e 3-5
+internal/runner/runtime/docker/volumes_test.go
+  h_8fb27e0cdf6d1e 412,419-420
+internal/runner/runtime/firecracker.ee/admission.go
+  h_8fb27e0cdf6d1e 1-4
+internal/runner/runtime/firecracker.ee/api_client.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/firecracker.ee/boot.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/firecracker.ee/bootparams.go
+  h_8fb27e0cdf6d1e 1-3,63
+internal/runner/runtime/firecracker.ee/capacity.go
+  h_8fb27e0cdf6d1e 1-6,118
+internal/runner/runtime/firecracker.ee/capacity_test.go
+  h_8fb27e0cdf6d1e 72-82,89,96,99,136,143,154,158,167,308,318
+internal/runner/runtime/firecracker.ee/config.go
+  h_8fb27e0cdf6d1e 1-4
+internal/runner/runtime/firecracker.ee/crash.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/firecracker.ee/daemon_proxy.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/firecracker.ee/disk.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/firecracker.ee/kernelpin.go
+  h_8fb27e0cdf6d1e 1-4
+internal/runner/runtime/firecracker.ee/lifecycle_fuzz_test.go
+  h_8fb27e0cdf6d1e 247
+internal/runner/runtime/firecracker.ee/netns_dialer_linux.go
+  h_8fb27e0cdf6d1e 3-4,47
+internal/runner/runtime/firecracker.ee/netns_dialer_unsupported.go
+  h_8fb27e0cdf6d1e 3-5
+internal/runner/runtime/firecracker.ee/network/egress.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/firecracker.ee/network/network.go
+  h_8fb27e0cdf6d1e 1-2
+internal/runner/runtime/firecracker.ee/network_wirer.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/firecracker.ee/network_wirer_test.go
+  h_8fb27e0cdf6d1e 45,49,54,73-74,113-114,158,168,391-393
+internal/runner/runtime/firecracker.ee/reconcile.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/firecracker.ee/rootfs.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/firecracker.ee/runtime.go
+  h_8fb27e0cdf6d1e 430-431,938,953
+internal/runner/runtime/firecracker.ee/snapshot.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/firecracker.ee/steps.go
+  h_8fb27e0cdf6d1e 1-4
+internal/runner/runtime/firecracker.ee/stop_wake.go
+  h_8fb27e0cdf6d1e 1-4,278,280,339
+internal/runner/runtime/firecracker.ee/volume_attach.go
+  h_8fb27e0cdf6d1e 1-3,132,272-273
+internal/runner/runtime/firecracker.ee/volume_build.go
+  h_8fb27e0cdf6d1e 1-4,409,504,519
+internal/runner/runtime/firecracker.ee/volume_drives.go
+  h_8fb27e0cdf6d1e 1-4
+internal/runner/runtime/firecracker.ee/volume_mount.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/redirect.go
+  h_8fb27e0cdf6d1e 1-3
+internal/runner/runtime/volume.go
+  h_8fb27e0cdf6d1e 1-4
+internal/runner/volumecache/cache.go
+  h_8fb27e0cdf6d1e 304
+internal/runner/volumecache/cache_test.go
+  h_8fb27e0cdf6d1e 102-103,111,113-123,265,303,318,397,431,504,518,550,585,634,659,703,713,762,782,832,964
+internal/runner/volumecache/fetch.go
+  h_8fb27e0cdf6d1e 1-4
+internal/runner/volumecache/transport_test.go
+  h_8fb27e0cdf6d1e 154
+internal/runner/volumecache/unpack.go
+  h_8fb27e0cdf6d1e 1-4,79
+internal/runner/volumecache/unpack_test.go
+  h_8fb27e0cdf6d1e 35,38-48,50-54,146,149,155,212,248,290,295,300,305,312,347,388,418,420,445,452,481,491,517,539,543,559,589,628
+internal/safetar/safetar.go
+  h_8fb27e0cdf6d1e 169,333-334,336
+internal/safetar/safetar_test.go
+  h_8fb27e0cdf6d1e 180-182,186-187,189,256,662,664
+internal/volume/drives.go
+  h_8fb27e0cdf6d1e 1-2
+internal/volume/kind.go
+  h_8fb27e0cdf6d1e 1-2
+internal/volume/mountpath.go
+  h_8fb27e0cdf6d1e 1-3
+internal/volume/scope.go
+  h_8fb27e0cdf6d1e 1-3
+internal/volume/tar.go
+  h_8fb27e0cdf6d1e 1-2
+internal/volume/tarcounts.go
+  h_8fb27e0cdf6d1e 1-3
+playground/README.md
+  h_8fb27e0cdf6d1e 7,12
+scripts/firecracker.ee/install-runner-host.sh
+  h_8fb27e0cdf6d1e 29-31
+scripts/smoke-sandbox.sh
+  h_8fb27e0cdf6d1e 9,12-13
+scripts/test-code-base-image.sh
+  h_8fb27e0cdf6d1e 69
+sdk/README.md
+  h_8fb27e0cdf6d1e 33
+sdk/src/types.ts
+  h_8fb27e0cdf6d1e 16-18,80-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c5e3112d6070fb3c69c541b4a39d42acd7199975",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
