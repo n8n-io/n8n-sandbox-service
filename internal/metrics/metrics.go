@@ -994,7 +994,7 @@ func (r *RunnerRecorder) VolumeLeftOutCount(reason string) float64 {
 	return testutil.ToFloat64(r.volumesLeftOut.WithLabelValues(reason))
 }
 
-func resultLabel(success bool) string {
+func resultLabel(success bool) string { //nolint:revive // success is the observed result, mapped to its label.
 	if success {
 		return "success"
 	}

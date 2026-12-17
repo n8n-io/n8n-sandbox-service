@@ -93,8 +93,8 @@ func NewGatewayRouter(sandboxStore store.SandboxStore, cfg *config.APIConfig, re
 	mux.HandleFunc("DELETE /admin/tenants/{id}/keys/{keyId}", handleRevokeTenantKey(sandboxStore, keyCache))
 	mux.HandleFunc("GET /admin/scaler", handleGetScaler(cfg))
 	mux.HandleFunc("GET /admin/runners", handleListRunners(reg))
-	mux.HandleFunc("PUT /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, true))
-	mux.HandleFunc("DELETE /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, false))
+	mux.HandleFunc("PUT /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, cordonRunner))
+	mux.HandleFunc("DELETE /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, uncordonRunner))
 
 	registerSharedVolumeRoutes(mux, options.sharedVolumes)
 

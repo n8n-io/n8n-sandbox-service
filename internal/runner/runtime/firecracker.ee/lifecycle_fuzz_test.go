@@ -244,7 +244,7 @@ func newLifecycleHarness(t *testing.T) *lifecycleHarness {
 	return harness
 }
 
-func (h *lifecycleHarness) expect(condition bool, format string, args ...any) {
+func (h *lifecycleHarness) expect(condition bool, format string, args ...any) { //nolint:revive // An assertion: the condition is the value checked.
 	if !condition {
 		h.violations = append(h.violations, fmt.Sprintf(format, args...))
 	}

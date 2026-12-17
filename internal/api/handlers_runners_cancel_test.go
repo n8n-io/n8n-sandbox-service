@@ -22,8 +22,8 @@ type cancelOnRelease struct {
 	cancel context.CancelFunc
 }
 
-func (reg cancelOnRelease) ReleaseCordon(id, owner string, takeOver bool) (bool, error) {
-	released, err := reg.MemoryRegistry.ReleaseCordon(id, owner, takeOver)
+func (reg cancelOnRelease) ReleaseCordon(id string, claimant registry.CordonClaimant) (bool, error) {
+	released, err := reg.MemoryRegistry.ReleaseCordon(id, claimant)
 	reg.cancel()
 	return released, err
 }
@@ -60,7 +60,7 @@ func TestSetRunnerCordonScalerUncordonCanceledAfterAnAdminTakeover(t *testing.T)
 	fake.mu.Lock()
 	fake.cordonHook = func(cordoned bool) {
 		if !cordoned {
-			if claimed, err := reg.ClaimCordon("r-a", "admin", true); err != nil || !claimed {
+			if claimed, err := reg.ClaimCordon("r-a", registry.CordonClaimant{Name: "admin", MayTakeOver: true}); err != nil || !claimed {
 				t.Errorf("admin takeover = %v, %v", claimed, err)
 			}
 		}

@@ -42,15 +42,17 @@ type sharedVolumeEnv struct {
 	shutdown context.CancelFunc
 }
 
-// newSharedVolumeEnv returns a gateway with a local volume store, or none
-// when withStore is false, and a tenant key.
-// Whether the env of a test has a volume store.
+// volumeStoreMode is whether the env of a test has a volume store.
+type volumeStoreMode int
+
 const (
-	withVolumeStore    = true
-	withoutVolumeStore = false
+	withVolumeStore volumeStoreMode = iota
+	withoutVolumeStore
 )
 
-func newSharedVolumeEnv(t *testing.T, withStore bool) *sharedVolumeEnv {
+// newSharedVolumeEnv returns a gateway with a local volume store, or none
+// when volumeStore is withoutVolumeStore, and a tenant key.
+func newSharedVolumeEnv(t *testing.T, volumeStore volumeStoreMode) *sharedVolumeEnv {
 	t.Helper()
 	sqlite, err := store.New(":memory:")
 	if err != nil {
@@ -61,7 +63,7 @@ func newSharedVolumeEnv(t *testing.T, withStore bool) *sharedVolumeEnv {
 	serviceCtx, shutdown := context.WithCancel(context.Background())
 	t.Cleanup(shutdown)
 	var service *volumes.Service
-	if withStore {
+	if volumeStore == withVolumeStore {
 		local, err := volumestore.NewLocal(filepath.Join(dataDir, "volumes"), "https://api.test:8443", volumestore.LocalOptions{})
 		if err != nil {
 			t.Fatal(err)

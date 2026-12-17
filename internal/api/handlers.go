@@ -403,6 +403,10 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 			writeError(writer, http.StatusBadRequest, err.Error())
 			return
 		}
+		var requestedEgress *runnerruntime.Egress
+		if req.Egress != nil {
+			requestedEgress = &egress
+		}
 		if err := volumes.ValidateRequests(req.Volumes); err != nil {
 			writeError(writer, http.StatusBadRequest, err.Error())
 			return
@@ -435,7 +439,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 					return
 				}
 				if !isPastIdleDeleteWindow(existing, cfg, time.Now().Unix()) {
-					success = writeExistingSandbox(writer, existing, egress, req.Egress != nil, req.Volumes)
+					success = writeExistingSandbox(writer, existing, requestedEgress, req.Volumes)
 					return
 				}
 				if !deleteSandboxRecord(writer, request, sandboxStore, cfg, existing) {
@@ -577,7 +581,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 					writeError(writer, http.StatusConflict, "sandbox id unavailable")
 					return
 				}
-				success = writeExistingSandbox(writer, existing, egress, req.Egress != nil, req.Volumes)
+				success = writeExistingSandbox(writer, existing, requestedEgress, req.Volumes)
 				return
 			}
 			if errors.Is(err, store.ErrTenantQuotaExceeded) {
@@ -635,11 +639,11 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 // that sandbox. Egress and volumes are fixed at creation, so those the request
 // names have to be the sandbox's: a caller asking for none must not get an
 // open sandbox back and take it for sealed, nor one without the volumes it
-// asked for. egress is the request's parsed mode; egressGiven is false when
-// the request left it out, and requestedVolumes nil, in which case whatever
-// the sandbox has is fine.
-func writeExistingSandbox(writer http.ResponseWriter, existing *store.SandboxRecord, egress runnerruntime.Egress, egressGiven bool, requestedVolumes []volumes.CreateVolumeRequest) bool {
-	if egressGiven && string(egress) != existing.Egress {
+// asked for. requestedEgress is the request's parsed mode; it and
+// requestedVolumes are nil when the request left them out, in which case
+// whatever the sandbox has is fine.
+func writeExistingSandbox(writer http.ResponseWriter, existing *store.SandboxRecord, requestedEgress *runnerruntime.Egress, requestedVolumes []volumes.CreateVolumeRequest) bool {
+	if requestedEgress != nil && string(*requestedEgress) != existing.Egress {
 		writeError(writer, http.StatusConflict, "sandbox exists with egress "+existing.Egress)
 		return false
 	}

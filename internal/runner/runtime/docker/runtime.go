@@ -340,7 +340,7 @@ func (m *Runtime) DeleteSandbox(ctx context.Context, sandboxID string) error {
 	defer cancel()
 	// A create with volumes of the ID finishes first, so the pins released
 	// here are never that create's.
-	unlock, err := m.lockSandbox(ctx, sandboxID, true)
+	unlock, err := m.waitForSandboxLock(ctx, sandboxID)
 	if err != nil {
 		return err
 	}
