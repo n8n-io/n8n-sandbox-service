@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { test, expect } from '@playwright/test';
-import { SandboxServiceError, type CodeTaskEvent } from '@n8n/sandbox-client';
-import { adminClient } from './helpers';
+import { test, expect, type APIRequestContext } from '@playwright/test';
+import { SandboxServiceError, type CodeSandbox, type CodeTaskEvent } from '@n8n/sandbox-client';
+import { ADMIN_API_KEY, adminClient, apiRequest } from './helpers';
 import { DOCKER_ONLY } from './tags';
 
 // Runs against the code base image and the e2e-only runtime volume
@@ -18,6 +18,15 @@ const MEMORY_MB = 384;
 const RUNTIME_VERSION = '0.0.0-e2e';
 
 const TASK_TIMEOUT_MS = 30_000;
+
+// A task that still runs when its sandbox starts to drain.
+const SLOW_TASK_MS = 5_000;
+const SLOW_TASK = `await new Promise((resolve) => setTimeout(resolve, ${SLOW_TASK_MS})); return 42;`;
+
+// Longer than SLOW_TASK_MS, so the task ends in the grace period.
+const GRACE_PERIOD_SECONDS = 60;
+
+const ADMIN_HEADERS = { 'X-Api-Key': ADMIN_API_KEY, 'Content-Type': 'application/json' };
 
 const client = adminClient();
 const created: string[] = [];
@@ -66,12 +75,67 @@ async function sha256Digest(path: string): Promise<string> {
   return `sha256:${hash.digest('hex')}`;
 }
 
-async function runTask(sandboxId: string, code: string): Promise<CodeTaskEvent> {
+// Creates the code sandbox of a name in a group. The SDK client has no group,
+// so the request does not go through it.
+async function createGroupedCodeSandbox(
+  request: APIRequestContext,
+  name: string,
+  group: string,
+): Promise<CodeSandbox> {
+  const response = await apiRequest(request, 'POST', '/code/sandboxes', {
+    rawHeaders: ADMIN_HEADERS,
+    data: {
+      name,
+      group,
+      runtime: 'n8n-js',
+      runtimeVersion: RUNTIME_VERSION,
+      maxConcurrency: 1,
+      memoryMb: MEMORY_MB,
+    },
+  });
+  expect(response.status).toBe(201);
+  const sandbox = (await response.json()) as CodeSandbox;
+  created.push(sandbox.id);
+  return sandbox;
+}
+
+// Deletes the code sandboxes of a group and returns the status of the answer.
+// The SDK client has no such method, so the request does not go through it.
+async function deleteGroup(
+  request: APIRequestContext,
+  group: string,
+  gracePeriodSeconds: number,
+): Promise<number> {
+  const response = await apiRequest(
+    request,
+    'DELETE',
+    `/code/sandbox-groups/${group}?gracePeriodSeconds=${gracePeriodSeconds}`,
+    { rawHeaders: ADMIN_HEADERS },
+  );
+  return response.status;
+}
+
+type StartedTask = { taskId: string; events: AsyncGenerator<CodeTaskEvent, void, undefined> };
+
+// Resolves when the daemon has accepted the task.
+async function startTask(sandboxId: string, code: string): Promise<StartedTask> {
   const taskId = `t_${randomUUID().replace(/-/g, '')}`;
   const events = await client.runCodeTask(sandboxId, {
     spec: { taskId, timeoutMs: TASK_TIMEOUT_MS },
     taskInput: JSON.stringify({ code }),
   });
+  return { taskId, events };
+}
+
+// Returns the status of the answer to a new task. Fails if the sandbox takes
+// the task.
+async function refusedTaskStatus(sandboxId: string): Promise<number> {
+  const error = await startTask(sandboxId, 'return 1;').catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(SandboxServiceError);
+  return (error as SandboxServiceError).status;
+}
+
+async function terminalEvent({ taskId, events }: StartedTask): Promise<CodeTaskEvent> {
   for await (const event of events) {
     if (event.type === 'done' || event.type === 'error') {
       expect(event.taskId).toBe(taskId);
@@ -79,6 +143,10 @@ async function runTask(sandboxId: string, code: string): Promise<CodeTaskEvent> 
     }
   }
   throw new Error('task stream ended without a terminal event');
+}
+
+async function runTask(sandboxId: string, code: string): Promise<CodeTaskEvent> {
+  return terminalEvent(await startTask(sandboxId, code));
 }
 
 // Reads the sandbox's cgroup limits, on cgroup v2 or v1.
@@ -202,4 +270,45 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
       expect((error as SandboxServiceError).status).toBe(400);
     });
   }
+
+  test('a grace period lets a running task finish and gives the name a new sandbox', async ({ request }) => {
+    const name = `e2e-${randomUUID()}`;
+    const group = `e2e-${randomUUID()}`;
+    const draining = await createGroupedCodeSandbox(request, name, group);
+    const task = await startTask(draining.id, SLOW_TASK);
+    // Exclude the runtime's cold start from the delete time.
+    const startedAt = Date.now();
+
+    expect(await deleteGroup(request, group, GRACE_PERIOD_SECONDS)).toBe(202);
+    expect(Date.now() - startedAt).toBeLessThan(SLOW_TASK_MS);
+
+    const current = await createGroupedCodeSandbox(request, name, group);
+    expect(current.id).not.toBe(draining.id);
+    expect(await terminalEvent(task)).toMatchObject({ type: 'done', result: { result: 42 } });
+  });
+
+  test('a draining sandbox takes no new task and is deleted after its task', async ({ request }) => {
+    const group = `e2e-${randomUUID()}`;
+    const { id } = await createGroupedCodeSandbox(request, `e2e-${randomUUID()}`, group);
+    const task = await startTask(id, SLOW_TASK);
+
+    expect(await deleteGroup(request, group, GRACE_PERIOD_SECONDS)).toBe(202);
+    expect(await refusedTaskStatus(id)).toBe(410);
+
+    const event = await terminalEvent(task);
+    expect(event.type).toBe('done');
+    // The daemon has drained only when it keeps no output file.
+    await client.deleteCodeTaskOutputs(id, event.taskId);
+    // The API answers 404 for a sandbox that it no longer has.
+    await expect.poll(() => refusedTaskStatus(id), { timeout: 20_000 }).toBe(404);
+  });
+
+  test('a group delete with no grace period deletes the sandbox at once', async ({ request }) => {
+    const group = `e2e-${randomUUID()}`;
+    const { id } = await createGroupedCodeSandbox(request, `e2e-${randomUUID()}`, group);
+
+    expect(await deleteGroup(request, group, 0)).toBe(204);
+
+    expect(await refusedTaskStatus(id)).toBe(404);
+  });
 });
