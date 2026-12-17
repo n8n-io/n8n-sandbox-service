@@ -46,6 +46,14 @@ type fakeAdapter struct {
 	deleteErrors []error
 	// ignoreLabelFilter makes ListSandboxes return every sandbox.
 	ignoreLabelFilter bool
+
+	stateByID map[string]pb.SandboxState
+	// getSandboxError is returned by GetSandbox when set.
+	getSandboxError error
+	// deleteDelay makes each delete slow. activeDeletes and maxActiveDeletes count
+	// the deletes at one time.
+	deleteDelay                     time.Duration
+	activeDeletes, maxActiveDeletes int
 }
 
 func newFakeAdapter(daemonBaseURL string) *fakeAdapter {
@@ -53,6 +61,7 @@ func newFakeAdapter(daemonBaseURL string) *fakeAdapter {
 		info:          &pb.GetInfoResponse{ProtocolVersion: 1, StopKeeps: pb.StopKeeps_STOP_KEEPS_NOTHING},
 		daemonBaseURL: daemonBaseURL,
 		labelsByID:    map[string]map[string]string{},
+		stateByID:     map[string]pb.SandboxState{},
 	}
 }
 
@@ -72,12 +81,20 @@ func (adapter *fakeAdapter) CreateSandbox(_ context.Context, request *pb.CreateS
 		return nil, err
 	}
 	adapter.labelsByID[request.GetSandboxId()] = request.GetLabels()
-	return &pb.CreateSandboxResponse{DaemonEndpoint: &pb.DaemonEndpoint{BaseUrl: adapter.daemonBaseURL, Headers: adapter.daemonHeaders}}, nil
+	adapter.stateByID[request.GetSandboxId()] = pb.SandboxState_SANDBOX_STATE_RUNNING
+	return &pb.CreateSandboxResponse{DaemonEndpoint: adapter.endpoint()}, nil
 }
 
 func (adapter *fakeAdapter) DeleteSandbox(_ context.Context, request *pb.DeleteSandboxRequest) (*pb.DeleteSandboxResponse, error) {
 	adapter.mutex.Lock()
+	adapter.activeDeletes++
+	adapter.maxActiveDeletes = max(adapter.maxActiveDeletes, adapter.activeDeletes)
+	delay := adapter.deleteDelay
+	adapter.mutex.Unlock()
+	time.Sleep(delay)
+	adapter.mutex.Lock()
 	defer adapter.mutex.Unlock()
+	adapter.activeDeletes--
 	adapter.deletes = append(adapter.deletes, request.GetSandboxId())
 	if len(adapter.deleteErrors) > 0 {
 		err := adapter.deleteErrors[0]
@@ -85,7 +102,25 @@ func (adapter *fakeAdapter) DeleteSandbox(_ context.Context, request *pb.DeleteS
 		return nil, err
 	}
 	delete(adapter.labelsByID, request.GetSandboxId())
+	delete(adapter.stateByID, request.GetSandboxId())
 	return &pb.DeleteSandboxResponse{}, nil
+}
+
+func (adapter *fakeAdapter) endpoint() *pb.DaemonEndpoint {
+	return &pb.DaemonEndpoint{BaseUrl: adapter.daemonBaseURL, Headers: adapter.daemonHeaders}
+}
+
+func (adapter *fakeAdapter) GetSandbox(_ context.Context, request *pb.GetSandboxRequest) (*pb.GetSandboxResponse, error) {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	if adapter.getSandboxError != nil {
+		return nil, adapter.getSandboxError
+	}
+	state, found := adapter.stateByID[request.GetSandboxId()]
+	if !found {
+		return &pb.GetSandboxResponse{State: pb.SandboxState_SANDBOX_STATE_GONE}, nil
+	}
+	return &pb.GetSandboxResponse{State: state, DaemonEndpoint: adapter.endpoint()}, nil
 }
 
 func (adapter *fakeAdapter) ListSandboxes(_ context.Context, request *pb.ListSandboxesRequest) (*pb.ListSandboxesResponse, error) {

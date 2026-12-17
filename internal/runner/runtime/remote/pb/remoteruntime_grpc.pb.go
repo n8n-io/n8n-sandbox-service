@@ -70,20 +70,24 @@ type RemoteRuntimeClient interface {
 	// CreateSandbox starts a sandbox, and returns when port 8081 accepts
 	// connections. The runner then checks /healthz itself.
 	// It is idempotent per sandbox_id, and a repeat call is never refused for
-	// capacity. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
+	// capacity. A create goes on after the deadline of its call ends: a repeat
+	// call with the same sandbox_id waits for the create in progress and returns
+	// its result. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
 	// honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
 	// lacks volumes, required or optional. The ErrorInfo metadata "missing_volumes"
 	// lists their SHA-256 digests, separated by commas. The runner sends them
 	// with PutVolume, and repeats the call.
 	CreateSandbox(ctx context.Context, in *CreateSandboxRequest, opts ...grpc.CallOption) (*CreateSandboxResponse, error)
 	// GetSandbox returns the state. An unknown sandbox is GONE, not an error.
+	// The runner calls it when the daemon of a sandbox does not answer. GONE, or
+	// NOT_FOUND, means the platform lost the sandbox: the runner forgets it, and
+	// n8n creates a new one.
 	GetSandbox(ctx context.Context, in *GetSandboxRequest, opts ...grpc.CallOption) (*GetSandboxResponse, error)
-	// StopSandbox is idempotent. The runner calls it only when stop_keeps is not
-	// NOTHING. With NOTHING, it calls DeleteSandbox instead, and a later start
-	// finds the sandbox gone.
+	// StopSandbox is idempotent. The runner does not call it yet: it calls
+	// DeleteSandbox, and a later request finds the sandbox gone.
 	StopSandbox(ctx context.Context, in *StopSandboxRequest, opts ...grpc.CallOption) (*StopSandboxResponse, error)
 	// StartSandbox starts a stopped sandbox, and returns when port 8081 accepts
-	// connections. It succeeds for a running one.
+	// connections. It succeeds for a running one. The runner does not call it yet.
 	StartSandbox(ctx context.Context, in *StartSandboxRequest, opts ...grpc.CallOption) (*StartSandboxResponse, error)
 	// DeleteSandbox deletes a running or stopped sandbox. An unknown ID succeeds.
 	DeleteSandbox(ctx context.Context, in *DeleteSandboxRequest, opts ...grpc.CallOption) (*DeleteSandboxResponse, error)
@@ -235,20 +239,24 @@ type RemoteRuntimeServer interface {
 	// CreateSandbox starts a sandbox, and returns when port 8081 accepts
 	// connections. The runner then checks /healthz itself.
 	// It is idempotent per sandbox_id, and a repeat call is never refused for
-	// capacity. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
+	// capacity. A create goes on after the deadline of its call ends: a repeat
+	// call with the same sandbox_id waits for the create in progress and returns
+	// its result. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
 	// honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
 	// lacks volumes, required or optional. The ErrorInfo metadata "missing_volumes"
 	// lists their SHA-256 digests, separated by commas. The runner sends them
 	// with PutVolume, and repeats the call.
 	CreateSandbox(context.Context, *CreateSandboxRequest) (*CreateSandboxResponse, error)
 	// GetSandbox returns the state. An unknown sandbox is GONE, not an error.
+	// The runner calls it when the daemon of a sandbox does not answer. GONE, or
+	// NOT_FOUND, means the platform lost the sandbox: the runner forgets it, and
+	// n8n creates a new one.
 	GetSandbox(context.Context, *GetSandboxRequest) (*GetSandboxResponse, error)
-	// StopSandbox is idempotent. The runner calls it only when stop_keeps is not
-	// NOTHING. With NOTHING, it calls DeleteSandbox instead, and a later start
-	// finds the sandbox gone.
+	// StopSandbox is idempotent. The runner does not call it yet: it calls
+	// DeleteSandbox, and a later request finds the sandbox gone.
 	StopSandbox(context.Context, *StopSandboxRequest) (*StopSandboxResponse, error)
 	// StartSandbox starts a stopped sandbox, and returns when port 8081 accepts
-	// connections. It succeeds for a running one.
+	// connections. It succeeds for a running one. The runner does not call it yet.
 	StartSandbox(context.Context, *StartSandboxRequest) (*StartSandboxResponse, error)
 	// DeleteSandbox deletes a running or stopped sandbox. An unknown ID succeeds.
 	DeleteSandbox(context.Context, *DeleteSandboxRequest) (*DeleteSandboxResponse, error)
