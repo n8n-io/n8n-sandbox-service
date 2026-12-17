@@ -8,9 +8,9 @@ The runner reports `Healthy=false`, fails `/readyz` and `Ready()` until all of t
 
 1. Host NAT — IPv4 forwarding plus idempotent MASQUERADE/FORWARD rules.
 2. Guest assets — jailer, firecracker, `template/rootfs.ext4`, `template/vmlinux`, and optionally `MANIFEST.json` / expected `git_sha` / daemon checksum. `vmlinux` must be owned by root, readable by all and writable by no other user, as `build-rootfs-template.sh` installs it. That is checked here, again after step 3 and before every cold boot.
-3. Golden snapshot — if `snapshot_mem`, `snapshot_state` or `boot.json` is missing and `SANDBOX_RUNNER_FIRECRACKER_CREATE_SNAPSHOT_SCRIPT` is set, run `create-golden-snapshot.sh` locally (snapshots are not portable across CPU generations). The runner passes its own `GUEST_IP`, `HOST_TAP_IP_CIDR`, `HOST_TAP_DEVICE_NAME` and `DAEMON_PORT`; `MEM_MIB`, `VCPUS` and `VOLUME_DRIVES` are script-owned. On a new VM the runner has already built it at startup, before listening, because the slot count needs `boot.json` ([slots](../../../../docs/configuration.md#firecracker-slots)); this step then only verifies it.
+3. Golden snapshot — if `snapshot_mem`, `snapshot_state` or `boot.json` is missing and `SANDBOX_RUNNER_FIRECRACKER_CREATE_SNAPSHOT_SCRIPT` is set, run `create-golden-snapshot.sh` locally (snapshots are not portable across CPU generations). The runner passes its own `GUEST_IP`, `HOST_TAP_IP_CIDR`, `HOST_TAP_DEVICE_NAME` and `DAEMON_PORT`; `MEM_MIB`, `VCPUS` and `VOLUME_DRIVES` are script-owned, except for the [code kind](#code-kind). On a new VM the runner has already built it at startup, before listening, because the slot count needs `boot.json` ([slots](../../../../docs/configuration.md#firecracker-slots)); this step then only verifies it.
 4. Snapshot pin — mem/state exist and `boot.json` agrees with the runner (see [boot.json](../../../../docs/configuration.md#golden-snapshot-boot-parameters-bootjson)).
-5. Canary — create `admission-canary-*`, probe `/healthz`, run a tiny exec and a files round-trip, delete it. A canary whose cleanup fails keeps its slot and fails admission, so a capacity-1 runner is never healthy with a leaked slot.
+5. Canary — create `admission-canary-*`, probe `/healthz`, run a tiny exec and a files round-trip, delete it (a code canary only creates and deletes). A canary whose cleanup fails keeps its slot and fails admission, so a capacity-1 runner is never healthy with a leaked slot.
 
 ## Networking
 
@@ -98,6 +98,10 @@ A failed build ends the call with one reason: `tar`, `too_large`, `no_space`, `f
 ## Resource limits
 
 CPU, memory and disk are fixed when the golden snapshot and `rootfs.ext4` are built, not by runner env vars: `VCPUS`/`MEM_MIB` in `create-golden-snapshot.sh`, `FIRECRACKER_ROOTFS_SIZE_MB` (default 2048) in `build-rootfs-template.sh`. Each sandbox gets a sparse copy of the rootfs; filling it yields ENOSPC in the guest. Rebuild on the host to change limits.
+
+## Code kind
+
+With `code` in `SANDBOX_RUNNER_SANDBOX_KINDS` the runner has a second template and golden snapshot under `SANDBOX_RUNNER_FIRECRACKER_CODE_DIR`, built with `code-daemon` as init, one vCPU, RAM of `SANDBOX_RUNNER_CODE_MAX_MEMORY_MB` plus 256 MiB and one volume drive for the runtime volume. A runner may serve `general`, `code` or both; admission, the snapshot build and the slot count (from the largest guest) run for each served kind. The code canary only creates and deletes a code sandbox, as the code daemon has no exec or files. A `boot.json` whose `mem_size_mib` differs from the expected guest RAM fails admission: remove the code snapshot and restart. Volume builds use the general kind only, so a runner without `general` refuses them with a capacity refusal.
 
 ## Data volume
 

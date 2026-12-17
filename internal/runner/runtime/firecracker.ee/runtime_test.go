@@ -43,10 +43,13 @@ type recordedCommand struct {
 	args []string
 }
 
+var generalKinds = runnerruntime.Kinds{runnerruntime.KindGeneral: {}}
+
 func testRunnerConfig(capacity int32) *config.Config {
 	return &config.Config{
 		CapacityTotal: capacity,
 		DataDir:       "/var/sandboxes",
+		SandboxKinds:  generalKinds,
 	}
 }
 
