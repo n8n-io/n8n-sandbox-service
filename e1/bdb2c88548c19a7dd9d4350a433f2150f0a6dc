@@ -1,0 +1,26 @@
+docs/development.md
+  h_8fb27e0cdf6d1e 160
+playground/README.md
+  h_8fb27e0cdf6d1e 25-34
+playground/src/app.js
+  h_8fb27e0cdf6d1e 2,513
+playground/src/code-sandboxes.js
+  h_8fb27e0cdf6d1e 1-132
+playground/src/index.html
+  h_8fb27e0cdf6d1e 88,489-499,505-506,508,519-533,539,547-567
+playground/src/shared-volumes-browser.js
+  h_8fb27e0cdf6d1e 1-11
+playground/vite.config.js
+  h_8fb27e0cdf6d1e 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e1bdb2c88548c19a7dd9d4350a433f2150f0a6dc",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
