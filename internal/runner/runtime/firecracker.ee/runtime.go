@@ -196,7 +196,11 @@ func withCleanupBudget(ctx context.Context) (context.Context, context.CancelFunc
 
 // sandboxState holds the host resources backing one live microVM sandbox.
 type sandboxState struct {
-	id                string
+	id   string
+	kind runnerruntime.Kind
+	// kindConfig is the config of the kind, resolved once at reservation: the
+	// template and golden snapshot paths this sandbox is created and recovered from.
+	kindConfig        Config
 	vmID              string
 	slot              int
 	info              *runnerruntime.SandboxInfo
@@ -446,7 +450,7 @@ func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *run
 	ctx, cancel := withLifecycleBudget(ctx, createBudget)
 	defer cancel()
 
-	state, err := r.reserveSandbox(sandboxID, opts.BlockEgress())
+	state, err := r.reserveSandbox(sandboxID, opts.Kind(), opts.BlockEgress())
 	if err != nil {
 		return nil, err
 	}
@@ -458,6 +462,7 @@ func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *run
 		"netns", state.netnsName,
 		"daemon_url", state.daemonURL,
 		"block_egress", state.blockEgress,
+		"kind", state.kind,
 	)
 	cleanupOnError := func() {
 		cleanupCtx, cancelCleanup := withCleanupBudget(ctx)
@@ -499,7 +504,7 @@ func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *run
 			return nil, fmt.Errorf("acquire volumes: %w", err)
 		}
 	}
-	templateRootfs := filepath.Join(r.config.TemplateDir, "rootfs.ext4")
+	templateRootfs := filepath.Join(state.kindConfig.TemplateDir, "rootfs.ext4")
 	slog.Debug("firecracker cloning rootfs", "sandbox_id", sandboxID, "template", templateRootfs, "dest", state.rootfsPath)
 	if err := timer.step(stepCloneRootfs, func() error {
 		return r.deps.cloneRootfs(ctx, templateRootfs, state.rootfsPath)
@@ -509,7 +514,7 @@ func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *run
 	}
 	slog.Debug("firecracker cloning golden snapshot", "sandbox_id", sandboxID, "data_dir", state.dataDir)
 	if err := timer.step(stepCloneSnapshot, func() error {
-		return r.deps.cloneGoldenSnapshot(ctx, r.config.SnapshotMemPath, r.config.SnapshotStatePath, state.dataDir)
+		return r.deps.cloneGoldenSnapshot(ctx, state.kindConfig.SnapshotMemPath, state.kindConfig.SnapshotStatePath, state.dataDir)
 	}); err != nil {
 		cleanupOnError()
 		return nil, fmt.Errorf("clone sandbox snapshot assets: %w", err)
@@ -621,21 +626,27 @@ func (r *Runtime) Shutdown(ctx context.Context) {
 	}
 }
 
+// kindConfig returns the config of the template and golden snapshot a kind of
+// sandbox is created from.
+func (r *Runtime) kindConfig(runnerruntime.Kind) Config {
+	return r.config
+}
+
 // reserveSandbox assigns the sandbox to the first free slot and derives the
 // deterministic per-slot host resources used for the VM. The new sandbox starts
 // out claimed for creation so a delete arriving mid-create waits for the microVM
 // to be published instead of tearing down around it.
-func (r *Runtime) reserveSandbox(sandboxID string, blockEgress bool) (*sandboxState, error) {
+func (r *Runtime) reserveSandbox(sandboxID string, kind runnerruntime.Kind, blockEgress bool) (*sandboxState, error) {
 	// Resolved here, at the one moment a sandbox is tied to a golden snapshot, and
 	// carried on the state from then on. Admission has already read and validated
 	// this file, so a failure here means it changed under a running runner — worth
 	// refusing the create over, since the sandbox would have nothing to recover
 	// from. Read before the lock: it is a file, and r.mu is the whole runtime's.
 	//
-	// This is also where a flavor resolver lands when there is more than one golden
-	// snapshot; nothing downstream needs to change for it, because boot parameters
-	// already travel per sandbox rather than per runner.
-	params, err := r.deps.loadBootParams(bootParamsPath(r.config))
+	// The kind config is resolved here too, so every later step of the sandbox reads its
+	// template and snapshot paths from the state.
+	kindConfig := r.kindConfig(kind)
+	params, err := r.deps.loadBootParams(bootParamsPath(kindConfig))
 	if err != nil {
 		return nil, err
 	}
@@ -644,7 +655,7 @@ func (r *Runtime) reserveSandbox(sandboxID string, blockEgress bool) (*sandboxSt
 	// names the jail path this file is mounted at. Admission has already required it
 	// to exist, so a failure means the template moved under a running runner, which
 	// is worth refusing the create over on its own.
-	kernel, err := r.deps.statTemplateKernel(templateKernelPath(r.config))
+	kernel, err := r.deps.statTemplateKernel(templateKernelPath(kindConfig))
 	if err != nil {
 		return nil, err
 	}
@@ -678,6 +689,8 @@ func (r *Runtime) reserveSandbox(sandboxID string, blockEgress bool) (*sandboxSt
 	dataDir := sandboxDataDir(r.runnerConfig.DataDir, sandboxID)
 	state := &sandboxState{
 		id:                sandboxID,
+		kind:              kind,
+		kindConfig:        kindConfig,
 		vmID:              vmID,
 		slot:              slot,
 		netnsName:         netnsName,
@@ -858,7 +871,7 @@ chown 1000:1000 %[1]s/snapshot_mem %[1]s/snapshot_state %[6]s
 chmod 0664 %[1]s/snapshot_mem %[1]s/snapshot_state %[6]s
 `, shellquote.Quote(jailRoot), shellquote.Quote(state.snapshotMemPath), shellquote.Quote(state.snapshotStatePath),
 		shellquote.Quote(state.rootfsPath), shellquote.Quote(filepath.Dir(rootfsTarget)), shellquote.Quote(rootfsTarget),
-		shellquote.Quote(templateKernelPath(r.config)), shellquote.Quote(filepath.Dir(kernelTarget)), shellquote.Quote(kernelTarget))
+		shellquote.Quote(templateKernelPath(state.kindConfig)), shellquote.Quote(filepath.Dir(kernelTarget)), shellquote.Quote(kernelTarget))
 	script += volumeDrivePlaceholders(r.config.JailerBaseDir, jailRoot, state.bootParams.VolumeDrives)
 	script += volumeBinds(jailRoot, state.bootParams.VolumeDrives, r.volumesOf(state))
 	return r.deps.run(ctx, "sudo", "/bin/sh", "-c", script)
