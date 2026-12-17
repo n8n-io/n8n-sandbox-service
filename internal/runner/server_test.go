@@ -20,6 +20,7 @@ type fakeRuntime struct {
 	daemonErr error
 	ensureErr error
 	readyErr  error
+	infoErr   error
 	recovered bool
 
 	ensureCalls atomic.Int32
@@ -46,7 +47,7 @@ func (f *fakeRuntime) CreateSandbox(context.Context, string, *runnerruntime.Crea
 }
 
 func (f *fakeRuntime) GetSandboxInfo(context.Context, string) (*runnerruntime.SandboxInfo, error) {
-	return nil, nil
+	return nil, f.infoErr
 }
 
 func (f *fakeRuntime) DeleteSandbox(context.Context, string) error {

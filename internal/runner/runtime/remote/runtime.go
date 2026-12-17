@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
@@ -34,7 +35,7 @@ const (
 	// result, so three attempts fit in CreateBudget.
 	createAttemptTimeout     = time.Minute
 	transitionAttemptTimeout = 30 * time.Second
-	// infoBudget is for GetInfo and ListSandboxes, which answer from memory.
+	// infoBudget is for GetInfo, ListSandboxes and GetSandbox, which answer from memory.
 	infoBudget         = 10 * time.Second
 	infoAttemptTimeout = 5 * time.Second
 
@@ -45,6 +46,11 @@ const (
 	// down or refused. Nothing else can run until it succeeds.
 	prepareRetryDelay = 10 * time.Second
 
+	// deleteConcurrency is how many sandboxes of an earlier run, or at shutdown,
+	// are deleted at once. A runner holds tens of sandboxes, so 16 clears them
+	// within the 30 seconds of shutdown, and is a light load for an adapter.
+	deleteConcurrency = 16
+
 	daemonPollInterval = 200 * time.Millisecond
 	daemonProbeTimeout = 3 * time.Second
 )
@@ -52,6 +58,7 @@ const (
 var (
 	errNotPrepared          = errors.New("remote runtime adapter not ready")
 	errEndpointHeadersWrong = errors.New("daemon refused the endpoint's headers: the adapter's daemon_endpoint.headers are wrong")
+	errEndpointRedirects    = errors.New("daemon redirected the health check: the adapter's daemon_endpoint.base_url or headers are wrong")
 )
 
 // sandbox lives in memory only, so a restarted runner can't reach its sandboxes;
@@ -228,13 +235,19 @@ func (r *Runtime) deleteOwnSandboxes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var deletes errgroup.Group
+	deletes.SetLimit(deleteConcurrency)
 	for _, summary := range summaries {
-		deleteCtx, cancel := context.WithTimeout(ctx, runnerruntime.TransitionBudget)
-		if err := r.deleteOnAdapter(deleteCtx, summary.GetSandboxId()); err != nil {
-			slog.WarnContext(ctx, "remote runtime: delete sandbox of an earlier run", "sandbox_id", summary.GetSandboxId(), "error", err)
-		}
-		cancel()
+		deletes.Go(func() error {
+			deleteCtx, cancel := context.WithTimeout(ctx, runnerruntime.TransitionBudget)
+			defer cancel()
+			if err := r.deleteOnAdapter(deleteCtx, summary.GetSandboxId()); err != nil {
+				slog.WarnContext(ctx, "remote runtime: delete sandbox of an earlier run", "sandbox_id", summary.GetSandboxId(), "error", err)
+			}
+			return nil
+		})
 	}
+	_ = deletes.Wait() // The functions return no error.
 	return nil
 }
 
@@ -331,6 +344,8 @@ func (r *Runtime) waitForDaemon(ctx context.Context, endpoint *daemonEndpoint) e
 			return nil
 		case err == nil && (status == http.StatusUnauthorized || status == http.StatusForbidden):
 			return errEndpointHeadersWrong
+		case err == nil && status >= http.StatusMultipleChoices && status < http.StatusBadRequest:
+			return errEndpointRedirects
 		case err == nil:
 			lastResult = fmt.Errorf("status %d", status)
 		default:
@@ -365,11 +380,32 @@ func (r *Runtime) probeDaemon(ctx context.Context, endpoint *daemonEndpoint) (in
 }
 
 // GetSandboxInfo has no IP: the runner reaches a sandbox through its endpoint.
+// It asks the adapter, so a sandbox that the platform lost is forgotten and
+// reported gone.
 func (r *Runtime) GetSandboxInfo(ctx context.Context, sandboxID string) (*runnerruntime.SandboxInfo, error) {
 	if _, found := r.lookup(sandboxID); !found {
 		return nil, runnerruntime.ErrSandboxNotFound
 	}
+	if _, err := r.getAdapterSandbox(ctx, sandboxID); err != nil {
+		return nil, err
+	}
 	return &runnerruntime.SandboxInfo{ID: sandboxID, Name: sandboxID}, nil
+}
+
+// getAdapterSandbox asks the adapter about a sandbox. NOT_FOUND and GONE mean
+// the platform lost it: the runner forgets it and reports it gone.
+func (r *Runtime) getAdapterSandbox(ctx context.Context, sandboxID string) (*pb.GetSandboxResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, infoBudget)
+	defer cancel()
+	response, err := callWithRetry(ctx, r, infoAttemptTimeout, r.client.GetSandbox, &pb.GetSandboxRequest{SandboxId: sandboxID})
+	if isNotFound(err) || response.GetState() == pb.SandboxState_SANDBOX_STATE_GONE {
+		r.forget(sandboxID)
+		return nil, runnerruntime.ErrSandboxNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get sandbox: %w", err)
+	}
+	return response, nil
 }
 
 func (r *Runtime) DaemonURL(_ context.Context, sandboxID string) (string, error) {
@@ -402,9 +438,7 @@ func (r *Runtime) DeleteSandbox(ctx context.Context, sandboxID string) error {
 	if err := r.deleteOnAdapter(ctx, sandboxID); err != nil {
 		return err
 	}
-	r.mutex.Lock()
-	delete(r.sandboxesByID, sandboxID)
-	r.mutex.Unlock()
+	r.forget(sandboxID)
 	return nil
 }
 
@@ -452,6 +486,12 @@ func (r *Runtime) release(sandboxID string) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	delete(r.creatingIDs, sandboxID)
+}
+
+func (r *Runtime) forget(sandboxID string) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	delete(r.sandboxesByID, sandboxID)
 }
 
 func (r *Runtime) lookup(sandboxID string) (sandbox, bool) {
