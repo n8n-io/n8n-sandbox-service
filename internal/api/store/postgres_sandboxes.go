@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const pgSandboxCols = `id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip, daemon_port, runner_id, runner_http_base_url, runner_control_grpc_addr, tenant_id, ephemeral, egress, kind, name, options_hash, idle_timeout_ms, max_age_ms, draining_since, volumes`
+const pgSandboxCols = `id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip, daemon_port, runner_id, runner_http_base_url, runner_control_grpc_addr, tenant_id, ephemeral, egress, kind, name, group_key, options_hash, idle_timeout_ms, max_age_ms, draining_since, volumes`
 
 type pgExecer interface {
 	Exec(query string, args ...any) (sql.Result, error)
@@ -24,7 +24,7 @@ func (s *PostgresStore) insertSandbox(executor pgExecer, record *SandboxRecord) 
 		INSERT INTO sandboxes
 			(` + pgSandboxCols + `)
 		VALUES
-			($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`
+			($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`
 
 	_, err := executor.Exec(query,
 		record.ID,
@@ -43,6 +43,7 @@ func (s *PostgresStore) insertSandbox(executor pgExecer, record *SandboxRecord) 
 		record.Egress,
 		string(record.Kind),
 		record.Name,
+		record.Group,
 		record.OptionsHash,
 		record.IdleTimeoutMs,
 		record.MaxAgeMs,

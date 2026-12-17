@@ -87,6 +87,7 @@ func NewSQLite(dbPath string, options SQLiteOptions) (*SQLiteStore, error) {
 		{sql: sqliteAddMaxAgeMsCol, name: "max_age_ms"},
 		{sql: sqliteAddDrainingSinceCol, name: "draining_since"},
 		{sql: sqliteAddVolumesCol, name: "volumes"},
+		{sql: sqliteAddGroupKeyCol, name: "group_key"},
 	} {
 		if _, err := db.Exec(stmt.sql); err != nil {
 			if strings.Contains(err.Error(), "duplicate column") ||
@@ -101,6 +102,11 @@ func NewSQLite(dbPath string, options SQLiteOptions) (*SQLiteStore, error) {
 	if _, err := db.Exec(sqliteSandboxCodeNameIndex); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: sandboxes code name index: %w", err)
+	}
+
+	if _, err := db.Exec(sqliteSandboxGroupIndex); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: sandboxes group index: %w", err)
 	}
 
 	if _, err := db.Exec(sqliteBackfillAdminTenantID); err != nil {
