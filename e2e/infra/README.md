@@ -95,6 +95,8 @@ The Firecracker e2e setup builds the bootable template locally on the VM:
    `/srv/firecracker/template/rootfs.ext4`.
 4. Build the n8n sandbox daemon locally and inject it into the rootfs.
 5. Boot the VM locally and write `snapshots/mem` and `snapshots/state`.
+6. Do steps 3 to 5 again for the code kind in `/srv/firecracker/code`, from
+   `Dockerfile.code-base` and the code daemon, with 1280 MiB of guest memory.
 
 The e2e asset contract is the configured Firecracker release, the pinned
 Firecracker CI kernel, the sandbox image userspace, and the locally built

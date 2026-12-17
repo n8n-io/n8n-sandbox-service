@@ -19,6 +19,7 @@ RUNNER_CONTROL_ADVERTISE_ADDR="${RUNNER_CONTROL_ADVERTISE_ADDR:-localhost:19091}
 FIRECRACKER_PROXY_PORT_START="${FIRECRACKER_PROXY_PORT_START:-18100}"
 RUNNER_CAPACITY_TOTAL="${SANDBOX_RUNNER_CAPACITY_TOTAL:-4}"
 DOCKER_ONLY_TAG="@docker-only"
+CODE_RUNTIME_TAR="$PROJECT_DIR/bin/code-runtime-e2e-amd64/runtime.tar"
 API_KEY="${SANDBOX_API_KEY:-test}"
 RUNNER_INTERNAL_API_KEY="${SANDBOX_API_RUNNER_API_KEY:-runner-test}"
 REG_TOKEN="${SANDBOX_API_RUNNER_REGISTRATION_TOKEN:-e2e-reg-token}"
@@ -107,6 +108,11 @@ wait_for_runner_registered() {
 if [[ "${E2E_SKIP_BUILD:-}" != "1" ]]; then
 	echo "Building API and runner binaries..."
 	make -C "$PROJECT_DIR" api runner
+	# As root, because the VM's e2e user cannot use the Docker socket (see
+	# setup-firecracker-e2e-vm.sh). buildx writes the output root-owned and 0700,
+	# so hand it to the e2e user, who reads the tar and may delete it.
+	sudo make -C "$PROJECT_DIR" code-runtime-e2e-amd64
+	sudo chown -R "$(id -u):$(id -g)" "$(dirname "$CODE_RUNTIME_TAR")"
 fi
 
 echo "Bootstrapping e2e mTLS material..."
@@ -151,6 +157,7 @@ API_ENV=(
 	SANDBOX_API_VOLUME_LOCAL_LISTEN_ADDR="$API_VOLUME_LOCAL_ADDR"
 	SANDBOX_API_VOLUME_LOCAL_URL="https://${API_GRPC_ADDR%:*}:$(e2e_addr_port "$API_VOLUME_LOCAL_ADDR")"
 	SANDBOX_API_VOLUME_BUILD=firecracker
+	SANDBOX_API_SANDBOX_KINDS="general,code"
 )
 if [[ "${E2E_IDLE_TTL_SUITE:-}" == "1" ]]; then
 	# Firecracker stop (pause + per-sandbox snapshot) is much slower than Docker
@@ -198,6 +205,7 @@ RUNNER_ENV=(
 	SANDBOX_RUNNER_CAPACITY_TOTAL="$RUNNER_CAPACITY_TOTAL"
 	SANDBOX_RUNNER_FIRECRACKER_PROXY_PORT_START="$FIRECRACKER_PROXY_PORT_START"
 	SANDBOX_RUNNER_MAX_INFLIGHT_PER_SANDBOX=16
+	SANDBOX_RUNNER_SANDBOX_KINDS="general,code"
 )
 RUNNER_BIN="$PROJECT_DIR/bin/runner-firecracker"
 FC_RUNNER_ENV_FILE="${E2E_FIRECRACKER_RUNNER_ENV_FILE:-$SCRIPT_DIR/.fc-runner-env.$$}"
@@ -237,6 +245,10 @@ export E2E_RUNNER_CONTROL_TLS_SERVER_NAME="localhost"
 # server certificate and checks the runner log for their URLs.
 export E2E_TLS_DIR="$TLS_DIR"
 export E2E_RUNNER_LOG="$RUNNER_LOG"
+# The API and runner keep their default code memory maximum, which the code
+# snapshot of setup-firecracker-e2e-vm.sh is sized for.
+export E2E_CODE_SANDBOXES=1
+export E2E_CODE_RUNTIME_TAR="$CODE_RUNTIME_TAR"
 
 if [[ "${E2E_SKIP_BUILD:-}" != "1" ]]; then
 	echo "Building SDK..."

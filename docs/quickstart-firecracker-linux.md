@@ -167,6 +167,31 @@ Defaults for Firecracker paths (`/opt/firecracker/bin`, `/srv/firecracker/...`) 
 Creates and volume builds leave the volume cache's unused budget (20 GiB less
 what it holds) free on the data disk; on a smaller disk, lower `SANDBOX_RUNNER_VOLUME_CACHE_MAX_BYTES`.
 
+## Code sandboxes (optional)
+
+A runner serves [code sandboxes](API.md#code-sandboxes) from a second template and snapshot. Build them in the bundle directory, from the code base image, with the code daemon as init. The guest RAM is `SANDBOX_RUNNER_CODE_MAX_MEMORY_MB` (default 1024) plus 256 MiB, and the runner refuses to start with a snapshot of another size:
+
+```bash
+sudo env \
+  FIRECRACKER_CI_VMLINUX="$FIRECRACKER_CI_VMLINUX" \
+  SANDBOX_IMAGE="$(jq -r .code_base_image.ref MANIFEST.json)" \
+  FIRECRACKER_ROOTFS_SIZE_MB="$(jq -r .firecracker_rootfs_size_mb MANIFEST.json)" \
+  TEMPLATE_DIR=/srv/firecracker/code/template \
+  ./scripts/build-rootfs-template.sh
+
+sudo env MEM_MIB=1280 VCPUS=1 VOLUME_DRIVES=1 ./scripts/create-golden-snapshot.sh \
+  --kernel /srv/firecracker/code/template/vmlinux \
+  --ext4 /srv/firecracker/code/template/rootfs.ext4 \
+  --daemon-bin ./bin/code-daemon \
+  --init-name code-daemon \
+  --out /srv/firecracker/code/snapshots
+
+sudo ln -sf snapshot_mem /srv/firecracker/code/snapshots/mem
+sudo ln -sf snapshot_state /srv/firecracker/code/snapshots/state
+```
+
+Then add `SANDBOX_RUNNER_SANDBOX_KINDS=general,code` to the runner in step 4 and `SANDBOX_API_SANDBOX_KINDS=general,code` to the API in step 3. Keep `general`: volume builds run on it. Publish a [runtime volume](code-runtime-volume.md) before creating a code sandbox. Another `SANDBOX_RUNNER_FIRECRACKER_CODE_DIR` or `SANDBOX_RUNNER_FIRECRACKER_CODE_DAEMON_BIN` is in [configuration.md](configuration.md).
+
 ## 5. Verify
 
 ```bash

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the host dependencies required by the Firecracker runner and
-# builds the kernel/rootfs template and snapshot locally on the VM.
+# builds the kernel/rootfs templates and snapshots of the general and code
+# sandboxes locally on the VM.
 # Intended to run ON the VM after the project source has been copied to ~/project.
 set -euxo pipefail
 
@@ -20,7 +21,11 @@ JAILER_TMPFS_SIZE="${JAILER_TMPFS_SIZE:-8G}"
 FIRECRACKER_E2E_ROOTFS_SIZE_MB="${FIRECRACKER_E2E_ROOTFS_SIZE_MB:-2048}"
 FIRECRACKER_E2E_SNAPSHOT_MEM_MIB="${FIRECRACKER_E2E_SNAPSHOT_MEM_MIB:-512}"
 FIRECRACKER_E2E_SNAPSHOT_VCPUS="${FIRECRACKER_E2E_SNAPSHOT_VCPUS:-1}"
+# The runner default, SANDBOX_RUNNER_CODE_MAX_MEMORY_MB. The code guest has 256 MiB more.
+CODE_MAX_MEMORY_MB=1024
+CODE_GUEST_MEM_MIB=$((CODE_MAX_MEMORY_MB + 256))
 SANDBOX_IMAGE="${SANDBOX_IMAGE:-n8n-sandbox:e2e-firecracker}"
+CODE_IMAGE="n8n-code-base:e2e-firecracker"
 SANDBOX_ROOTFS_TAR="${SANDBOX_ROOTFS_TAR:-}"
 
 # GO_VERSION goes into a download URL whose archive root unpacks into /usr/local.
@@ -208,44 +213,44 @@ json_escape() {
 	node -e 'process.stdout.write(JSON.stringify(process.argv[1] ?? ""))' "$1"
 }
 
-# Ensures docker is available so we can build/export Dockerfile.sandbox on the VM.
+# Ensures docker is available so we can build/export Dockerfile.sandbox and
+# Dockerfile.code-base on the VM. buildx builds the code runtime volume in e2e/run-firecracker.sh.
 ensure_docker_for_sandbox_image() {
 	if command -v docker >/dev/null 2>&1; then
 		return 0
 	fi
 	echo "==> Installing docker.io for sandbox image build..."
 	sudo apt-get update -qq
-	sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io
+	sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io docker-buildx
 	sudo systemctl enable --now docker >/dev/null 2>&1 || true
 }
 
-# Builds the local kernel/rootfs template from the sandbox OCI image + CI vmlinux.
+# Builds the kernel/rootfs template of one sandbox kind from a Dockerfile of this repo + CI vmlinux.
+# Args: Dockerfile name, image tag, template dir, optional pre-exported rootfs tar.
 build_template_assets() {
+	local dockerfile=$1 image=$2 template_dir=$3 prebuilt_rootfs_tar=${4:-}
 	local project_root
-	# Repo layout: scripts/firecracker.ee → repo root (Dockerfile.sandbox).
+	# Repo layout: scripts/firecracker.ee → repo root (Dockerfiles).
 	project_root="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-	sudo rm -rf /srv/firecracker/snapshots
-	sudo mkdir -p /srv/firecracker/snapshots
-
-	if [[ -n "$SANDBOX_ROOTFS_TAR" ]]; then
+	if [[ -n "$prebuilt_rootfs_tar" ]]; then
 		FIRECRACKER_ROOTFS_SIZE_MB="$FIRECRACKER_E2E_ROOTFS_SIZE_MB" \
-			SANDBOX_ROOTFS_TAR="$SANDBOX_ROOTFS_TAR" \
-			TEMPLATE_DIR="/srv/firecracker/template" \
+			SANDBOX_ROOTFS_TAR="$prebuilt_rootfs_tar" \
+			TEMPLATE_DIR="$template_dir" \
 			bash "${SCRIPT_DIR}/build-rootfs-template.sh"
 		return 0
 	fi
 
 	ensure_docker_for_sandbox_image
-	echo "==> Building sandbox image ${SANDBOX_IMAGE} from Dockerfile.sandbox..."
-	sudo docker build -f "${project_root}/Dockerfile.sandbox" -t "$SANDBOX_IMAGE" "$project_root"
+	echo "==> Building image ${image} from ${dockerfile}..."
+	sudo docker build -f "${project_root}/${dockerfile}" -t "$image" "$project_root"
 
 	# Export via sudo: the e2e user cannot talk to docker.sock, but
 	# build-rootfs-template.sh only needs a filesystem tar (SANDBOX_ROOTFS_TAR).
 	local cid="" rootfs_tar="/tmp/sandbox-rootfs-$$.tar"
 	# EXIT (not RETURN): set -e aborts the script without running RETURN traps.
 	trap 'if [[ -n "${cid:-}" ]]; then sudo docker rm -f "$cid" >/dev/null 2>&1 || true; fi; sudo rm -f "$rootfs_tar"' EXIT
-	cid="$(sudo docker create "$SANDBOX_IMAGE")"
+	cid="$(sudo docker create "$image")"
 	# Write as root into a new path (avoid mktemp + docker -o ownership quirks).
 	sudo docker export "$cid" | sudo tee "$rootfs_tar" >/dev/null
 	sudo docker rm -f "$cid" >/dev/null
@@ -255,7 +260,7 @@ build_template_assets() {
 	FIRECRACKER_ROOTFS_SIZE_MB="$FIRECRACKER_E2E_ROOTFS_SIZE_MB" \
 		SANDBOX_IMAGE='' \
 		SANDBOX_ROOTFS_TAR="$rootfs_tar" \
-		TEMPLATE_DIR="/srv/firecracker/template" \
+		TEMPLATE_DIR="$template_dir" \
 		bash "${SCRIPT_DIR}/build-rootfs-template.sh"
 	sudo rm -f "$rootfs_tar"
 	trap - EXIT
@@ -312,16 +317,21 @@ sudo npm install -g "pnpm@${PNPM_VERSION}"
 node --version
 pnpm --version
 
-build_template_assets
+sudo rm -rf /srv/firecracker/snapshots /srv/firecracker/code
+sudo mkdir -p /srv/firecracker/snapshots /srv/firecracker/code/snapshots
+build_template_assets Dockerfile.sandbox "$SANDBOX_IMAGE" /srv/firecracker/template "$SANDBOX_ROOTFS_TAR"
+build_template_assets Dockerfile.code-base "$CODE_IMAGE" /srv/firecracker/code/template
 write_manifest /srv/firecracker/manifest.json
 # The template keeps the ownership build-rootfs-template.sh gave it: vmlinux is
 # shared by every jail and stays root-owned.
-sudo chown -R 1000:1000 /srv/firecracker/snapshots
-sudo chmod 0755 /srv/firecracker /srv/firecracker/template /srv/firecracker/snapshots
+sudo chown -R 1000:1000 /srv/firecracker/snapshots /srv/firecracker/code/snapshots
+sudo chmod 0755 /srv/firecracker /srv/firecracker/template /srv/firecracker/snapshots \
+	/srv/firecracker/code /srv/firecracker/code/snapshots
 
-echo "==> Building sandbox daemon for local Firecracker snapshot..."
+echo "==> Building sandbox and code daemons for local Firecracker snapshots..."
 cd ~/project
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/sandbox-daemon ./cmd/daemon
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/code-daemon ./cmd/code-daemon
 
 echo "==> Creating Firecracker e2e snapshot on this VM..."
 sudo env \
@@ -337,5 +347,22 @@ sudo ln -sf snapshot_mem /srv/firecracker/snapshots/mem
 sudo ln -sf snapshot_state /srv/firecracker/snapshots/state
 sudo chown -R 1000:1000 /srv/firecracker/snapshots
 sudo chmod 0644 /srv/firecracker/snapshots/snapshot_mem /srv/firecracker/snapshots/snapshot_state
+
+echo "==> Creating Firecracker code e2e snapshot on this VM..."
+sudo env \
+	MEM_MIB="$CODE_GUEST_MEM_MIB" \
+	VCPUS=1 \
+	VOLUME_DRIVES=1 \
+	bash "${SCRIPT_DIR}/create-golden-snapshot.sh" \
+	--kernel /srv/firecracker/code/template/vmlinux \
+	--ext4 /srv/firecracker/code/template/rootfs.ext4 \
+	--daemon-bin ./bin/code-daemon \
+	--init-name code-daemon \
+	--out /srv/firecracker/code/snapshots
+
+sudo ln -sf snapshot_mem /srv/firecracker/code/snapshots/mem
+sudo ln -sf snapshot_state /srv/firecracker/code/snapshots/state
+sudo chown -R 1000:1000 /srv/firecracker/code/snapshots
+sudo chmod 0644 /srv/firecracker/code/snapshots/snapshot_mem /srv/firecracker/code/snapshots/snapshot_state
 
 echo "==> Firecracker VM setup complete"
