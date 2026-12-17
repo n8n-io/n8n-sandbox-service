@@ -1,3 +1,7 @@
+// Download a volume object from its URL into the cache, check its size and
+// digest, and hand a tar to the unpack. Keep all-zero blocks as holes in the
+// file.
+
 package volumecache
 
 import (

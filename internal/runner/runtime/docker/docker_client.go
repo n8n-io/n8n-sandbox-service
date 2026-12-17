@@ -1,3 +1,6 @@
+// Run the docker CLI commands for sandbox containers, and set the network,
+// security and resource options of the containers it creates.
+
 package docker
 
 import (

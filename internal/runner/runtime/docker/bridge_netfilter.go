@@ -1,3 +1,7 @@
+// Check at startup that bridged traffic goes through iptables, or on a kernel
+// before 5.3 that the operator said it does. Otherwise the network rules do not
+// stop one sandbox from reaching another.
+
 package docker
 
 import (

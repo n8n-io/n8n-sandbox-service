@@ -1,3 +1,6 @@
+// Serve the gRPC call that builds a volume image from a tar the API streams in,
+// and stream the image back.
+
 package runner
 
 import (

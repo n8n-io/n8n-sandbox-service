@@ -1,3 +1,6 @@
+// Keep the runner registry in the memory of one API process, for a single API
+// pod with SQLite.
+
 package registry
 
 import (

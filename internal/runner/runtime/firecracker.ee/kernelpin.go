@@ -1,3 +1,7 @@
+// Check the template kernel: that root owns it and no other user can write it,
+// and that a cold boot does not use a kernel replaced since the sandbox was
+// created.
+
 package firecracker
 
 import (

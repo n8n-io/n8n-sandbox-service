@@ -1,3 +1,6 @@
+// Run one command with /bin/sh and stream its output as events. Kill the
+// process group when the context ends.
+
 package daemon
 
 import (

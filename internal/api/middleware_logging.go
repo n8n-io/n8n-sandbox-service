@@ -1,3 +1,6 @@
+// Set the trace context of each non-probe request and log one event when its
+// handler returns. Keep signed URL signatures out of the log.
+
 package api
 
 import (

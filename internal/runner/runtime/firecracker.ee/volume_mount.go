@@ -1,3 +1,6 @@
+// Ask the daemon in the guest to mount the volume drives and read which ones it
+// could not mount.
+
 package firecracker
 
 import (

@@ -1,3 +1,6 @@
+// Hold the SQL that creates and upgrades the SQLite tables of sandboxes,
+// tenants and tenant API keys.
+
 package store
 
 const sqliteSchema = `

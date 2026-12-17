@@ -1,3 +1,7 @@
+// Authenticate API requests by API key, except for the health and metrics
+// probes. Find the role of the key and confine the provisioner, scaler and
+// volume publisher keys to their routes.
+
 package api
 
 import (

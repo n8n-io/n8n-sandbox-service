@@ -1,3 +1,6 @@
+// Serve the routes for admin and scaler keys that list the runners and that
+// cordon or uncordon a runner.
+
 package api
 
 import (

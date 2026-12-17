@@ -1,3 +1,5 @@
+// Implement the sandbox record queries on SQLite.
+
 package store
 
 import (

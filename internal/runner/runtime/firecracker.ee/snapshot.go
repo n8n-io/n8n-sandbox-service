@@ -1,3 +1,6 @@
+// Call the Firecracker API to load a snapshot, pause and resume the microVM,
+// and create a snapshot.
+
 package firecracker
 
 import (

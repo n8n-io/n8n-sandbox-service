@@ -1,3 +1,7 @@
+// Write the responses that tell a client its sandbox is gone or was restarted,
+// and the answers to a delete of an execution or task when its sandbox is not
+// running.
+
 package runner
 
 import (

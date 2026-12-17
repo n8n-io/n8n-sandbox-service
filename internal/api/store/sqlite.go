@@ -1,3 +1,6 @@
+// Open the SQLite store, set its journal mode and run its migrations. Also give
+// the immediate transactions that serialize writes.
+
 package store
 
 import (

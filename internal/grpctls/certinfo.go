@@ -1,3 +1,8 @@
+// Support logging the certificates this process sees. Format a certificate
+// serial number, get the certificate of a gRPC peer, and log a peer certificate
+// the first time this process sees it for its subject and issuer, so a renewal
+// is logged too.
+
 package grpctls
 
 import (

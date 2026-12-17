@@ -1,3 +1,6 @@
+// Get the volumes of a sandbox from the volume cache and mount them read-only
+// into its container. Report the optional volumes that were left out.
+
 package docker
 
 import (

@@ -1,3 +1,6 @@
+// Get the volumes of a sandbox from the volume cache and bind them into the
+// jail as read-only drives. Report the optional volumes that were left out.
+
 package firecracker
 
 import (

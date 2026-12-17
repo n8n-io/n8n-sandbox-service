@@ -1,3 +1,5 @@
+// Add the CORS headers to each response and answer preflight requests.
+
 package api
 
 import (

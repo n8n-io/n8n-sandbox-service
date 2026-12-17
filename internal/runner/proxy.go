@@ -1,3 +1,7 @@
+// Hold the reverse proxies from the runner to the daemon of a sandbox. They
+// wake a stopped sandbox, except the execution and task deletes, which answer
+// for a stopped one themselves. All refuse redirects from the daemon.
+
 package runner
 
 import (

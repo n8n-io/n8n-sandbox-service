@@ -1,3 +1,6 @@
+// Load the execution settings of the daemon from the SANDBOX_EXEC_* environment
+// variables and set their defaults.
+
 package daemon
 
 import (

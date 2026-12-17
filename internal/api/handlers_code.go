@@ -1,3 +1,7 @@
+// Hold the create route of code sandboxes. Validate the request, make
+// concurrent creates of the same tenant and name on one pod run one at a time,
+// get the runtime volume and place the sandbox on a runner.
+
 package api
 
 import (

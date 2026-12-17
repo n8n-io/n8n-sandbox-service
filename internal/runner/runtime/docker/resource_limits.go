@@ -1,3 +1,6 @@
+// Define the resource limits of a Docker sandbox: memory, CPU, processes and
+// disk.
+
 package docker
 
 // ResourceLimits holds the Docker resource limits for a sandbox.

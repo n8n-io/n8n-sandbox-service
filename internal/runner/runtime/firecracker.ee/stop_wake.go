@@ -1,3 +1,7 @@
+// Stop a sandbox by writing a snapshot and freeing its slot. Wake the sandbox
+// from that snapshot, or cold boot its rootfs when the snapshot cannot be used,
+// and serialize the transitions of one sandbox.
+
 package firecracker
 
 import (

@@ -1,3 +1,7 @@
+// Open the Postgres store and run its migrations. Also run a function under the
+// advisory lock of the idle sweeper, skip it when another API pod holds the
+// lock, and release the lock afterwards.
+
 package store
 
 import (
