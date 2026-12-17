@@ -248,7 +248,7 @@ Related series:
   draining while another delete of it is in progress: that delete read the
   sandbox before, and counts nothing.
 - `sandbox_code_sandboxes_draining` — draining code sandboxes in the API
-  store now. Each API replica reports the number for all replicas, so read it
+  store now. Each API replica that serves code sandboxes reports the number for all replicas, so read it
   with `max`, not `sum`.
 - `sandbox_container_operation_duration_seconds{operation}` — the totals the
   steps add up to, a recovery's under `operation="recover"` like its steps.
@@ -260,6 +260,26 @@ move its own to a dedicated port with `SANDBOX_API_METRICS_LISTEN_ADDR`, which
 also stops it recording its own scrapes as `route="/metrics"`.
 
 Full list in [configuration.md](configuration.md#metrics).
+
+### Code sandbox metrics
+
+Only API replicas that serve code sandboxes report these metrics. They aggregate
+all tenants. The group prefixes `e:`, `w:`, `p:` and `r:` give
+`scope_type` values `execution`, `workflow`, `project` and `single_use`.
+Missing, unrecognized or unavailable groups give `unknown`. No tenant, name or
+scope key appears in these labels.
+
+- `sandbox_code_sandboxes` counts stored code sandboxes by `state` (`ready` or `draining`). Each scrape runs one count query against the shared store on the scraped replica. Use `max`, not `sum`, across replicas. Empty groups disappear on the next scrape.
+- `sandbox_code_sandbox_create_duration_seconds` measures successful new creates, once per saved sandbox. It excludes reuse and concurrent waiters.
+- `sandbox_code_requests_total` counts HTTP responses by `operation` (`create`, `submit`, `cancel`, `output`) and `outcome` (`created`, `reused`, `success`, `aborted`, `3xx`, `4xx`, `5xx`, `tenant_429`, `upstream_429`). Tenant limits run before sandbox lookup or body decoding, so `tenant_429` always has scope `unknown`. Upstream refusals use the stored group. Neither is counted in `4xx`.
+
+New sandbox p95 in seconds and HTTP 429s per second:
+
+```promql
+histogram_quantile(0.95, sum by (le, scope_type) (rate(sandbox_code_sandbox_create_duration_seconds_bucket[5m])))
+
+sum by (scope_type, outcome) (rate(sandbox_code_requests_total{outcome=~"tenant_429|upstream_429"}[5m]))
+```
 
 ## TLS certificates
 
