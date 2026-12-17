@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const pgSandboxCols = `id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip, daemon_port, runner_id, runner_http_base_url, runner_control_grpc_addr, tenant_id, ephemeral, egress, kind, name, group_key, options_hash, idle_timeout_ms, max_age_ms, draining_since, volumes`
+const pgSandboxCols = `id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip, daemon_port, runner_id, runner_http_base_url, runner_control_grpc_addr, tenant_id, ephemeral, egress, kind, name, group_key, options_hash, idle_timeout_ms, max_age_ms, draining_since, drain_deadline, volumes`
 
 type pgExecer interface {
 	Exec(query string, args ...any) (sql.Result, error)
@@ -24,7 +24,7 @@ func (s *PostgresStore) insertSandbox(executor pgExecer, record *SandboxRecord) 
 		INSERT INTO sandboxes
 			(` + pgSandboxCols + `)
 		VALUES
-			($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`
+			($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`
 
 	_, err := executor.Exec(query,
 		record.ID,
@@ -48,6 +48,7 @@ func (s *PostgresStore) insertSandbox(executor pgExecer, record *SandboxRecord) 
 		record.IdleTimeoutMs,
 		record.MaxAgeMs,
 		record.DrainingSince,
+		record.DrainDeadline,
 		cmp.Or(record.Volumes, "[]"),
 	)
 	var pgErr *pgconn.PgError
@@ -157,6 +158,30 @@ func (s *PostgresStore) ListCodeSandboxesByName(tenantID, name string) ([]*Sandb
 	return s.querySandboxRecords(query, tenantID, name)
 }
 
+func (s *PostgresStore) SetCodeSandboxGroupsDraining(ctx context.Context, tenantID string, groups []string, drainingSince, drainDeadline int64) ([]*SandboxRecord, error) {
+	if err := checkDrainTimes(drainingSince, drainDeadline); err != nil {
+		return nil, err
+	}
+	// The row locks are in id order, as in RecordActivity, so the two
+	// statements cannot deadlock.
+	query := `
+		WITH locked AS (
+			SELECT id
+			  FROM sandboxes
+			 WHERE tenant_id = $3 AND kind = 'code' AND draining_since = 0
+			   AND group_key <> '' AND group_key = ANY($4::text[])
+			 ORDER BY id
+			   FOR UPDATE
+		)
+		UPDATE sandboxes SET draining_since = $1, drain_deadline = $2
+		 WHERE sandboxes.id IN (SELECT locked.id FROM locked)
+		RETURNING ` + pgSandboxCols
+	// The transaction is READ COMMITTED, whatever the server default. So a
+	// call that waits for the row locks of another call skips the rows that
+	// call made draining, and does not fail.
+	return newPostgresDialect(s).changedSandboxes(ctx, query, drainingSince, drainDeadline, tenantID, groups)
+}
+
 func (s *PostgresStore) UpdateStatus(id, status string) error {
 	const query = `UPDATE sandboxes SET status = $1 WHERE id = $2`
 	if _, err := s.db.Exec(query, status, id); err != nil {
@@ -246,24 +271,7 @@ func (s *PostgresStore) ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*Sa
 }
 
 func (s *PostgresStore) querySandboxRecords(query string, args ...any) ([]*SandboxRecord, error) {
-	rows, err := s.db.Query(query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("store: query sandboxes: %w", err)
-	}
-	defer rows.Close()
-
-	var records []*SandboxRecord
-	for rows.Next() {
-		rec, err := scanRecord(rows)
-		if err != nil {
-			return nil, fmt.Errorf("store: query sandboxes scan: %w", err)
-		}
-		records = append(records, rec)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: query sandboxes rows: %w", err)
-	}
-	return records, nil
+	return scanSandboxRecords(s.db.Query(query, args...))
 }
 
 func (s *PostgresStore) Count(filter SandboxFilter) (int64, error) {
