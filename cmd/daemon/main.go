@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/n8n-io/sandbox-service/internal/daemon"
+	"github.com/n8n-io/sandbox-service/internal/daemon/guestinit"
 	"github.com/n8n-io/sandbox-service/internal/daemon/volumebuild"
 	"github.com/n8n-io/sandbox-service/internal/envvar"
 	"github.com/n8n-io/sandbox-service/internal/logging"
@@ -45,6 +46,16 @@ func main() {
 	}
 
 	slog.Info("daemon starting", "listen_addr", *listenAddr)
+
+	// In a Firecracker guest the daemon is init, so nothing else mounts these.
+	// Exiting panics the guest, which fails the golden snapshot build.
+	if os.Getpid() == 1 && os.Geteuid() == 0 {
+		if err := guestinit.MountFilesystems(); err != nil {
+			slog.Error("mount guest filesystems", "error", err)
+			os.Exit(1)
+		}
+		slog.Info("guest filesystems mounted")
+	}
 
 	// A daemon started as root keeps it until the runner's volume mount
 	// request; see daemon.NewHandler.
