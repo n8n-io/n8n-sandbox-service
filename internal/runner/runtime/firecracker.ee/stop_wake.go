@@ -366,7 +366,7 @@ func (r *Runtime) startGuest(ctx context.Context, state *sandboxState, timer *st
 		// Checked on this branch alone: a restore boots the kernel out of its memory
 		// image and never opens the file, so a wake that has a snapshot to return to
 		// has no reason to care what the template holds now.
-		if err := r.verifyKernelPin(kernel); err != nil {
+		if err := r.verifyKernelPin(state.kindConfig, kernel); err != nil {
 			return true, err
 		}
 		if err := timer.step(stepColdBoot, func() error {
@@ -377,7 +377,7 @@ func (r *Runtime) startGuest(ctx context.Context, state *sandboxState, timer *st
 		return true, nil
 	}
 	if err := timer.step(stepLoadSnapshot, func() error {
-		return r.deps.loadSnapshot(ctx, state.socketPath, r.config)
+		return r.deps.loadSnapshot(ctx, state.socketPath, state.kindConfig)
 	}); err != nil {
 		return false, fmt.Errorf("load firecracker snapshot: %w", err)
 	}
