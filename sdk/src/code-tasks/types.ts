@@ -12,6 +12,12 @@ export interface CreateCodeSandboxOptions extends RequestOptions {
    * settings are equal; other settings fail with `409`.
    */
   name: string;
+  /**
+   * Group of the sandbox for `deleteCodeSandboxGroup`, under the same rule as
+   * `name`. It is not a setting, so the current sandbox of a name keeps the
+   * group that it has.
+   */
+  group?: string;
   runtime: CodeRuntime;
   /**
    * Version of the runtime. Should match the n8n version. 1 to 64 characters
@@ -31,6 +37,16 @@ export interface CreateCodeSandboxOptions extends RequestOptions {
   /** Not applied yet. More than the service maximum fails with `400`. */
   idleTimeoutMs?: number;
   maxAgeMs?: number;
+}
+
+/** Options for a delete of code sandboxes. */
+export interface DeleteCodeSandboxOptions extends RequestOptions {
+  /**
+   * Time in seconds that the running tasks get to finish before the service
+   * deletes their sandbox. A whole number from 0 to 1800. Default 0, which
+   * deletes at once. Another value fails with `400`.
+   */
+  gracePeriodSeconds?: number;
 }
 
 /**

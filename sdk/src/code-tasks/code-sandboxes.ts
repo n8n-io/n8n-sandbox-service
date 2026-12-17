@@ -9,6 +9,7 @@ import type {
   CodeTaskEvent,
   CodeTaskEventType,
   CreateCodeSandboxOptions,
+  DeleteCodeSandboxOptions,
   RunCodeTaskOptions,
 } from "./types";
 
@@ -75,6 +76,26 @@ async function deleteIgnoringNotFound(
     if (err instanceof SandboxServiceError && err.status === 404) return;
     throw err;
   }
+}
+
+/**
+ * Deletes all code sandboxes of `group`. Resolves when the service deleted them
+ * or, with a grace period above 0, when it accepted the delete.
+ */
+export async function deleteCodeSandboxGroup(
+  http: HttpClient,
+  group: string,
+  options: DeleteCodeSandboxOptions = {},
+): Promise<void> {
+  await http.requestVoid("DELETE", `/code/sandbox-groups/${encodeURIComponent(group)}`, {
+    params: gracePeriodParams(options.gracePeriodSeconds),
+    signal: options.signal,
+  });
+}
+
+/** Returns the query parameters of a delete. No grace period gives no parameter. */
+function gracePeriodParams(gracePeriodSeconds: number | undefined): Record<string, string> {
+  return gracePeriodSeconds === undefined ? {} : { gracePeriodSeconds: String(gracePeriodSeconds) };
 }
 
 /**

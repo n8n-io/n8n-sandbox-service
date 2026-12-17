@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { SandboxServiceError, type CodeSandbox, type CodeTaskEvent } from '@n8n/sandbox-client';
-import { ADMIN_API_KEY, adminClient, apiRequest } from './helpers';
+import { adminClient } from './helpers';
 import { DOCKER_ONLY } from './tags';
 
 // Runs against the code base image and the e2e-only runtime volume
@@ -25,8 +25,6 @@ const SLOW_TASK = `await new Promise((resolve) => setTimeout(resolve, ${SLOW_TAS
 
 // Longer than SLOW_TASK_MS, so the task ends in the grace period.
 const GRACE_PERIOD_SECONDS = 60;
-
-const ADMIN_HEADERS = { 'X-Api-Key': ADMIN_API_KEY, 'Content-Type': 'application/json' };
 
 const client = adminClient();
 const created: string[] = [];
@@ -75,44 +73,19 @@ async function sha256Digest(path: string): Promise<string> {
   return `sha256:${hash.digest('hex')}`;
 }
 
-// Creates the code sandbox of a name in a group. The SDK client has no group,
-// so the request does not go through it.
-async function createGroupedCodeSandbox(
-  request: APIRequestContext,
-  name: string,
-  group: string,
-): Promise<CodeSandbox> {
-  const response = await apiRequest(request, 'POST', '/code/sandboxes', {
-    rawHeaders: ADMIN_HEADERS,
-    data: {
-      name,
-      group,
-      runtime: 'n8n-js',
-      runtimeVersion: RUNTIME_VERSION,
-      maxConcurrency: 1,
-      memoryMb: MEMORY_MB,
-    },
+// Creates the code sandbox of a name in a group.
+async function createGroupedCodeSandbox(name: string, group: string): Promise<CodeSandbox> {
+  const sandbox = await client.createCodeSandbox({
+    name,
+    group,
+    runtime: 'n8n-js',
+    runtimeVersion: RUNTIME_VERSION,
+    maxConcurrency: 1,
+    memoryMb: MEMORY_MB,
   });
-  expect(response.status).toBe(201);
-  const sandbox = (await response.json()) as CodeSandbox;
+  expect(sandbox.created).toBe(true);
   created.push(sandbox.id);
   return sandbox;
-}
-
-// Deletes the code sandboxes of a group and returns the status of the answer.
-// The SDK client has no such method, so the request does not go through it.
-async function deleteGroup(
-  request: APIRequestContext,
-  group: string,
-  gracePeriodSeconds: number,
-): Promise<number> {
-  const response = await apiRequest(
-    request,
-    'DELETE',
-    `/code/sandbox-groups/${group}?gracePeriodSeconds=${gracePeriodSeconds}`,
-    { rawHeaders: ADMIN_HEADERS },
-  );
-  return response.status;
 }
 
 type StartedTask = { taskId: string; events: AsyncGenerator<CodeTaskEvent, void, undefined> };
@@ -271,28 +244,28 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
     });
   }
 
-  test('a grace period lets a running task finish and gives the name a new sandbox', async ({ request }) => {
+  test('a grace period lets a running task finish and gives the name a new sandbox', async () => {
     const name = `e2e-${randomUUID()}`;
     const group = `e2e-${randomUUID()}`;
-    const draining = await createGroupedCodeSandbox(request, name, group);
+    const draining = await createGroupedCodeSandbox(name, group);
     const task = await startTask(draining.id, SLOW_TASK);
     // Exclude the runtime's cold start from the delete time.
     const startedAt = Date.now();
 
-    expect(await deleteGroup(request, group, GRACE_PERIOD_SECONDS)).toBe(202);
+    await client.deleteCodeSandboxGroup(group, { gracePeriodSeconds: GRACE_PERIOD_SECONDS });
     expect(Date.now() - startedAt).toBeLessThan(SLOW_TASK_MS);
 
-    const current = await createGroupedCodeSandbox(request, name, group);
+    const current = await createGroupedCodeSandbox(name, group);
     expect(current.id).not.toBe(draining.id);
     expect(await terminalEvent(task)).toMatchObject({ type: 'done', result: { result: 42 } });
   });
 
-  test('a draining sandbox takes no new task and is deleted after its task', async ({ request }) => {
+  test('a draining sandbox takes no new task and is deleted after its task', async () => {
     const group = `e2e-${randomUUID()}`;
-    const { id } = await createGroupedCodeSandbox(request, `e2e-${randomUUID()}`, group);
+    const { id } = await createGroupedCodeSandbox(`e2e-${randomUUID()}`, group);
     const task = await startTask(id, SLOW_TASK);
 
-    expect(await deleteGroup(request, group, GRACE_PERIOD_SECONDS)).toBe(202);
+    await client.deleteCodeSandboxGroup(group, { gracePeriodSeconds: GRACE_PERIOD_SECONDS });
     expect(await refusedTaskStatus(id)).toBe(410);
 
     const event = await terminalEvent(task);
@@ -303,11 +276,11 @@ test.describe('code sandboxes', DOCKER_ONLY, () => {
     await expect.poll(() => refusedTaskStatus(id), { timeout: 20_000 }).toBe(404);
   });
 
-  test('a group delete with no grace period deletes the sandbox at once', async ({ request }) => {
+  test('a group delete with no grace period deletes the sandbox at once', async () => {
     const group = `e2e-${randomUUID()}`;
-    const { id } = await createGroupedCodeSandbox(request, `e2e-${randomUUID()}`, group);
+    const { id } = await createGroupedCodeSandbox(`e2e-${randomUUID()}`, group);
 
-    expect(await deleteGroup(request, group, 0)).toBe(204);
+    await client.deleteCodeSandboxGroup(group);
 
     expect(await refusedTaskStatus(id)).toBe(404);
   });
