@@ -555,7 +555,7 @@ func TestTwoDeletesOfOneDrainingSandboxCountItOneTime(t *testing.T) {
 					req := httptest.NewRequest(http.MethodDelete, "/code/sandboxes/"+rec.ID, nil)
 					req.SetPathValue("id", rec.ID)
 					req = req.WithContext(withAuthIdentity(req.Context(), authIdentity{Role: roleAdmin}))
-					handleDeleteCodeSandbox(sandboxStore, reg, cfg, mrec)(httptest.NewRecorder(), req)
+					handleDeleteCodeSandbox(sandboxStore, reg, cfg, mrec, nil)(httptest.NewRecorder(), req)
 				},
 			}
 			start := func(name string) <-chan struct{} {

@@ -249,6 +249,11 @@ type SandboxStore interface {
 	// drainingSince of 0 or less is an error, and so is a drainDeadline
 	// before drainingSince.
 	SetCodeSandboxGroupsDraining(ctx context.Context, tenantID string, groups []string, drainingSince, drainDeadline int64) ([]*SandboxRecord, error)
+	// SetCodeSandboxDraining sets draining_since and drain_deadline on the
+	// code sandbox id when it is not draining, and returns the sandboxes that
+	// it changed: that sandbox, or none. It checks no tenant. The times
+	// follow the rules of SetCodeSandboxGroupsDraining.
+	SetCodeSandboxDraining(ctx context.Context, id string, drainingSince, drainDeadline int64) ([]*SandboxRecord, error)
 	// List returns the sandboxes filter selects, newest first.
 	List(filter SandboxFilter) ([]*SandboxRecord, error)
 	Count(filter SandboxFilter) (int64, error)

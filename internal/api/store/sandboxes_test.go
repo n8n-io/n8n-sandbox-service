@@ -667,6 +667,132 @@ func testSetCodeSandboxGroupsDraining(t *testing.T, sandboxStore SandboxStore, t
 	wantDrainingSince(map[string]int64{ofGroup3: 0, withoutGroup: 0, ofOtherTenant: 0})
 }
 
+func TestSetCodeSandboxDraining(t *testing.T) {
+	sqlite, err := New(":memory:")
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	defer sqlite.Close()
+	testSetCodeSandboxDraining(t, sqlite, "22222222-2020-2020-2020-202020202020", "23232323-2121-2121-2121-212121212121")
+}
+
+// testSetCodeSandboxDraining runs on both backends. The tenants must not
+// exist before it runs.
+func testSetCodeSandboxDraining(t *testing.T, sandboxStore SandboxStore, tenantA, tenantB string) {
+	t.Helper()
+	now := time.Now().Unix()
+	for _, id := range []string{tenantA, tenantB} {
+		if err := sandboxStore.CreateTenant(&Tenant{ID: id, Name: "t", CreatedAt: now}); err != nil {
+			t.Fatalf("create tenant: %v", err)
+		}
+		t.Cleanup(func() { _ = sandboxStore.DeleteTenant(id) })
+	}
+
+	created := 0
+	create := func(rec SandboxRecord) string {
+		t.Helper()
+		created++
+		rec.ID = fmt.Sprintf("drain-one-%d-%s", created, tenantA)
+		rec.Status, rec.CreatedAt, rec.LastActiveAt, rec.OptionsHash = "running", now, now, "h"
+		if err := sandboxStore.Create(&rec); err != nil {
+			t.Fatalf("create %s: %v", rec.Name, err)
+		}
+		t.Cleanup(func() { _ = sandboxStore.Delete(rec.ID) })
+		return rec.ID
+	}
+	// Each sandbox gets this time between its draining_since and its
+	// drain_deadline.
+	const gracePeriod = 90
+	notDraining := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n1"})
+	other := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n2"})
+	drainedBefore := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n3", DrainingSince: now - 100, DrainDeadline: now - 100 + gracePeriod})
+	general := create(SandboxRecord{TenantID: tenantA, Kind: KindGeneral})
+	ofOtherTenant := create(SandboxRecord{TenantID: tenantB, Kind: KindCode, Name: "n1"})
+
+	// setDraining reports whether the call made the sandbox draining, after
+	// a check of the record it returned.
+	setDraining := func(id string, drainingSince int64) bool {
+		t.Helper()
+		recs, err := sandboxStore.SetCodeSandboxDraining(context.Background(), id, drainingSince, drainingSince+gracePeriod)
+		if err != nil || len(recs) > 1 {
+			t.Fatalf("SetCodeSandboxDraining(%s) = %v err=%v, want one sandbox at most", id, recs, err)
+		}
+		if len(recs) == 0 {
+			return false
+		}
+		rec := recs[0]
+		stored, err := sandboxStore.GetAnyKind(id)
+		if err != nil || stored == nil || *stored != *rec || rec.DrainingSince != drainingSince || rec.DrainDeadline != drainingSince+gracePeriod {
+			t.Fatalf("returned %+v, stored %+v err=%v, want both draining since %d until %d", rec, stored, err, drainingSince, drainingSince+gracePeriod)
+		}
+		return true
+	}
+	// wantDrainingSince checks draining_since, and that drain_deadline is the
+	// grace period after it, or 0 for a sandbox that is not draining.
+	wantDrainingSince := func(drainingSinceByID map[string]int64) {
+		t.Helper()
+		for id, want := range drainingSinceByID {
+			wantDeadline := int64(0)
+			if want != 0 {
+				wantDeadline = want + gracePeriod
+			}
+			rec, err := sandboxStore.GetAnyKind(id)
+			if err != nil || rec == nil || rec.DrainingSince != want || rec.DrainDeadline != wantDeadline {
+				t.Fatalf("%s: %+v err=%v, want draining_since %d and drain_deadline %d", id, rec, err, want, wantDeadline)
+			}
+		}
+	}
+
+	// Only the sandbox of the id changes.
+	if !setDraining(notDraining, now) {
+		t.Fatal("made no sandbox draining, want the sandbox of the id")
+	}
+	wantDrainingSince(map[string]int64{notDraining: now, other: 0, drainedBefore: now - 100, general: 0, ofOtherTenant: 0})
+
+	// A repeat changes nothing. The sandbox keeps its first time and its
+	// first deadline.
+	for _, alreadyDraining := range []string{notDraining, drainedBefore} {
+		if setDraining(alreadyDraining, now+50) {
+			t.Fatalf("made %s draining again, want no change", alreadyDraining)
+		}
+	}
+	wantDrainingSince(map[string]int64{notDraining: now, drainedBefore: now - 100})
+
+	// A general sandbox and an unknown id are no code sandbox.
+	for _, noCodeSandbox := range []string{general, "missing-" + tenantA} {
+		if setDraining(noCodeSandbox, now) {
+			t.Fatalf("made %s draining, want no change", noCodeSandbox)
+		}
+	}
+	wantDrainingSince(map[string]int64{general: 0})
+
+	// The call checks no tenant.
+	if !setDraining(ofOtherTenant, now+60) {
+		t.Fatal("made no sandbox draining, want the sandbox of the other tenant")
+	}
+	wantDrainingSince(map[string]int64{ofOtherTenant: now + 60})
+
+	// A time of 0 or less is an error and changes nothing.
+	for _, notATime := range []int64{0, -1} {
+		recs, err := sandboxStore.SetCodeSandboxDraining(context.Background(), other, notATime, now)
+		if !errors.Is(err, errInvalidDrainingSince) || recs != nil {
+			t.Fatalf("draining since %d: returned %v err=%v, want errInvalidDrainingSince", notATime, recs, err)
+		}
+	}
+	// So is a deadline before the time.
+	if recs, err := sandboxStore.SetCodeSandboxDraining(context.Background(), other, now, now-1); !errors.Is(err, errInvalidDrainDeadline) || recs != nil {
+		t.Fatalf("deadline before the time: returned %v err=%v, want errInvalidDrainDeadline", recs, err)
+	}
+
+	// A call whose context has ended fails and changes nothing.
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := sandboxStore.SetCodeSandboxDraining(ended, other, now, now+gracePeriod); !errors.Is(err, context.Canceled) {
+		t.Fatalf("call with an ended context: got %v, want context.Canceled", err)
+	}
+	wantDrainingSince(map[string]int64{other: 0})
+}
+
 func TestListCodeSandboxesPastDrainDeadline(t *testing.T) {
 	sqlite, err := New(":memory:")
 	if err != nil {

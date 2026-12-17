@@ -168,6 +168,12 @@ await client.deleteCodeSandboxByName('scope-1');
 await client.deleteCodeSandboxGroup('abc:e:42', { gracePeriodSeconds: 300 });
 ```
 
+`deleteCodeSandbox` takes `gracePeriodSeconds` too. Above 0, the sandbox becomes draining as above. A service that does not know the option on this route deletes the sandbox at once.
+
+```ts
+await client.deleteCodeSandbox(code.id, { gracePeriodSeconds: 300 });
+```
+
 ### Shared volumes
 
 Shared volume routes require an admin or volume publisher key (tenant keys receive `403`). `publishSharedVolume` publishes a tar, plain or gzip-compressed, as a [shared volume](https://github.com/n8n-io/n8n-sandbox-service/blob/main/docs/API.md#shared-volumes). Pass either `tarPath` with its `digest` (streams from disk) or in-memory `body` bytes (the service hashes the bytes as sent; `digest` is computed when omitted and verified when provided).

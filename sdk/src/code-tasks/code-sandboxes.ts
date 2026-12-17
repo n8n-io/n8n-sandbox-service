@@ -38,15 +38,21 @@ export async function createCodeSandbox(
 }
 
 /**
- * Deletes a code sandbox and stops all its tasks. Treats 404 as success so retries
- * after a dropped 204 stay idempotent.
+ * Deletes a code sandbox and stops all its tasks, at once or after a grace
+ * period. Treats 404 as success so retries after a dropped answer stay
+ * idempotent.
  */
 export async function deleteCodeSandbox(
   http: HttpClient,
   id: string,
-  options: RequestOptions = {},
+  options: DeleteCodeSandboxOptions = {},
 ): Promise<void> {
-  await deleteIgnoringNotFound(http, codeSandboxPath(id), options.signal);
+  await deleteIgnoringNotFound(
+    http,
+    codeSandboxPath(id),
+    options.signal,
+    gracePeriodParams(options.gracePeriodSeconds),
+  );
 }
 
 /**
@@ -69,9 +75,10 @@ async function deleteIgnoringNotFound(
   http: HttpClient,
   path: string,
   signal: AbortSignal | undefined,
+  params: Record<string, string> = {},
 ): Promise<void> {
   try {
-    await http.requestVoid("DELETE", path, { signal });
+    await http.requestVoid("DELETE", path, { params, signal });
   } catch (err) {
     if (err instanceof SandboxServiceError && err.status === 404) return;
     throw err;
