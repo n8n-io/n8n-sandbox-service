@@ -514,7 +514,7 @@ func TestDownloadTimesOut(t *testing.T) {
 }
 
 func TestConcurrentAcquireDownloadsOnce(t *testing.T) {
-	cache, rec := newTestCache(t, 1<<30) // 1 GiB
+	cache, rec := newTestCache(t, 1<<30)         // 1 GiB
 	srv := serveGated(t, randomBytes(t, 64<<10)) // 64 KiB
 	key := keyFor(srv.data)
 
