@@ -204,6 +204,16 @@ func (s *SQLiteStore) SetCodeSandboxDraining(ctx context.Context, id string, dra
 	return newSQLiteDialect(s).changedSandboxes(ctx, query, drainingSince, drainDeadline, id)
 }
 
+func (s *SQLiteStore) SetCodeSandboxDrainingByName(ctx context.Context, tenantID, name string, drainingSince, drainDeadline int64) ([]*SandboxRecord, error) {
+	if err := checkDrainTimes(drainingSince, drainDeadline); err != nil {
+		return nil, err
+	}
+	query := `UPDATE sandboxes SET draining_since = ?, drain_deadline = ?
+		WHERE tenant_id = ? AND name = ? AND kind = 'code' AND draining_since = 0
+		RETURNING ` + sqliteSandboxCols
+	return newSQLiteDialect(s).changedSandboxes(ctx, query, drainingSince, drainDeadline, tenantID, name)
+}
+
 func (s *SQLiteStore) UpdateStatus(id, status string) error {
 	const query = `UPDATE sandboxes SET status = ? WHERE id = ?`
 	if _, err := s.db.Exec(query, status, id); err != nil {

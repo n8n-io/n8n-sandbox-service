@@ -228,9 +228,10 @@ Related series:
   that `SANDBOX_API_VOLUME_BUILD` matches the runners.
 - `sandbox_code_sandbox_drains_started_total` — code sandboxes that a delete
   with a grace period made draining, by
-  [group](API.md#delete-codesandbox-groupsgroup) or by
-  [id](API.md#delete-codesandboxesid). A repeated request adds nothing, and a
-  request that fails adds nothing.
+  [group](API.md#delete-codesandbox-groupsgroup), by
+  [id](API.md#delete-codesandboxesid) or by
+  [name](API.md#delete-codesandboxesnamesname). A repeated request adds
+  nothing, and a request that fails adds nothing.
 - `sandbox_code_sandbox_drains_ended_total{result}` — draining code sandboxes
   that the API deleted: `drained` (the code drainer, after the runner answered
   that its removal stopped no task), `timeout` (the code drainer, after the

@@ -168,10 +168,11 @@ await client.deleteCodeSandboxByName('scope-1');
 await client.deleteCodeSandboxGroup('abc:e:42', { gracePeriodSeconds: 300 });
 ```
 
-`deleteCodeSandbox` takes `gracePeriodSeconds` too. Above 0, the sandbox becomes draining as above. A service that does not know the option on this route deletes the sandbox at once.
+`deleteCodeSandbox` and `deleteCodeSandboxByName` take `gracePeriodSeconds` too. Above 0, the sandbox becomes draining as above. By name, it is the sandbox that holds the name. A service that does not know the option on these routes deletes the sandboxes at once.
 
 ```ts
 await client.deleteCodeSandbox(code.id, { gracePeriodSeconds: 300 });
+await client.deleteCodeSandboxByName('scope-1', { gracePeriodSeconds: 300 });
 ```
 
 ### Shared volumes

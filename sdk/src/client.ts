@@ -132,9 +132,12 @@ export class SandboxClient {
 
   /**
    * Deletes all code sandboxes of a name, draining ones too, and stops all their
-   * tasks. A 404 (none left) is treated as success.
+   * tasks. With `options.gracePeriodSeconds` above 0, the sandbox that holds
+   * the name frees it at once and its running tasks get that time to finish
+   * before the service deletes it. A service that does not know this option
+   * deletes at once. A 404 (none left) is treated as success.
    */
-  async deleteCodeSandboxByName(name: string, options?: RequestOptions): Promise<void> {
+  async deleteCodeSandboxByName(name: string, options?: DeleteCodeSandboxOptions): Promise<void> {
     return deleteCodeSandboxByName(this.http, name, options);
   }
 

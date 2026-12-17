@@ -78,7 +78,7 @@ Output arrives in pieces of at most 64 KiB; there is no limit on total output.
 | `GET /sandboxes` | no paging | | |
 | Body of a create | 16 KiB | fixed | `400` |
 | Body of a code sandbox create | 4 KiB | fixed | `400` |
-| Grace period of a code sandbox delete by group or by id | 30 min | fixed | `400` |
+| Grace period of a code sandbox delete | 30 min | fixed | `400` |
 | Body of a tenant create or update | 4 KiB | fixed | `400` |
 | Body of an exec, copy or move | 1 MiB | fixed | `400` |
 

@@ -222,6 +222,17 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
     expect(requests).toEqual([{ method: "DELETE", url: "/code/sandboxes/names/wf%3A1" }]);
   });
 
+  it.each([0, 300])("deletes by name with a grace period of %d seconds", async (seconds) => {
+    const http = await client(seconds === 0 ? 204 : 202);
+
+    await expect(
+      deleteCodeSandboxByName(http, "wf:1", { gracePeriodSeconds: seconds }),
+    ).resolves.toBeUndefined();
+    expect(requests).toEqual([
+      { method: "DELETE", url: `/code/sandboxes/names/wf%3A1?gracePeriodSeconds=${seconds}` },
+    ]);
+  });
+
   it("sends an uppercase sandbox ID in lowercase", async () => {
     const http = await client(204);
 
@@ -246,6 +257,9 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
       deleteCodeSandbox(http, sandbox.id, { gracePeriodSeconds: 300 }),
     ).resolves.toBeUndefined();
     await expect(deleteCodeSandboxByName(http, "scope-1")).resolves.toBeUndefined();
+    await expect(
+      deleteCodeSandboxByName(http, "scope-1", { gracePeriodSeconds: 300 }),
+    ).resolves.toBeUndefined();
   });
 
   it("throws on other errors", async () => {
@@ -256,6 +270,9 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
       deleteCodeSandbox(http, sandbox.id, { gracePeriodSeconds: 300 }),
     ).rejects.toMatchObject({ status: 502 });
     await expect(deleteCodeSandboxByName(http, "scope-1")).rejects.toMatchObject({ status: 502 });
+    await expect(
+      deleteCodeSandboxByName(http, "scope-1", { gracePeriodSeconds: 300 }),
+    ).rejects.toMatchObject({ status: 502 });
   });
 
   it.each([

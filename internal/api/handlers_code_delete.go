@@ -17,11 +17,12 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/obs"
 )
 
-// codeDeleteStore is the store of the route that deletes a code sandbox by
-// id.
+// codeDeleteStore is the store of the routes that delete code sandboxes by
+// id and by name.
 type codeDeleteStore interface {
 	codeSandboxStore
 	SetCodeSandboxDraining(ctx context.Context, id string, drainingSince, drainDeadline int64) ([]*store.SandboxRecord, error)
+	SetCodeSandboxDrainingByName(ctx context.Context, tenantID, name string, drainingSince, drainDeadline int64) ([]*store.SandboxRecord, error)
 }
 
 // handleDeleteCodeSandbox handles DELETE /code/sandboxes/{id}. With no grace
@@ -111,10 +112,12 @@ func makeSandboxDraining(ctx context.Context, sandboxStore codeDeleteStore, id s
 }
 
 // handleDeleteCodeSandboxByName handles DELETE /code/sandboxes/names/{name}.
-// It deletes all code sandboxes of the caller's tenant that have the name,
-// draining ones too, and stops all their tasks. It tries each sandbox even
-// when one fails, so a retry has less left to do.
-func handleDeleteCodeSandboxByName(sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder) http.HandlerFunc {
+// With no grace period, it deletes all code sandboxes of the caller's tenant
+// that have the name, draining ones too, and stops all their tasks. It tries
+// each sandbox even when one fails, so a retry has less left to do. With a
+// grace period, it makes the sandbox that holds the name draining and answers
+// 202.
+func handleDeleteCodeSandboxByName(sandboxStore codeDeleteStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, drainer *CodeDrainer) http.HandlerFunc {
 	return func(writer http.ResponseWriter, request *http.Request) {
 		success := false
 		defer func() { mrec.ObserveSandboxOp(metrics.OpDelete, success) }()
@@ -127,6 +130,15 @@ func handleDeleteCodeSandboxByName(sandboxStore codeSandboxStore, reg registry.R
 		name := request.PathValue("name")
 		if !isValidCodeName(name) {
 			writeError(writer, http.StatusBadRequest, "invalid name")
+			return
+		}
+
+		gracePeriod, ok := parseGracePeriodQuery(writer, request)
+		if !ok {
+			return
+		}
+		if gracePeriod > 0 {
+			success = drainCodeSandboxByName(writer, request, sandboxStore, drainer, mrec, tenantID, name, gracePeriod)
 			return
 		}
 
@@ -175,6 +187,49 @@ func handleDeleteCodeSandboxByName(sandboxStore codeSandboxStore, reg registry.R
 		writer.WriteHeader(http.StatusNoContent)
 		success = true
 	}
+}
+
+// drainCodeSandboxByName makes the code sandbox of the tenant that holds the
+// name draining for gracePeriod, starts its drain job and answers 202. It
+// does not wait for its tasks. A sandbox of the name that is already draining
+// keeps its drain deadline and gets no new job. The answer is 404 when the
+// tenant has no code sandbox with the name, draining or not. It reports
+// whether it answered 202.
+func drainCodeSandboxByName(writer http.ResponseWriter, request *http.Request, sandboxStore codeDeleteStore, drainer *CodeDrainer, mrec *metrics.APIRecorder, tenantID, name string, gracePeriod time.Duration) bool {
+	recs, err := sandboxStore.ListCodeSandboxesByName(tenantID, name)
+	if err != nil {
+		slog.ErrorContext(request.Context(), "list code sandboxes of the name failed", "error", err)
+		writeError(writer, http.StatusInternalServerError, "failed to list the sandboxes of the name")
+		return false
+	}
+	if len(recs) == 0 {
+		writeError(writer, http.StatusNotFound, "sandbox not found")
+		return false
+	}
+	madeDraining, err := makeNameDraining(request.Context(), sandboxStore, tenantID, name, gracePeriod)
+	if err != nil {
+		slog.ErrorContext(request.Context(), "drain code sandbox by name failed", "error", err)
+		writeError(writer, http.StatusInternalServerError, "failed to drain the sandbox")
+		return false
+	}
+	obs.FieldsFrom(request.Context()).Add("sandbox_ids", sandboxIDs(madeDraining))
+	mrec.ObserveCodeDrainsStarted(len(madeDraining))
+	startDrainJobs(drainer, madeDraining)
+	writer.WriteHeader(http.StatusAccepted)
+	return true
+}
+
+// makeNameDraining makes the code sandbox of the tenant that holds the name
+// draining from now, with the drain deadline of gracePeriod. It returns the
+// sandboxes that it made draining: that sandbox, or none when no sandbox
+// holds the name. It goes on when ctx is cancelled, because a sandbox that it
+// makes draining and does not return gets no drain job. It stops after
+// codeDrainStoreTimeout.
+func makeNameDraining(ctx context.Context, sandboxStore codeDeleteStore, tenantID, name string, gracePeriod time.Duration) ([]*store.SandboxRecord, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), codeDrainStoreTimeout)
+	defer cancel()
+	now := time.Now()
+	return sandboxStore.SetCodeSandboxDrainingByName(ctx, tenantID, name, now.Unix(), drainDeadline(now, gracePeriod))
 }
 
 // requireCodeSandboxTenant returns the tenant of the caller. It answers 401
