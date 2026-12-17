@@ -1,0 +1,24 @@
+charts/n8n-sandbox-service/README.md
+  h_8fb27e0cdf6d1e 453
+docs/architecture.md
+  h_8fb27e0cdf6d1e 92-95
+internal/api/idle_sweep.go
+  h_8fb27e0cdf6d1e 1-141
+internal/api/idle_sweep_code_sandboxes_test.go
+  h_8fb27e0cdf6d1e 14
+internal/api/idle_sweep_general_sandboxes.go
+  h_8fb27e0cdf6d1e 1-150
+internal/api/idle_sweep_workers.go
+  h_8fb27e0cdf6d1e 1,28-30,32,43-48,50-58,60,63,89-94,96-101,104,109,111,153-164,167-174,177-180,182-189,193-196,198,200,202,204-207,210-216,218-221,224-226,228-229,231-235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "412f180cf47722aa7fc56dc8c1b4510b21f157cb",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
