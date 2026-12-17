@@ -127,7 +127,7 @@ its own `TEMPLATE_DIR`. `/work` is restored to `1000:1000` with mode `0700`, so
 the code daemon can write the task files. The rootfs holds the files of the image
 only, not its config. The code daemon is the init of the guest (`init=/code-daemon`):
 it needs no environment and reads the runtime registry from the mounted runtime
-volume. No runner starts this rootfs yet.
+volume.
 
 `vmlinux` is installed `root:root` with mode `0444` and must stay that way: the
 runner binds it read-only into every jail and fails admission unless it is owned

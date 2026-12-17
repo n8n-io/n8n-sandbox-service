@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/n8n-io/sandbox-service/internal/envvar"
+	"github.com/n8n-io/sandbox-service/internal/runner/config"
 	fcnetwork "github.com/n8n-io/sandbox-service/internal/runner/runtime/firecracker.ee/network"
 )
 
@@ -34,6 +35,8 @@ const (
 	defaultDaemonWaitTimeout  = 60 * time.Second
 	defaultDaemonBin          = "/srv/firecracker/bin/sandbox-daemon"
 	defaultVolumeBuildTimeout = 5 * time.Minute
+	defaultCodeDir            = "/srv/firecracker/code"
+	defaultCodeDaemonBin      = "/srv/firecracker/bin/code-daemon"
 )
 
 // Config holds configuration for the Firecracker runtime backend.
@@ -119,6 +122,25 @@ type Config struct {
 	// VolumeBuildTimeout is how long a volume builder microVM may run, from its
 	// start to its exit. Parsed from SANDBOX_RUNNER_FIRECRACKER_VOLUME_BUILD_TIMEOUT.
 	VolumeBuildTimeout time.Duration
+
+	// CodeDir holds the code kind: template/ and snapshots/. Read only when the
+	// runner serves code sandboxes. Parsed from SANDBOX_RUNNER_FIRECRACKER_CODE_DIR.
+	CodeDir string
+
+	// CodeDaemonBin is the host path to code-daemon used when creating the code
+	// golden snapshot. Parsed from SANDBOX_RUNNER_FIRECRACKER_CODE_DAEMON_BIN.
+	CodeDaemonBin string
+
+	// The settings below are set by kindConfig for a kind whose golden
+	// snapshot needs more than the create script's defaults, and are zero for the
+	// general kind.
+
+	// SnapshotGuestMemMiB is the guest RAM the snapshot is built with, in MiB.
+	SnapshotGuestMemMiB int64
+	// SnapshotVolumeDrives is the number of volume drives the snapshot reserves.
+	SnapshotVolumeDrives int
+	// SnapshotInitName is the file name of the daemon in the guest root and its init.
+	SnapshotInitName string
 }
 
 func defaultConfig() Config {
@@ -140,6 +162,8 @@ func defaultConfig() Config {
 		DaemonWaitTimeout:  defaultDaemonWaitTimeout,
 		DaemonBin:          defaultDaemonBin,
 		VolumeBuildTimeout: defaultVolumeBuildTimeout,
+		CodeDir:            defaultCodeDir,
+		CodeDaemonBin:      defaultCodeDaemonBin,
 	}
 }
 
@@ -252,6 +276,23 @@ func validateConfig(cfg Config) error {
 	}
 	if cfg.DaemonBin != "" && !strings.HasPrefix(cfg.DaemonBin, "/") {
 		return fmt.Errorf("SANDBOX_RUNNER_FIRECRACKER_DAEMON_BIN must be an absolute path, got %q", cfg.DaemonBin)
+	}
+	return nil
+}
+
+// loadCodeConfig reads the settings of the code kind, for a runner that serves
+// code sandboxes.
+func loadCodeConfig(cfg *Config, runnerCfg *config.Config) error {
+	envvar.String("SANDBOX_RUNNER_FIRECRACKER_CODE_DIR", &cfg.CodeDir)
+	envvar.String("SANDBOX_RUNNER_FIRECRACKER_CODE_DAEMON_BIN", &cfg.CodeDaemonBin)
+	if !strings.HasPrefix(cfg.CodeDir, "/") {
+		return fmt.Errorf("SANDBOX_RUNNER_FIRECRACKER_CODE_DIR must be an absolute path, got %q", cfg.CodeDir)
+	}
+	if !strings.HasPrefix(cfg.CodeDaemonBin, "/") {
+		return fmt.Errorf("SANDBOX_RUNNER_FIRECRACKER_CODE_DAEMON_BIN must be an absolute path, got %q", cfg.CodeDaemonBin)
+	}
+	if runnerCfg.CodeCPUPercent != codeGuestCPUPercent {
+		return fmt.Errorf("SANDBOX_RUNNER_CODE_CPU_PERCENT must be %d on the firecracker runner, a code guest has one vCPU; got %d", codeGuestCPUPercent, runnerCfg.CodeCPUPercent)
 	}
 	return nil
 }

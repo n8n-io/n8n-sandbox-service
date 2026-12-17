@@ -265,6 +265,10 @@ func (r *Runtime) BuildVolume(ctx context.Context, params volumebuild.Params, ta
 // error wrapping ErrCapacityExhausted. Nothing has been read or created yet,
 // so the API can send the tar to another runner.
 func (r *Runtime) claimVolumeBuild(build *volumeBuild, params volumebuild.Params, imageBytes int64) error {
+	// Builds boot the general template, which a runner serving only code has not got.
+	if !r.runnerConfig.SandboxKinds.Has(runnerruntime.KindGeneral) {
+		return fmt.Errorf("runner does not serve general sandboxes, so it cannot build volumes: %w", runnerruntime.ErrCapacityExhausted)
+	}
 	r.volumeBuildMu.Lock()
 	if r.volumeBuild != nil {
 		r.volumeBuildMu.Unlock()

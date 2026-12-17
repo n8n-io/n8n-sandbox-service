@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/n8n-io/sandbox-service/internal/codetask"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/shellquote"
 )
@@ -39,10 +40,8 @@ var admissionCanaryCleanupTimeout = 30 * time.Second
 
 type releaseManifest struct {
 	GitSHA   string `json:"git_sha"`
-	Binaries struct {
-		SandboxDaemon struct {
-			SHA256 string `json:"sha256"`
-		} `json:"sandbox-daemon"`
+	Binaries map[string]struct {
+		SHA256 string `json:"sha256"`
 	} `json:"binaries"`
 }
 
@@ -94,21 +93,30 @@ func (r *Runtime) admitOnce(ctx context.Context) error {
 	if err := r.ensureHostNATReady(ctx); err != nil {
 		return fmt.Errorf("host NAT not configured: %w", err)
 	}
-	if err := r.pinBaseAssets(); err != nil {
-		return err
+	for _, kind := range r.servedKinds() {
+		kindConfig := r.kindConfig(kind)
+		// pinBaseAssets, ensureGoldenSnapshot and pinSnapshotAssets read only the
+		// config and the dependencies, so a Runtime around the kind config runs them.
+		kindRuntime := &Runtime{config: kindConfig, deps: r.deps}
+		if err := kindRuntime.pinBaseAssets(); err != nil {
+			return err
+		}
+		if err := kindRuntime.ensureGoldenSnapshot(ctx); err != nil {
+			return err
+		}
+		// Again after the snapshot build, which runs as root with the kernel in hand: a
+		// create script from an older bundle chowns it to the uid Firecracker runs as.
+		if err := r.deps.checkTemplateKernel(templateKernelPath(kindConfig)); err != nil {
+			return err
+		}
+		if err := kindRuntime.pinSnapshotAssets(); err != nil {
+			return err
+		}
+		if err := r.runAdmissionCanary(ctx, kind); err != nil {
+			return err
+		}
 	}
-	if err := r.ensureGoldenSnapshot(ctx); err != nil {
-		return err
-	}
-	// Again after the snapshot build, which runs as root with the kernel in hand: a
-	// create script from an older bundle chowns it to the uid Firecracker runs as.
-	if err := r.deps.checkTemplateKernel(templateKernelPath(r.config)); err != nil {
-		return err
-	}
-	if err := r.pinSnapshotAssets(); err != nil {
-		return err
-	}
-	return r.runAdmissionCanary(ctx)
+	return nil
 }
 
 func (r *Runtime) markAdmissionOK() {
@@ -186,7 +194,11 @@ func (r *Runtime) verifyManifestPin() error {
 	if r.config.ExpectedGitSHA != "" && manifest.GitSHA != r.config.ExpectedGitSHA {
 		return fmt.Errorf("manifest git_sha %q does not match expected %q", manifest.GitSHA, r.config.ExpectedGitSHA)
 	}
-	if want := strings.TrimSpace(manifest.Binaries.SandboxDaemon.SHA256); want != "" {
+	daemonName := "sandbox-daemon"
+	if r.config.SnapshotInitName != "" {
+		daemonName = r.config.SnapshotInitName
+	}
+	if want := strings.TrimSpace(manifest.Binaries[daemonName].SHA256); want != "" {
 		if !r.deps.pathExists(r.config.DaemonBin) {
 			return fmt.Errorf("daemon binary path does not exist for checksum: %s", r.config.DaemonBin)
 		}
@@ -275,24 +287,37 @@ func (r *Runtime) ensureGoldenSnapshot(ctx context.Context) error {
 // The assignments go inside the privileged shell rather than on the runner's own
 // exec: sudo resets the environment, and letting it through would need a
 // SETENV-tagged sudoers rule this deployment does not have. Memory and vCPU
-// count stay script-owned; the runner has no configuration for either.
+// count stay script-owned for the general kind; the code kind sets its guest
+// memory, volume drives and init name (see kindConfig).
 func createSnapshotCommand(cfg Config, outDir, kernel, ext4 string) string {
+	var kindEnv, kindArgs string
+	if cfg.SnapshotGuestMemMiB != 0 {
+		kindEnv += fmt.Sprintf("MEM_MIB=%d \\\n", cfg.SnapshotGuestMemMiB)
+	}
+	if cfg.SnapshotVolumeDrives != 0 {
+		kindEnv += fmt.Sprintf("VOLUME_DRIVES=%d \\\n", cfg.SnapshotVolumeDrives)
+	}
+	if cfg.SnapshotInitName != "" {
+		kindArgs = " --init-name " + shellquote.Quote(cfg.SnapshotInitName)
+	}
 	return fmt.Sprintf(`set -eu
 GUEST_IP=%s \
 HOST_TAP_IP_CIDR=%s \
 HOST_TAP_DEVICE_NAME=%s \
 DAEMON_PORT=%s \
-%s --kernel %s --ext4 %s --daemon-bin %s --out %s
+%s%s --kernel %s --ext4 %s --daemon-bin %s --out %s%s
 `,
 		shellquote.Quote(cfg.GuestIP),
 		shellquote.Quote(cfg.HostTapIPCIDR),
 		shellquote.Quote(cfg.HostTapDeviceName),
 		shellquote.Quote(strconv.Itoa(cfg.DaemonPort)),
+		kindEnv,
 		shellquote.Quote(cfg.CreateSnapshotScript),
 		shellquote.Quote(kernel),
 		shellquote.Quote(ext4),
 		shellquote.Quote(cfg.DaemonBin),
 		shellquote.Quote(outDir),
+		kindArgs,
 	)
 }
 
@@ -368,7 +393,9 @@ func ensureSnapshotSymlinks(outDir, memPath, statePath string, exists func(strin
 	return nil
 }
 
-func (r *Runtime) runAdmissionCanary(ctx context.Context) (err error) {
+// runAdmissionCanary creates a sandbox of the kind and deletes it again. A general
+// canary also probes the daemon.
+func (r *Runtime) runAdmissionCanary(ctx context.Context, kind runnerruntime.Kind) (err error) {
 	// A prior canary whose delete failed still holds a slot; free it before creating
 	// another, or capacity-1 runners can never admit (and never create user sandboxes).
 	if cleanErr := r.cleanupLeftoverAdmissionCanaries(ctx); cleanErr != nil {
@@ -381,7 +408,14 @@ func (r *Runtime) runAdmissionCanary(ctx context.Context) (err error) {
 		return fmt.Errorf("internal error: admission canary sandbox id too short: %q", sandboxID)
 	}
 	slog.Info("firecracker admission canary starting", "sandbox_id", sandboxID)
-	if _, createErr := r.CreateSandbox(ctx, sandboxID, nil); createErr != nil {
+	var opts *runnerruntime.CreateOptions
+	if kind == runnerruntime.KindCode {
+		opts = &runnerruntime.CreateOptions{
+			Egress:   runnerruntime.EgressNone,
+			CodeOpts: &runnerruntime.CodeOptions{MemoryMB: codetask.MinSandboxMemoryMB},
+		}
+	}
+	if _, createErr := r.CreateSandbox(ctx, sandboxID, opts); createErr != nil {
 		return fmt.Errorf("admission canary create: %w", createErr)
 	}
 	defer func() {
@@ -402,6 +436,12 @@ func (r *Runtime) runAdmissionCanary(ctx context.Context) (err error) {
 		err = fmt.Errorf("%w; admission canary cleanup: %v", err, delErr) //nolint:errorlint // Only the canary error classifies the result.
 	}()
 
+	// The code daemon has no exec or files. A successful create already proves
+	// boot, network, the proxy and the volume mount request.
+	if kind == runnerruntime.KindCode {
+		slog.Info("firecracker admission canary passed", "sandbox_id", sandboxID, "kind", kind)
+		return nil
+	}
 	daemonURL, urlErr := r.DaemonURL(ctx, sandboxID)
 	if urlErr != nil {
 		return fmt.Errorf("admission canary daemon url: %w", urlErr)

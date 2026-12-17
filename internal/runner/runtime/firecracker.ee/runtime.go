@@ -393,12 +393,15 @@ func (r *Runtime) ensureHostNATReady(ctx context.Context) error {
 // Ready checks that pinned guest assets exist and the admission canary has passed.
 func (r *Runtime) Ready(context.Context) error {
 	requiredPaths := map[string]string{
-		"jailer":           r.config.JailerBin,
-		"firecracker":      r.config.FirecrackerBin,
-		"template rootfs":  filepath.Join(r.config.TemplateDir, "rootfs.ext4"),
-		"template vmlinux": filepath.Join(r.config.TemplateDir, "vmlinux"),
-		"snapshot memory":  r.config.SnapshotMemPath,
-		"snapshot state":   r.config.SnapshotStatePath,
+		"jailer":      r.config.JailerBin,
+		"firecracker": r.config.FirecrackerBin,
+	}
+	for _, kind := range r.servedKinds() {
+		kindConfig := r.kindConfig(kind)
+		requiredPaths[string(kind)+" template rootfs"] = filepath.Join(kindConfig.TemplateDir, "rootfs.ext4")
+		requiredPaths[string(kind)+" template vmlinux"] = filepath.Join(kindConfig.TemplateDir, "vmlinux")
+		requiredPaths[string(kind)+" snapshot memory"] = kindConfig.SnapshotMemPath
+		requiredPaths[string(kind)+" snapshot state"] = kindConfig.SnapshotStatePath
 	}
 	for label, path := range requiredPaths {
 		if !r.deps.pathExists(path) {
@@ -443,14 +446,18 @@ func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *run
 	if len(sandboxID) < 12 {
 		return nil, fmt.Errorf("sandbox ID must be at least 12 characters, got %d", len(sandboxID))
 	}
-	if opts != nil && opts.CodeOpts != nil {
-		return nil, fmt.Errorf("firecracker: %w", runnerruntime.ErrCodeSandboxesUnsupported)
+	kind := opts.Kind()
+	if !r.runnerConfig.SandboxKinds.Has(kind) {
+		if kind == runnerruntime.KindCode {
+			return nil, fmt.Errorf("firecracker: %w", runnerruntime.ErrCodeSandboxesUnsupported)
+		}
+		return nil, fmt.Errorf("firecracker: %w", runnerruntime.ErrGeneralSandboxesUnsupported)
 	}
 
 	ctx, cancel := withLifecycleBudget(ctx, createBudget)
 	defer cancel()
 
-	state, err := r.reserveSandbox(sandboxID, opts.Kind(), opts.BlockEgress())
+	state, err := r.reserveSandbox(sandboxID, kind, opts.BlockEgress())
 	if err != nil {
 		return nil, err
 	}
@@ -624,12 +631,6 @@ func (r *Runtime) Shutdown(ctx context.Context) {
 			slog.Warn("firecracker free slot cleanup failed on shutdown", "slot", slot, "err", err)
 		}
 	}
-}
-
-// kindConfig returns the config of the template and golden snapshot a kind of
-// sandbox is created from.
-func (r *Runtime) kindConfig(runnerruntime.Kind) Config {
-	return r.config
 }
 
 // reserveSandbox assigns the sandbox to the first free slot and derives the

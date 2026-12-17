@@ -2,8 +2,6 @@
 package main
 
 import (
-	"errors"
-
 	"github.com/n8n-io/sandbox-service/internal/runner/app"
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
@@ -18,9 +16,6 @@ func main() {
 // parameter so tests can check what runs before it.
 func runtimeFactory(resolve func(*config.Config) (firecrackerruntime.Config, error)) func(*config.Config) (runnerruntime.Runtime, error) {
 	return func(cfg *config.Config) (runnerruntime.Runtime, error) {
-		if cfg.SandboxKinds.Has(runnerruntime.KindCode) {
-			return nil, errors.New("SANDBOX_RUNNER_SANDBOX_KINDS: the firecracker runner does not support code sandboxes")
-		}
 		firecrackerCfg, err := resolve(cfg)
 		if err != nil {
 			return nil, err

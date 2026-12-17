@@ -1,8 +1,8 @@
-// Build a missing golden snapshot at startup and set the number of sandbox
-// slots. Use SANDBOX_RUNNER_CAPACITY_TOTAL when it is set, and fail if it is
-// more than the host memory, the proxy port range or the uplink addressing
-// allow. Otherwise derive the number from the host memory and the guest size,
-// capped by the proxy port range and the uplink addressing.
+// Build the missing golden snapshot of each served kind at startup and set the
+// number of sandbox slots. Use SANDBOX_RUNNER_CAPACITY_TOTAL when it is set, and
+// fail if it is more than the host memory, the proxy port range or the uplink
+// addressing allow. Otherwise derive the number from the host memory and the
+// largest guest size, capped by the proxy port range and the uplink addressing.
 
 package firecracker
 
@@ -17,6 +17,7 @@ import (
 
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
 	"github.com/n8n-io/sandbox-service/internal/runner/hostinfo"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	fcnetwork "github.com/n8n-io/sandbox-service/internal/runner/runtime/firecracker.ee/network"
 )
 
@@ -90,6 +91,17 @@ func resolveConfig(ctx context.Context, runnerCfg *config.Config, meminfo string
 	if err != nil {
 		return Config{}, err
 	}
+	if runnerCfg.SandboxKinds.Has(runnerruntime.KindCode) {
+		if err := loadCodeConfig(&cfg, runnerCfg); err != nil {
+			return Config{}, err
+		}
+		// Checked before any snapshot build: a guest that never fits would be
+		// retried for ever.
+		codeGuest := &bootParams{MemSizeMiB: int(kindConfig(cfg, runnerCfg, runnerruntime.KindCode).SnapshotGuestMemMiB)}
+		if _, _, _, err := memorySlotsFor(codeGuest, meminfo); err != nil {
+			return Config{}, fmt.Errorf("code guest: %w", err)
+		}
+	}
 	// Before the build, and also when the files are already complete: a stop
 	// during the previous build exits before New's reconcile, so this is the
 	// only pass that runs on a start which is itself stopped in the same place.
@@ -98,18 +110,26 @@ func resolveConfig(ctx context.Context, runnerCfg *config.Config, meminfo string
 			return Config{}, err
 		}
 	}
-	if err := ensureSnapshotForSizing(ctx, cfg, snapshot); err != nil {
-		return Config{}, err
-	}
-	boot, err := loadBootParams(bootParamsPath(cfg))
-	if err != nil {
-		return Config{}, err
-	}
-	// Admission rejects a snapshot that does not match the runner's settings, and
-	// the fix is to delete it so it is rebuilt. Stop here instead, so the slot
-	// count never comes from a snapshot that will be replaced.
-	if err := boot.matchesConfig(cfg); err != nil {
-		return Config{}, err
+	// The slot count is sized for the largest guest of any served kind.
+	var boot *bootParams
+	for _, kind := range servedKinds(runnerCfg) {
+		servedConfig := kindConfig(cfg, runnerCfg, kind)
+		if err := ensureSnapshotForSizing(ctx, servedConfig, snapshot); err != nil {
+			return Config{}, err
+		}
+		kindBoot, err := loadBootParams(bootParamsPath(servedConfig))
+		if err != nil {
+			return Config{}, err
+		}
+		// Admission rejects a snapshot that does not match the runner's settings, and
+		// the fix is to delete it so it is rebuilt. Stop here instead, so the slot
+		// count never comes from a snapshot that will be replaced.
+		if err := kindBoot.matchesConfig(servedConfig); err != nil {
+			return Config{}, fmt.Errorf("%s snapshot: %w", kind, err)
+		}
+		if boot == nil || kindBoot.MemSizeMiB > boot.MemSizeMiB {
+			boot = kindBoot
+		}
 	}
 	slots, limit, err := slotCount(cfg, runnerCfg, boot, meminfo)
 	if err != nil {

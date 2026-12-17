@@ -215,6 +215,9 @@ func (p *bootParams) matchesConfig(cfg Config) error {
 	if p.DaemonPort != cfg.DaemonPort {
 		mismatches = append(mismatches, fmt.Sprintf("daemon_port %d != SANDBOX_RUNNER_FIRECRACKER_DAEMON_PORT %d", p.DaemonPort, cfg.DaemonPort))
 	}
+	if cfg.SnapshotGuestMemMiB != 0 && int64(p.MemSizeMiB) != cfg.SnapshotGuestMemMiB {
+		mismatches = append(mismatches, fmt.Sprintf("mem_size_mib %d != %d, the maximum memory plus %d MiB; the maximum memory changed, so remove this snapshot and restart", p.MemSizeMiB, cfg.SnapshotGuestMemMiB, codeGuestOverheadMiB))
+	}
 	if len(mismatches) == 0 {
 		return nil
 	}

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	fcnetwork "github.com/n8n-io/sandbox-service/internal/runner/runtime/firecracker.ee/network"
 )
 
@@ -71,12 +72,12 @@ var noBuild = building(func(context.Context, Config) error {
 // resolve runs resolveConfig with a complete snapshot already in place and
 // the capacity left to derive, and returns the slot count it set.
 func resolve(meminfo string) (int32, error) {
-	return resolveCapacity(&config.Config{CapacityTotal: 1000}, meminfo)
+	return resolveCapacity(&config.Config{CapacityTotal: 1000, SandboxKinds: generalKinds}, meminfo)
 }
 
 // resolveWithCapacityTotal is resolve with total set explicitly.
 func resolveWithCapacityTotal(meminfo string, total int32) (int32, error) {
-	return resolveCapacity(&config.Config{CapacityTotal: total, CapacityTotalSet: true}, meminfo)
+	return resolveCapacity(&config.Config{CapacityTotal: total, CapacityTotalSet: true, SandboxKinds: generalKinds}, meminfo)
 }
 
 func resolveCapacity(rc *config.Config, meminfo string) (int32, error) {
@@ -179,7 +180,7 @@ func TestResolveConfigBuildsMissingSnapshot(t *testing.T) {
 		writeTestSnapshot(t, filepath.Dir(cfg.SnapshotMemPath), 512)
 		return nil
 	}
-	rc := &config.Config{CapacityTotal: 1000}
+	rc := &config.Config{CapacityTotal: 1000, SandboxKinds: generalKinds}
 	if _, err := resolveConfig(context.Background(), rc, meminfo, building(build)); err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +203,7 @@ func TestResolveConfigRetriesFailedBuild(t *testing.T) {
 		writeTestSnapshot(t, filepath.Dir(cfg.SnapshotMemPath), 512)
 		return nil
 	}
-	rc := &config.Config{CapacityTotal: 1000}
+	rc := &config.Config{CapacityTotal: 1000, SandboxKinds: generalKinds}
 	if _, err := resolveConfig(context.Background(), rc, meminfo, building(build)); err != nil {
 		t.Fatal(err)
 	}
@@ -216,14 +217,14 @@ func TestResolveConfigRetriesFailedBuild(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	failing := func(context.Context, Config) error { return errors.New("guest daemon did not answer") }
-	if _, err := resolveConfig(ctx, &config.Config{}, meminfo, building(failing)); err == nil || !strings.Contains(err.Error(), "guest daemon") {
+	if _, err := resolveConfig(ctx, &config.Config{SandboxKinds: generalKinds}, meminfo, building(failing)); err == nil || !strings.Contains(err.Error(), "guest daemon") {
 		t.Fatalf("want the build error once the context ends, got %v", err)
 	}
 }
 
 func TestResolveConfigNeedsCreateScriptForMissingSnapshot(t *testing.T) {
 	meminfo := setupCapacityHost(t, 64*gib, 0)
-	_, err := resolveConfig(context.Background(), &config.Config{}, meminfo, noBuild)
+	_, err := resolveConfig(context.Background(), &config.Config{SandboxKinds: generalKinds}, meminfo, noBuild)
 	if err == nil || !strings.Contains(err.Error(), bootParamsFileName) || !strings.Contains(err.Error(), "SANDBOX_RUNNER_FIRECRACKER_CREATE_SNAPSHOT_SCRIPT") {
 		t.Fatalf("want an error naming boot.json and the create script, got %v", err)
 	}
@@ -240,7 +241,7 @@ func TestResolveConfigStopsWhenBuildCheckFails(t *testing.T) {
 		check: func(Config) error { return errors.New("template kernel is writable by group") },
 		build: func(context.Context, Config) error { builds++; return nil },
 	}
-	_, err := resolveConfig(context.Background(), &config.Config{}, meminfo, snapshot)
+	_, err := resolveConfig(context.Background(), &config.Config{SandboxKinds: generalKinds}, meminfo, snapshot)
 	if err == nil || !strings.Contains(err.Error(), "writable by group") || builds != 0 {
 		t.Fatalf("want the check error and no build, got %v after %d builds", err, builds)
 	}
@@ -262,7 +263,7 @@ func TestResolveConfigReapsInterruptedSnapshotBeforeBuild(t *testing.T) {
 		order = append(order, "reap")
 		return nil
 	}
-	if _, err := resolveConfig(context.Background(), &config.Config{}, meminfo, snapshot); err != nil {
+	if _, err := resolveConfig(context.Background(), &config.Config{SandboxKinds: generalKinds}, meminfo, snapshot); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(order, ",") != "reap,build" {
@@ -277,7 +278,7 @@ func TestResolveConfigReapsInterruptedSnapshotBeforeBuild(t *testing.T) {
 		return nil
 	})
 	snapshot.reap = func(context.Context, Config) error { return errors.New("stale snapshot vm") }
-	if _, err := resolveConfig(context.Background(), &config.Config{}, meminfo, snapshot); err == nil || !strings.Contains(err.Error(), "stale snapshot vm") || builds != 0 {
+	if _, err := resolveConfig(context.Background(), &config.Config{SandboxKinds: generalKinds}, meminfo, snapshot); err == nil || !strings.Contains(err.Error(), "stale snapshot vm") || builds != 0 {
 		t.Fatalf("want the reap error and no build, got %v after %d builds", err, builds)
 	}
 
@@ -288,7 +289,7 @@ func TestResolveConfigReapsInterruptedSnapshotBeforeBuild(t *testing.T) {
 		reaped = true
 		return nil
 	}
-	if _, err := resolveConfig(context.Background(), &config.Config{}, meminfo, snapshot); err != nil {
+	if _, err := resolveConfig(context.Background(), &config.Config{SandboxKinds: generalKinds}, meminfo, snapshot); err != nil {
 		t.Fatal(err)
 	}
 	if !reaped {
@@ -317,5 +318,15 @@ func TestResolveConfigRejectsSnapshotThatDoesNotMatch(t *testing.T) {
 	t.Setenv("SANDBOX_RUNNER_FIRECRACKER_GUEST_IP", "172.16.0.99")
 	if _, err := resolve(meminfo); err == nil || !strings.Contains(err.Error(), "guest_ip") {
 		t.Fatalf("want a guest_ip mismatch, got %v", err)
+	}
+}
+
+// A code guest that cannot fit host memory stops startup before any build.
+func TestResolveConfigRefusesACodeGuestLargerThanHostMemory(t *testing.T) {
+	meminfo := setupCapacityHost(t, 64*gib, 0)
+	runnerCfg := &config.Config{SandboxKinds: runnerruntime.Kinds{runnerruntime.KindCode: {}}, CodeMaxMemoryMB: 200000, CodeCPUPercent: codeGuestCPUPercent}
+	_, err := resolveConfig(context.Background(), runnerCfg, meminfo, noBuild)
+	if err == nil || !strings.Contains(err.Error(), "code guest") || !strings.Contains(err.Error(), "no room for one 200256 MiB guest") {
+		t.Fatalf("want the code guest refused as too large, got %v", err)
 	}
 }

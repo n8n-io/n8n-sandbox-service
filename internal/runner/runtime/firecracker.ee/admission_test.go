@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
 func TestPinBaseAssetsRequiresVmlinux(t *testing.T) {
@@ -157,6 +159,28 @@ func TestVerifyManifestPinDaemonChecksum(t *testing.T) {
 	}
 	if err := rt.verifyManifestPin(); err != nil {
 		t.Fatalf("verifyManifestPin() failed: %v", err)
+	}
+}
+
+func TestVerifyManifestPinChecksTheKindDaemon(t *testing.T) {
+	dir := t.TempDir()
+	codeDaemonPath := filepath.Join(dir, "code-daemon")
+	if err := os.WriteFile(codeDaemonPath, []byte("code-daemon-bytes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(dir, "MANIFEST.json")
+	manifest := `{"git_sha":"abc","binaries":{"sandbox-daemon":{"sha256":"unrelated"},"code-daemon":{"sha256":"0000"}}}`
+	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rt := testRuntime(1)
+	rt.config.ManifestPath = manifestPath
+	rt.config.DaemonBin = codeDaemonPath
+	rt.config.SnapshotInitName = "code-daemon"
+	rt.deps.pathExists = func(path string) bool { return path == manifestPath || path == codeDaemonPath }
+	if err := rt.verifyManifestPin(); err == nil || !strings.Contains(err.Error(), "does not match manifest 0000") {
+		t.Fatalf("verifyManifestPin() = %v, want the code daemon checked against binaries.code-daemon", err)
 	}
 }
 
@@ -369,7 +393,7 @@ func TestRunAdmissionCanary(t *testing.T) {
 	rt.config.ProxyPortStart = port
 	stubCreateDeps(rt)
 
-	if err := rt.runAdmissionCanary(context.Background()); err != nil {
+	if err := rt.runAdmissionCanary(context.Background(), runnerruntime.KindGeneral); err != nil {
 		t.Fatalf("runAdmissionCanary() failed: %v", err)
 	}
 	if len(rt.sandboxes) != 0 {
@@ -404,7 +428,7 @@ func TestRunAdmissionCanaryCleanupTimesOut(t *testing.T) {
 	}
 
 	start := time.Now()
-	err = rt.runAdmissionCanary(context.Background())
+	err = rt.runAdmissionCanary(context.Background(), runnerruntime.KindGeneral)
 	elapsed := time.Since(start)
 	if err == nil || !strings.Contains(err.Error(), "admission canary cleanup") {
 		t.Fatalf("runAdmissionCanary() error = %v, want cleanup failure", err)
@@ -435,7 +459,7 @@ func TestRunAdmissionCanaryFailsWhenCleanupFails(t *testing.T) {
 		return nil
 	}
 
-	err = rt.runAdmissionCanary(context.Background())
+	err = rt.runAdmissionCanary(context.Background(), runnerruntime.KindGeneral)
 	if err == nil || !strings.Contains(err.Error(), "admission canary cleanup") {
 		t.Fatalf("runAdmissionCanary() error = %v, want cleanup failure", err)
 	}
@@ -457,7 +481,7 @@ func TestRunAdmissionCanaryFailsWhenCleanupFails(t *testing.T) {
 	// purge the leftover canary and complete successfully on a capacity-1 runner.
 	stubCreateDeps(rt)
 	rt.config.ProxyPortStart = port
-	if err := rt.runAdmissionCanary(context.Background()); err != nil {
+	if err := rt.runAdmissionCanary(context.Background(), runnerruntime.KindGeneral); err != nil {
 		t.Fatalf("runAdmissionCanary() recovery failed: %v", err)
 	}
 	if len(rt.sandboxes) != 0 {
