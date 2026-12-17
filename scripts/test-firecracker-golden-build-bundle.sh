@@ -231,7 +231,8 @@ for path in \
 	"scripts/build-rootfs-template.sh" \
 	"scripts/configure-host-nat.sh" \
 	"scripts/create-golden-snapshot.sh" \
-	"bin/sandbox-daemon"; do
+	"bin/sandbox-daemon" \
+	"bin/code-daemon"; do
 	if [[ ! -f "${bundle_dir}/${path}" || ! -x "${bundle_dir}/${path}" ]]; then
 		echo "ERROR: bundle missing or non-executable: ${path}" >&2
 		ls -l "${bundle_dir}/${path}" >&2 2>/dev/null || true
@@ -252,5 +253,12 @@ if [[ "go$(jq -r .go_version "$manifest")" != "$go_pin" ]]; then
 	echo "ERROR: MANIFEST.json go_version must be ${go_pin#go}, the Go that built bin/sandbox-daemon" >&2
 	exit 1
 fi
+
+for daemon in sandbox-daemon code-daemon; do
+	if [[ "$(jq -r ".binaries[\"${daemon}\"].sha256" "$manifest")" != "$(sha256sum "${bundle_dir}/bin/${daemon}" | awk '{print $1}')" ]]; then
+		echo "ERROR: MANIFEST.json binaries.${daemon}.sha256 does not match bin/${daemon}" >&2
+		exit 1
+	fi
+done
 
 echo "OK    golden-build bundle v3 self-test passed"
