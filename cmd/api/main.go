@@ -116,6 +116,7 @@ func main() {
 	sweepCtx, sweepCancel := context.WithCancel(context.Background())
 	defer sweepCancel()
 	api.StartIdleSweeper(sweepCtx, sandboxStore, runnerReg, cfg, sweepLockDB)
+	go api.RunCodeDrainSweeps(sweepCtx, sandboxStore, runnerReg, cfg)
 
 	// Stopped after the HTTP server has drained, so open streams count until
 	// then; on stop it writes the activity it has collected once more.
