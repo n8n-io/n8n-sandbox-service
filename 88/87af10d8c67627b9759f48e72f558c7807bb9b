@@ -1,0 +1,21 @@
+internal/api/handlers_code_delete_group_test.go
+  s_42a385e7b21a3f::t_f6dfe5453047e2 1-135,139-144,146-395,398-401,403-404,412-427,430-493,547-757,759,761-765
+internal/api/handlers_code_delete_group.go
+  s_42a385e7b21a3f::t_4010b374176070 1-6,8-59,61,63-69,71-77,79-115,117-122,124-127,129-132,145-150,152-169,171,173-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8887af10d8c67627b9759f48e72f558c7807bb9b",
+  "prompts": {},
+  "sessions": {
+    "s_42a385e7b21a3f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7d4cc04f-ece9-4395-ba9c-807dab29ed82",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Lorent Lempereur <lorent.lempereur@n8n.io>"
+    }
+  }
+}
