@@ -13,6 +13,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/runnerctl"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
 type codeIdleSweepStore interface {
@@ -20,9 +21,11 @@ type codeIdleSweepStore interface {
 	ListForIdleCodeDelete(cutoff, fallbackSeconds int64) ([]*store.SandboxRecord, error)
 }
 
-// RunCodeIdleSweeps runs even when general cleanup is off or the API no longer
-// serves code routes. Existing sandboxes can still have explicit timeouts.
+// RunCodeIdleSweeps checks code sandboxes independently of general idle cleanup.
 func (w *IdleSweepWorkers) RunCodeIdleSweeps(ctx context.Context, sandboxStore codeIdleSweepStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, sweepLockDB *sql.DB) {
+	if !cfg.ServesSandboxKind(runnerruntime.KindCode) {
+		return
+	}
 	slog.Info("code idle sweeper enabled",
 		"sweep_interval", cfg.CodeIdleSweepInterval.String(),
 		"idle_delete_safety_buffer", cfg.CodeIdleDeleteSafetyBuffer.String(),

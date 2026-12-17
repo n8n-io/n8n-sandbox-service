@@ -93,7 +93,12 @@ func TestCodeSweepDoesNotWaitForGeneralSweep(t *testing.T) {
 		release := make(chan struct{})
 		defer close(release)
 		counts := &countingSweepStore{releaseGeneral: release}
-		cfg := &config.APIConfig{IdleDeleteAfter: time.Hour, IdleSweepInterval: time.Second, CodeIdleSweepInterval: 15 * time.Second}
+		cfg := &config.APIConfig{
+			SandboxKinds:          generalAndCodeKinds,
+			IdleDeleteAfter:       time.Hour,
+			IdleSweepInterval:     time.Second,
+			CodeIdleSweepInterval: 15 * time.Second,
+		}
 		workers := NewIdleSweepWorkers(cfg)
 		go workers.RunGeneralIdleSweeps(ctx, counts, nil, cfg, nil)
 		go workers.RunCodeIdleSweeps(ctx, counts, nil, cfg, nil, nil)
@@ -105,12 +110,28 @@ func TestCodeSweepDoesNotWaitForGeneralSweep(t *testing.T) {
 	})
 }
 
+func TestCodeSweepSkipsGeneralOnlyAPI(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		cfg := &config.APIConfig{CodeIdleSweepInterval: time.Second}
+		counts := &countingSweepStore{}
+		workers := NewIdleSweepWorkers(cfg)
+		go workers.RunCodeIdleSweeps(ctx, counts, nil, cfg, nil, nil)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if counts.code != 0 {
+			t.Fatalf("general-only API ran %d code sweeps", counts.code)
+		}
+	})
+}
+
 func TestCodeSweepWithoutGeneralCleanup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		counts := &countingSweepStore{}
-		cfg := &config.APIConfig{CodeIdleSweepInterval: 15 * time.Second}
+		cfg := &config.APIConfig{SandboxKinds: generalAndCodeKinds, CodeIdleSweepInterval: 15 * time.Second}
 		workers := NewIdleSweepWorkers(cfg)
 		go workers.RunGeneralIdleSweeps(ctx, counts, nil, cfg, nil)
 		go workers.RunCodeIdleSweeps(ctx, counts, nil, cfg, nil, nil)
