@@ -76,7 +76,7 @@ func (m *Runtime) createWithVolumes(ctx context.Context, sandboxID string, opts 
 			return nil, fmt.Errorf("volume %d: Docker attaches %s volumes, not %s: %w", index, volume.KindTar, vol.Kind, runnerruntime.ErrVolumesUnsupported)
 		}
 	}
-	unlock, err := m.lockSandbox(ctx, sandboxID, false)
+	unlock, err := m.tryLockSandbox(sandboxID)
 	if err != nil {
 		return nil, err
 	}
@@ -116,38 +116,50 @@ type sandboxLock struct {
 	users int
 }
 
-// lockSandbox takes the lock of sandboxID: waiting for it until ctx ends, or
-// refusing at once if it is held.
-func (m *Runtime) lockSandbox(ctx context.Context, sandboxID string, wait bool) (func(), error) {
+// joinSandboxLock counts the caller as a user of the lock of sandboxID.
+// leave ends that use.
+func (m *Runtime) joinSandboxLock(sandboxID string) (lock *sandboxLock, leave func()) {
 	m.mu.Lock()
-	lock := m.sandboxLocks[sandboxID]
+	lock = m.sandboxLocks[sandboxID]
 	if lock == nil {
 		lock = &sandboxLock{held: make(chan struct{}, 1)}
 		m.sandboxLocks[sandboxID] = lock
 	}
 	lock.users++
 	m.mu.Unlock()
-	leave := func() {
+	leave = func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if lock.users--; lock.users == 0 {
 			delete(m.sandboxLocks, sandboxID)
 		}
 	}
-	if wait {
-		select {
-		case lock.held <- struct{}{}:
-		case <-ctx.Done():
-			leave()
-			return nil, ctx.Err()
-		}
-	} else {
-		select {
-		case lock.held <- struct{}{}:
-		default:
-			leave()
-			return nil, fmt.Errorf("sandbox %s is being created or deleted", sandboxID)
-		}
+	return lock, leave
+}
+
+// tryLockSandbox takes the lock of sandboxID, or refuses at once if it is held.
+func (m *Runtime) tryLockSandbox(sandboxID string) (func(), error) {
+	lock, leave := m.joinSandboxLock(sandboxID)
+	select {
+	case lock.held <- struct{}{}:
+	default:
+		leave()
+		return nil, fmt.Errorf("sandbox %s is being created or deleted", sandboxID)
+	}
+	return func() {
+		<-lock.held
+		leave()
+	}, nil
+}
+
+// waitForSandboxLock takes the lock of sandboxID, waiting for it until ctx ends.
+func (m *Runtime) waitForSandboxLock(ctx context.Context, sandboxID string) (func(), error) {
+	lock, leave := m.joinSandboxLock(sandboxID)
+	select {
+	case lock.held <- struct{}{}:
+	case <-ctx.Done():
+		leave()
+		return nil, ctx.Err()
 	}
 	return func() {
 		<-lock.held

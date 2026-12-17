@@ -46,7 +46,7 @@ func checkBridgeNetfilter(paths bridgeNetfilterPaths, ackLoaded bool) (unverifie
 	return false, nil
 }
 
-func checkHostWideBridgeNetfilter(paths bridgeNetfilterPaths, ackLoaded bool) (bool, error) {
+func checkHostWideBridgeNetfilter(paths bridgeNetfilterPaths, ackLoaded bool) (bool, error) { //nolint:revive // ackLoaded is the operator's statement from config, evaluated here.
 	missing := fmt.Errorf("%s does not exist: load the br_netfilter kernel module on the host", paths.callIPTables)
 	contents, err := os.ReadFile(paths.osRelease)
 	if err != nil {

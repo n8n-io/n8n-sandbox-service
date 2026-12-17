@@ -73,18 +73,27 @@ type runnerCordonResponse struct {
 	CordonedBy string `json:"cordoned_by"`
 }
 
+type runnerCordonAction int
+
+const (
+	cordonRunner runnerCordonAction = iota
+	uncordonRunner
+)
+
 // handleSetRunnerCordon serves PUT (cordoned) and DELETE (not cordoned)
 // /admin/runners/{id}/cordon. The runner holds the state; the registry learns
 // it from the heartbeat the runner sends on the change. The cordon's owner is
 // the caller's role: an admin takes any cordon over, a scaler only changes its
 // own.
-func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, cordoned bool) http.HandlerFunc {
+func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, action runnerCordonAction) http.HandlerFunc {
+	cordoned := action == cordonRunner
 	return func(writer http.ResponseWriter, request *http.Request) {
 		if !requireAdminOrScaler(writer, request) {
 			return
 		}
 		caller, _ := authFromContext(request.Context())
 		owner := string(caller.Role)
+		claimant := registry.CordonClaimant{Name: owner, MayTakeOver: caller.Role == roleAdmin}
 		id := request.PathValue("id")
 		run, ok := reg.Get(id)
 		if !ok {
@@ -105,7 +114,7 @@ func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, c
 		// cordon, its heartbeats clear the owner within about 30 s, unless
 		// the runner is cordoned already: then the new owner stays.
 		if cordoned {
-			claimed, err := reg.ClaimCordon(id, owner, caller.Role == roleAdmin)
+			claimed, err := reg.ClaimCordon(id, claimant)
 			if err != nil {
 				slog.ErrorContext(request.Context(), "claim runner cordon", "runner_id", id, "error", err)
 				writeError(writer, http.StatusInternalServerError, "failed to record the cordon owner")
@@ -136,7 +145,7 @@ func handleSetRunnerCordon(reg registry.RunnerRegistry, cfg *config.APIConfig, c
 			return
 		}
 		if !cordoned {
-			released, err := reg.ReleaseCordon(id, owner, caller.Role == roleAdmin)
+			released, err := reg.ReleaseCordon(id, claimant)
 			switch {
 			case err != nil:
 				// The heartbeats that report the uncordon clear the owner too.

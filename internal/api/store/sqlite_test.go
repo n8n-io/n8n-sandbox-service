@@ -18,7 +18,7 @@ func TestSQLiteDSNEnablesForeignKeys(t *testing.T) {
 		t.Fatalf("pragma foreign_keys: %v", err)
 	}
 	if on != 1 {
-		t.Fatalf("foreign_keys: want 1, got %d (dsn=%q)", on, sqliteDSN(":memory:", false))
+		t.Fatalf("foreign_keys: want 1, got %d (dsn=%q)", on, sqliteDSN(":memory:", SQLiteOptions{}))
 	}
 }
 
@@ -38,7 +38,7 @@ func TestSQLiteDSN(t *testing.T) {
 		{path: "file:x.db?mode=rwc", wal: false, want: "file:x.db?mode=rwc&" + rollbackPragmas},
 		{path: "file:x.db?mode=rwc", wal: true, want: "file:x.db?mode=rwc&" + walPragmas},
 	} {
-		if got := sqliteDSN(tc.path, tc.wal); got != tc.want {
+		if got := sqliteDSN(tc.path, SQLiteOptions{WriteAheadLog: tc.wal}); got != tc.want {
 			t.Errorf("sqliteDSN(%q, %v) = %q, want %q", tc.path, tc.wal, got, tc.want)
 		}
 	}
@@ -55,7 +55,7 @@ func TestNewSQLiteFailsWhenJournalModeIsNotApplied(t *testing.T) {
 		{mode: "DELETE", wal: false},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
-			sqlite, err := NewSQLite("file::memory:", tc.wal)
+			sqlite, err := NewSQLite("file::memory:", SQLiteOptions{WriteAheadLog: tc.wal})
 			if err == nil {
 				_ = sqlite.Close()
 				t.Fatalf("NewSQLite succeeded, want %s error", tc.mode)
@@ -68,7 +68,7 @@ func TestNewSQLiteFailsWhenJournalModeIsNotApplied(t *testing.T) {
 }
 
 func TestSQLiteFileWithoutWALUsesRollbackJournal(t *testing.T) {
-	sqlite, err := NewSQLite(filepath.Join(t.TempDir(), "api.db"), false)
+	sqlite, err := NewSQLite(filepath.Join(t.TempDir(), "api.db"), SQLiteOptions{})
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestSQLiteFileWithoutWALUsesRollbackJournal(t *testing.T) {
 
 func TestSQLiteDisablesWALAfterReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api.db")
-	sqlite, err := NewSQLite(path, true)
+	sqlite, err := NewSQLite(path, SQLiteOptions{WriteAheadLog: true})
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestSQLiteDisablesWALAfterReopen(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 
-	sqlite, err = NewSQLite(path, false)
+	sqlite, err = NewSQLite(path, SQLiteOptions{})
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestSQLiteDisablesWALAfterReopen(t *testing.T) {
 }
 
 func TestSQLiteFileUsesWALWithNormalSync(t *testing.T) {
-	sqlite, err := NewSQLite(filepath.Join(t.TempDir(), "api.db"), true)
+	sqlite, err := NewSQLite(filepath.Join(t.TempDir(), "api.db"), SQLiteOptions{WriteAheadLog: true})
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}

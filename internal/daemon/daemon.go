@@ -247,7 +247,7 @@ func NewHandler(cfg ExecConfig) *Handler {
 			path = "/"
 		}
 
-		files, err := HandleFileList(path, request.URL.Query().Get("recursive") == "true", request.URL.Query().Get("extension"))
+		files, err := HandleFileList(path, FileListOptions{Recursive: request.URL.Query().Get("recursive") == "true", Extension: request.URL.Query().Get("extension")})
 		if err != nil {
 			writeError(writer, fileOpStatusCode(err), err.Error())
 			return
@@ -304,7 +304,7 @@ func NewHandler(cfg ExecConfig) *Handler {
 		}
 
 		overwrite := request.URL.Query().Get("overwrite") != "false"
-		if err := HandleFileWrite(path, data, 0, overwrite); err != nil {
+		if err := HandleFileWrite(path, data, 0, FileWriteOptions{Overwrite: overwrite}); err != nil {
 			writeError(writer, fileOpStatusCode(err), err.Error())
 			return
 		}
@@ -353,7 +353,7 @@ func NewHandler(cfg ExecConfig) *Handler {
 			return
 		}
 
-		if err := HandleFileDelete(path, request.URL.Query().Get("recursive") == "true", request.URL.Query().Get("force") == "true"); err != nil {
+		if err := HandleFileDelete(path, FileDeleteOptions{Recursive: request.URL.Query().Get("recursive") == "true", Force: request.URL.Query().Get("force") == "true"}); err != nil {
 			writeError(writer, fileOpStatusCode(err), err.Error())
 			return
 		}
@@ -371,7 +371,7 @@ func NewHandler(cfg ExecConfig) *Handler {
 			return
 		}
 
-		if err := HandleFileCopy(req.Src, req.Dest, req.Recursive, req.Overwrite); err != nil {
+		if err := HandleFileCopy(req.Src, req.Dest, FileCopyOptions{Recursive: req.Recursive, Overwrite: req.Overwrite}); err != nil {
 			writeError(writer, fileOpStatusCode(err), err.Error())
 			return
 		}
@@ -389,7 +389,7 @@ func NewHandler(cfg ExecConfig) *Handler {
 			return
 		}
 
-		if err := HandleFileMove(req.Src, req.Dest, req.Overwrite); err != nil {
+		if err := HandleFileMove(req.Src, req.Dest, FileMoveOptions{Overwrite: req.Overwrite}); err != nil {
 			writeError(writer, fileOpStatusCode(err), err.Error())
 			return
 		}
@@ -403,7 +403,7 @@ func NewHandler(cfg ExecConfig) *Handler {
 			return
 		}
 
-		if err := HandleFileMkdir(path, request.URL.Query().Get("recursive") == "true"); err != nil {
+		if err := HandleFileMkdir(path, FileMkdirOptions{Recursive: request.URL.Query().Get("recursive") == "true"}); err != nil {
 			writeError(writer, fileOpStatusCode(err), err.Error())
 			return
 		}

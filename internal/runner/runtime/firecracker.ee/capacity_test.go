@@ -69,29 +69,34 @@ var noBuild = building(func(context.Context, Config) error {
 })
 
 // resolve runs resolveConfig with a complete snapshot already in place and
-// returns the slot count it set.
-func resolve(meminfo string, set bool, total int32) (int32, error) {
-	rc := &config.Config{CapacityTotal: total, CapacityTotalSet: set}
-	if !set {
-		rc.CapacityTotal = 1000
-	}
+// the capacity left to derive, and returns the slot count it set.
+func resolve(meminfo string) (int32, error) {
+	return resolveCapacity(&config.Config{CapacityTotal: 1000}, meminfo)
+}
+
+// resolveWithCapacityTotal is resolve with total set explicitly.
+func resolveWithCapacityTotal(meminfo string, total int32) (int32, error) {
+	return resolveCapacity(&config.Config{CapacityTotal: total, CapacityTotalSet: true}, meminfo)
+}
+
+func resolveCapacity(rc *config.Config, meminfo string) (int32, error) {
 	_, err := resolveConfig(context.Background(), rc, meminfo, noBuild)
 	return rc.CapacityTotal, err
 }
 
 func TestResolveCapacityDerivesFromHostMemory(t *testing.T) {
 	meminfo := setupCapacityHost(t, 64*gib, 512)
-	if got, err := resolve(meminfo, false, 0); err != nil || got != 106 {
+	if got, err := resolve(meminfo); err != nil || got != 106 {
 		t.Fatalf("got %d, %v; want 106", got, err)
 	}
 }
 
 func TestResolveCapacityExplicitMayOnlyLower(t *testing.T) {
 	meminfo := setupCapacityHost(t, 64*gib, 512)
-	if got, err := resolve(meminfo, true, 100); err != nil || got != 100 {
+	if got, err := resolveWithCapacityTotal(meminfo, 100); err != nil || got != 100 {
 		t.Fatalf("explicit 100: got %d, %v", got, err)
 	}
-	_, err := resolve(meminfo, true, 200)
+	_, err := resolveWithCapacityTotal(meminfo, 200)
 	if err == nil || !strings.Contains(err.Error(), "200") || !strings.Contains(err.Error(), "106") {
 		t.Fatalf("explicit 200: want error naming 200 and 106, got %v", err)
 	}
@@ -128,14 +133,14 @@ func TestResolveCapacityNamesBadInputs(t *testing.T) {
 			if tt.ratio != "" {
 				t.Setenv(memoryRatioEnv, tt.ratio)
 			}
-			if _, err := resolve(meminfo, false, 0); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+			if _, err := resolve(meminfo); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("want error containing %q, got %v", tt.wantErr, err)
 			}
 		})
 	}
 	t.Run("unreadable meminfo", func(t *testing.T) {
 		setupCapacityHost(t, 64*gib, 512)
-		if _, err := resolve(filepath.Join(t.TempDir(), "missing"), false, 0); err == nil || !strings.Contains(err.Error(), "host memory") {
+		if _, err := resolve(filepath.Join(t.TempDir(), "missing")); err == nil || !strings.Contains(err.Error(), "host memory") {
 			t.Fatalf("want a host memory error, got %v", err)
 		}
 	})
@@ -146,11 +151,11 @@ func TestResolveCapacityLimitedByStructuralCeilings(t *testing.T) {
 	perSlot := int64(512<<20 + 64<<20)
 	meminfo := setupCapacityHost(t, (int64(fcnetwork.MaxSlots)+1)*perSlot+4*gib, 512)
 	t.Setenv("SANDBOX_RUNNER_FIRECRACKER_PROXY_PORT_START", "60000")
-	if got, err := resolve(meminfo, false, 0); err != nil || got != 65535-60000+1 {
+	if got, err := resolve(meminfo); err != nil || got != 65535-60000+1 {
 		t.Fatalf("port range: got %d, %v", got, err)
 	}
 	t.Setenv("SANDBOX_RUNNER_FIRECRACKER_PROXY_PORT_START", "1024")
-	if got, err := resolve(meminfo, false, 0); err != nil || int64(got) != fcnetwork.MaxSlots {
+	if got, err := resolve(meminfo); err != nil || int64(got) != fcnetwork.MaxSlots {
 		t.Fatalf("MaxSlots: got %d, %v", got, err)
 	}
 }
@@ -159,7 +164,7 @@ func TestResolveCapacityRatioScalesMemorySlots(t *testing.T) {
 	meminfo := setupCapacityHost(t, 64*gib, 512)
 	t.Setenv(memoryRatioEnv, "1.5")
 	// floor(60 GiB * 1.5 / 576 MiB): scaled before the floor, not after.
-	if got, err := resolve(meminfo, false, 0); err != nil || got != 160 {
+	if got, err := resolve(meminfo); err != nil || got != 160 {
 		t.Fatalf("got %d, %v; want 160", got, err)
 	}
 }
@@ -300,7 +305,7 @@ func TestResolveCapacityRejectsGuestRAMThatOverflows(t *testing.T) {
 	params := testBootParams(defaultConfig())
 	params.MemSizeMiB = int((math.MaxInt64-perVMOverhead)>>20) + 1
 	writeBootParams(t, filepath.Join(dir, bootParamsFileName), params)
-	if _, err := resolve(meminfo, false, 0); err == nil || !strings.Contains(err.Error(), "mem_size_mib") {
+	if _, err := resolve(meminfo); err == nil || !strings.Contains(err.Error(), "mem_size_mib") {
 		t.Fatalf("want an error naming mem_size_mib, got %v", err)
 	}
 }
@@ -310,7 +315,7 @@ func TestResolveCapacityRejectsGuestRAMThatOverflows(t *testing.T) {
 func TestResolveConfigRejectsSnapshotThatDoesNotMatch(t *testing.T) {
 	meminfo := setupCapacityHost(t, 64*gib, 512)
 	t.Setenv("SANDBOX_RUNNER_FIRECRACKER_GUEST_IP", "172.16.0.99")
-	if _, err := resolve(meminfo, false, 0); err == nil || !strings.Contains(err.Error(), "guest_ip") {
+	if _, err := resolve(meminfo); err == nil || !strings.Contains(err.Error(), "guest_ip") {
 		t.Fatalf("want a guest_ip mismatch, got %v", err)
 	}
 }

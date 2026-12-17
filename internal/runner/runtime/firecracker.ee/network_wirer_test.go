@@ -42,16 +42,16 @@ func slotWired(rt *Runtime, slot int) bool {
 	return rt.slots[slot].wired.Load()
 }
 
-func waitSlotWired(t *testing.T, rt *Runtime, slot int, want bool) {
+func waitSlotWired(t *testing.T, rt *Runtime, slot int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if slotWired(rt, slot) == want {
+		if slotWired(rt, slot) {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("slot %d wired = %v, want %v", slot, !want, want)
+	t.Fatalf("slot %d wired = false, want true", slot)
 }
 
 // The whole point of the wirer: a free slot is built before any sandbox needs it,
@@ -70,8 +70,8 @@ func TestWirerBuildsFreeSlotsAndActivationSkipsTheBuild(t *testing.T) {
 	ctx := t.Context()
 	go rt.wireSlots(ctx)
 
-	waitSlotWired(t, rt, 0, true)
-	waitSlotWired(t, rt, 2, true)
+	waitSlotWired(t, rt, 0)
+	waitSlotWired(t, rt, 2)
 	if slotWired(rt, 1) {
 		t.Fatal("wirer built an occupied slot")
 	}
@@ -110,8 +110,8 @@ func TestBlockedEgressIsAppliedByActivationNotTheWirer(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go rt.wireSlots(ctx)
-	waitSlotWired(t, rt, 0, true)
-	waitSlotWired(t, rt, 1, true)
+	waitSlotWired(t, rt, 0)
+	waitSlotWired(t, rt, 1)
 	cancel()
 	const blockRule = "-I FORWARD 1 -i 'fc-tap-0' -j DROP"
 	if drops := log.matching(blockRule); len(drops) != 0 {
@@ -155,7 +155,7 @@ func TestWirerRebuildsASlotAfterItsSandboxIsReleased(t *testing.T) {
 
 	ctx := t.Context()
 	go rt.wireSlots(ctx)
-	waitSlotWired(t, rt, 0, true)
+	waitSlotWired(t, rt, 0)
 
 	const sandboxID = "sandbox-id-123456"
 	if _, err := rt.CreateSandbox(context.Background(), sandboxID, nil); err != nil {
@@ -165,7 +165,7 @@ func TestWirerRebuildsASlotAfterItsSandboxIsReleased(t *testing.T) {
 		t.Fatalf("DeleteSandbox() failed: %v", err)
 	}
 
-	waitSlotWired(t, rt, 0, true)
+	waitSlotWired(t, rt, 0)
 	if builds := log.matching("ip netns add"); len(builds) != 2 {
 		t.Fatalf("network builds = %d, want the startup build and one rebuild after the delete", len(builds))
 	}
@@ -388,9 +388,9 @@ func TestShutdownClearsPreWiredFreeSlots(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go rt.wireSlots(ctx)
-	waitSlotWired(t, rt, 0, true)
-	waitSlotWired(t, rt, 1, true)
-	waitSlotWired(t, rt, 2, true)
+	waitSlotWired(t, rt, 0)
+	waitSlotWired(t, rt, 1)
+	waitSlotWired(t, rt, 2)
 	cancel()
 
 	// A sandbox whose delete failed keeps its slot and is no longer tracked.

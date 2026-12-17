@@ -34,7 +34,7 @@ func New(heartbeatGrace time.Duration) *MemoryRegistry {
 	return NewMemory(heartbeatGrace)
 }
 
-func (r *MemoryRegistry) Upsert(id, httpBaseURL, controlGRPCAddr string, healthy, cordoned bool, capTotal, capUsed, capStopped int32) {
+func (r *MemoryRegistry) Upsert(id, httpBaseURL, controlGRPCAddr string, healthy, cordoned bool, capTotal, capUsed, capStopped int32) { //nolint:revive // cordoned is the state the runner reports, stored as it is.
 	if id == "" || httpBaseURL == "" {
 		return
 	}
@@ -69,20 +69,20 @@ func (r *MemoryRegistry) Upsert(id, httpBaseURL, controlGRPCAddr string, healthy
 	delete(r.removedAt, id)
 }
 
-func (r *MemoryRegistry) ClaimCordon(id, owner string, takeOver bool) (bool, error) {
+func (r *MemoryRegistry) ClaimCordon(id string, claimant CordonClaimant) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	run, ok := r.runners[id]
 	if !ok {
 		return false, nil
 	}
-	held := run.CordonedBy == owner
-	if !takeOver && !held && (run.CordonedBy != "" || run.Cordoned) {
+	held := run.CordonedBy == claimant.Name
+	if !claimant.MayTakeOver && !held && (run.CordonedBy != "" || run.Cordoned) {
 		return false, nil
 	}
 	// A copy: Get hands out the stored pointer, which callers read unlocked.
 	claimed := *run
-	claimed.CordonedBy = owner
+	claimed.CordonedBy = claimant.Name
 	if !held || claimed.CordonedAt.IsZero() {
 		claimed.CordonedAt = time.Now()
 	}
@@ -90,14 +90,14 @@ func (r *MemoryRegistry) ClaimCordon(id, owner string, takeOver bool) (bool, err
 	return true, nil
 }
 
-func (r *MemoryRegistry) ReleaseCordon(id, owner string, takeOver bool) (bool, error) {
+func (r *MemoryRegistry) ReleaseCordon(id string, claimant CordonClaimant) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	run, ok := r.runners[id]
 	if !ok {
 		return true, nil
 	}
-	if !takeOver && run.CordonedBy != "" && run.CordonedBy != owner {
+	if !claimant.MayTakeOver && run.CordonedBy != "" && run.CordonedBy != claimant.Name {
 		return false, nil
 	}
 	released := *run
