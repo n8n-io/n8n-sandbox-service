@@ -16,6 +16,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/runnerctl"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/metrics"
 )
 
 // codeDrainRetryPause is the time between a try that failed and the next try
@@ -36,18 +37,34 @@ type CodeDrainer struct {
 	store    codeSandboxStore
 	registry registry.RunnerRegistry
 	config   *config.APIConfig
+	metrics  *metrics.APIRecorder
 	// deleteSlots bounds the deletes that run at the same time.
 	deleteSlots *semaphore.Weighted
 }
 
 // NewCodeDrainer returns a drainer whose jobs end when ctx ends.
-func NewCodeDrainer(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig) *CodeDrainer {
+func NewCodeDrainer(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder) *CodeDrainer {
 	return &CodeDrainer{
 		ctx:         ctx,
 		store:       sandboxStore,
 		registry:    reg,
 		config:      cfg,
+		metrics:     mrec,
 		deleteSlots: semaphore.NewWeighted(config.CodeDrainDeleteConcurrency),
+	}
+}
+
+// CountDrainingCodeSandboxes returns a function that returns the number of
+// code sandboxes that are draining in sandboxStore. After a store error, the
+// function logs a warning and returns 0.
+func CountDrainingCodeSandboxes(sandboxStore store.SandboxStore) func() float64 {
+	return func() float64 {
+		count, err := sandboxStore.Count(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, Draining: true})
+		if err != nil {
+			slog.Warn("metrics: count draining code sandboxes", "error", err)
+			return 0
+		}
+		return float64(count)
 	}
 }
 
@@ -108,7 +125,7 @@ func wholeSeconds(duration time.Duration) uint32 {
 // that call tells that no other delete is in progress. The wait for a delete
 // slot, the wait for the lock and the delete get runnerLifecycleBudget
 // together. It returns false if the delete failed or did not start. drained
-// tells whether the runner stopped no task, for the log.
+// tells whether the runner stopped no task, for the log and the metric.
 func (d *CodeDrainer) deleteRemoved(rec *store.SandboxRecord, drained bool) bool {
 	ctx, cancel := context.WithTimeout(d.ctx, runnerLifecycleBudget)
 	defer cancel()
@@ -120,8 +137,9 @@ func (d *CodeDrainer) deleteRemoved(rec *store.SandboxRecord, drained bool) bool
 	if err != nil && d.ctx.Err() == nil {
 		slog.Error("delete drained code sandbox failed", "sandbox_id", rec.ID, "runner_id", rec.RunnerID, "error", err)
 	}
-	if deleted {
+	if deleted != nil {
 		logSandboxDeleted(rec.ID, rec.RunnerID, drainEndReason(drained))
+		d.metrics.ObserveCodeDrainEnded(drainOutcome(drained).metricResult())
 	}
 	return err == nil
 }
@@ -132,6 +150,16 @@ func drainEndReason(drained bool) string {
 		return "drained"
 	}
 	return "drain_timeout"
+}
+
+// drainOutcome is true when the runner stopped no task.
+type drainOutcome bool
+
+func (d drainOutcome) metricResult() string {
+	if d {
+		return metrics.CodeDrainResultDrained
+	}
+	return metrics.CodeDrainResultTimeout
 }
 
 // pause waits for duration or until ctx ends.

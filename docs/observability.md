@@ -226,6 +226,28 @@ Related series:
   create: `create sandbox failed: runner control create` or
   `create sandbox failed: runner did not apply the requested volumes`. Check
   that `SANDBOX_API_VOLUME_BUILD` matches the runners.
+- `sandbox_code_sandbox_drains_started_total` — code sandboxes that a
+  [`DELETE /code/sandbox-groups/{group}`](API.md#delete-codesandbox-groupsgroup)
+  with a grace period made draining. A repeated request adds nothing, and a
+  request that fails adds nothing.
+- `sandbox_code_sandbox_drains_ended_total{result}` — draining code sandboxes
+  that the API deleted: `drained` (the code drainer, after the runner answered
+  that its removal stopped no task), `timeout` (the code drainer, after the
+  runner removed the sandbox at the end of the grace period, or the drain
+  timeout sweep) or `other` (a client delete with no grace period, a create by
+  name that deletes the sandbox as idle, or the idle sweeper). Each of these
+  deletes holds the sandbox lock, so a sandbox counts one time. The result is
+  what the API saw. The runner also answers that it stopped no task for a
+  sandbox that it no longer has, and the sweep counts `timeout` for a sandbox
+  whose tasks ended while no drain job ran, for example after an API restart.
+  A sandbox does not count when a task output or task `DELETE` request finds
+  that the runner no longer has it, and the API then removes its record.
+  It does not count either when a delete with a grace period makes it
+  draining while another delete of it is in progress: that delete read the
+  sandbox before, and counts nothing.
+- `sandbox_code_sandboxes_draining` — draining code sandboxes in the API
+  store now. Each API replica reports the number for all replicas, so read it
+  with `max`, not `sum`.
 - `sandbox_container_operation_duration_seconds{operation}` — the totals the
   steps add up to, a recovery's under `operation="recover"` like its steps.
 - `sandbox_http_request_duration_seconds{role,route,method}` — end-to-end per

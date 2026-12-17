@@ -755,9 +755,9 @@ func TestDeleteCodeSandboxGroupWithoutADrainerLeavesTheSandboxToTheSweep(t *test
 	}
 	assertDraining(t, sandboxStore, true, id)
 	deadline := time.Unix(mustGet(t, sandboxStore, id).DrainDeadline, 0)
-	sweepCodeDrainTimeouts(context.Background(), sandboxStore, reg, cfg, runnerControlTLS(cfg), deadline.Add(-time.Second))
+	sweepCodeDrainTimeouts(context.Background(), sandboxStore, reg, cfg, runnerControlTLS(cfg), nil, deadline.Add(-time.Second))
 	assertDraining(t, sandboxStore, true, id)
-	sweepCodeDrainTimeouts(context.Background(), sandboxStore, reg, cfg, runnerControlTLS(cfg), deadline)
+	sweepCodeDrainTimeouts(context.Background(), sandboxStore, reg, cfg, runnerControlTLS(cfg), nil, deadline)
 	assertGone(t, sandboxStore, id)
 	if drains := runner.drains(); len(drains) != 0 {
 		t.Fatalf("runner deletes with a grace period = %+v, want none", drains)

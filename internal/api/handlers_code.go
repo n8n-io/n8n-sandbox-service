@@ -416,7 +416,7 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 	if existing != nil {
 		// Past its idle window the sandbox is as good as gone, and its name
 		// would keep pointing to it until the sweeper ran.
-		if err := deleteIdleCodeSandbox(ctx, sandboxStore, reg, cfg, existing); err != nil {
+		if err := deleteIdleCodeSandbox(ctx, sandboxStore, reg, cfg, mrec, existing); err != nil {
 			return nil, err
 		}
 	}
@@ -572,13 +572,14 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 
 // deleteIdleCodeSandbox deletes found, a code sandbox past its idle window,
 // unless it has been deleted or become active since.
-func deleteIdleCodeSandbox(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, found *store.SandboxRecord) error {
+func deleteIdleCodeSandbox(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, found *store.SandboxRecord) error {
 	ctx, cancel := context.WithTimeout(ctx, runnerCreateBudget)
 	defer cancel()
-	_, err := deleteCodeSandbox(ctx, sandboxStore, reg, cfg, found.ID, func(rec *store.SandboxRecord) bool {
+	deleted, err := deleteCodeSandbox(ctx, sandboxStore, reg, cfg, found.ID, func(rec *store.SandboxRecord) bool {
 		return rec.TenantID == found.TenantID && rec.Name == found.Name &&
 			isPastIdleDeleteWindow(rec, cfg, time.Now().Unix())
 	})
+	observeDrainEndedByOtherDelete(mrec, deleted)
 	var runnerErr *codeRunnerDeleteError
 	if errors.As(err, &runnerErr) {
 		return &codeCreateError{code: http.StatusBadGateway, msg: "failed to delete idle sandbox: " + runnerErr.err.Error()}

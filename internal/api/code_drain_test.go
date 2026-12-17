@@ -22,6 +22,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/grpc/pb"
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/metrics"
 )
 
 func shrinkCodeDrainRetryPause(t *testing.T, pause time.Duration) {
@@ -39,7 +40,7 @@ func newTestCodeDrainer(t *testing.T) (*CodeDrainer, store.SandboxStore, context
 	sandboxStore := newSweepStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	return NewCodeDrainer(ctx, sandboxStore, registry.New(45*time.Second), idleSweepConfig()), sandboxStore, cancel
+	return NewCodeDrainer(ctx, sandboxStore, registry.New(45*time.Second), idleSweepConfig(), metrics.NewAPIRecorder(true)), sandboxStore, cancel
 }
 
 // seedDrainingSandbox saves a code sandbox that drains until drainDeadline,
@@ -376,7 +377,7 @@ func TestCodeDrainerCallsNoRunnerWithoutItsRunnerTLSFiles(t *testing.T) {
 	sandboxStore := newSweepStore(t)
 	cfg := idleSweepConfig()
 	cfg.RunnerControlGRPCClientCAFile, cfg.RunnerControlGRPCClientCertFile, cfg.RunnerControlGRPCClientKeyFile = "", "", ""
-	drainer := NewCodeDrainer(t.Context(), sandboxStore, registry.New(45*time.Second), cfg)
+	drainer := NewCodeDrainer(t.Context(), sandboxStore, registry.New(45*time.Second), cfg, nil)
 	rec := seedDrainingSandbox(t, sandboxStore, runner.controlAddr, inAMinute())
 
 	if _, ok := drainer.removeAfterGracePeriod(rec, time.Minute); ok {
@@ -657,8 +658,8 @@ func TestCodeDrainJobEndsAfterADeleteWithNoGracePeriod(t *testing.T) {
 	ended := startJob(drainer, rec)
 	waitFor(t, "the job to wait for the tasks", func() bool { return len(runner.drains()) == 1 })
 	deleted, err := deleteCodeSandbox(context.Background(), sandboxStore, drainer.registry, drainer.config, rec.ID, func(*store.SandboxRecord) bool { return true })
-	if err != nil || !deleted {
-		t.Fatalf("delete with no grace period = %t, %v; want a delete", deleted, err)
+	if err != nil || deleted == nil {
+		t.Fatalf("delete with no grace period = %v, %v; want a delete", deleted, err)
 	}
 	close(sandboxGone)
 
@@ -726,7 +727,7 @@ func TestCodeDrainSweepDeletesTheRecordThatAStoppedJobLeft(t *testing.T) {
 		t.Fatal("record deleted by a job whose pod stopped, want it kept")
 	}
 
-	sweepCodeDrainTimeouts(context.Background(), sandboxStore, drainer.registry, drainer.config, runnerControlTLS(drainer.config), deadline)
+	sweepCodeDrainTimeouts(context.Background(), sandboxStore, drainer.registry, drainer.config, runnerControlTLS(drainer.config), nil, deadline)
 
 	if rec := mustGet(t, sandboxStore, rec.ID); rec != nil {
 		t.Fatalf("record still present after the sweep: %+v", rec)

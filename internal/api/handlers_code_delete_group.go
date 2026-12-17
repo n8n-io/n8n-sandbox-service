@@ -57,9 +57,9 @@ func handleDeleteCodeSandboxGroup(sandboxStore codeGroupStore, reg registry.Runn
 			return
 		}
 		if gracePeriod > 0 {
-			success = drainCodeSandboxGroup(writer, request, sandboxStore, drainer, tenantID, group, gracePeriod)
+			success = drainCodeSandboxGroup(writer, request, sandboxStore, drainer, mrec, tenantID, group, gracePeriod)
 		} else {
-			success = deleteCodeSandboxGroup(writer, request, sandboxStore, reg, cfg, tenantID, group)
+			success = deleteCodeSandboxGroup(writer, request, sandboxStore, reg, cfg, mrec, tenantID, group)
 		}
 	}
 }
@@ -67,7 +67,7 @@ func handleDeleteCodeSandboxGroup(sandboxStore codeGroupStore, reg registry.Runn
 // drainCodeSandboxGroup makes the code sandboxes of the tenant that have the
 // group draining for gracePeriod, starts their drain jobs and answers 202. It
 // does not wait for their tasks. It reports whether it answered 202.
-func drainCodeSandboxGroup(writer http.ResponseWriter, request *http.Request, sandboxStore codeGroupStore, drainer *CodeDrainer, tenantID, group string, gracePeriod time.Duration) bool {
+func drainCodeSandboxGroup(writer http.ResponseWriter, request *http.Request, sandboxStore codeGroupStore, drainer *CodeDrainer, mrec *metrics.APIRecorder, tenantID, group string, gracePeriod time.Duration) bool {
 	records, err := makeGroupDraining(request.Context(), sandboxStore, tenantID, group, gracePeriod)
 	if err != nil {
 		slog.ErrorContext(request.Context(), "drain code sandbox group failed", "error", err)
@@ -75,6 +75,7 @@ func drainCodeSandboxGroup(writer http.ResponseWriter, request *http.Request, sa
 		return false
 	}
 	obs.FieldsFrom(request.Context()).Add("sandbox_ids", sandboxIDs(records))
+	mrec.ObserveCodeDrainsStarted(len(records))
 	startDrainJobs(drainer, records)
 	writer.WriteHeader(http.StatusAccepted)
 	return true
@@ -112,14 +113,14 @@ func sandboxIDs(records []*store.SandboxRecord) []string {
 // deleteCodeSandboxGroup deletes the code sandboxes of the tenant that have
 // the group, draining ones too, stops all their tasks and answers 204. It
 // reports whether it answered 204.
-func deleteCodeSandboxGroup(writer http.ResponseWriter, request *http.Request, sandboxStore codeGroupStore, reg registry.RunnerRegistry, cfg *config.APIConfig, tenantID, group string) bool {
+func deleteCodeSandboxGroup(writer http.ResponseWriter, request *http.Request, sandboxStore codeGroupStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, tenantID, group string) bool {
 	recs, err := sandboxStore.ListCodeSandboxesByGroup(tenantID, group)
 	if err != nil {
 		slog.ErrorContext(request.Context(), "list code sandboxes of the group failed", "error", err)
 		writeError(writer, http.StatusInternalServerError, "failed to list the sandboxes of the group")
 		return false
 	}
-	deletedIDs, err := deleteEachCodeSandbox(request.Context(), sandboxStore, reg, cfg, recs, func(rec *store.SandboxRecord) bool {
+	deletedIDs, err := deleteEachCodeSandbox(request.Context(), sandboxStore, reg, cfg, mrec, recs, func(rec *store.SandboxRecord) bool {
 		return rec.TenantID == tenantID && rec.Group == group
 	})
 	obs.FieldsFrom(request.Context()).Add("sandbox_ids", deletedIDs)
@@ -147,7 +148,7 @@ func writeCodeGroupDeleteError(writer http.ResponseWriter, err error) {
 // its record is read again under the sandbox lock. It tries each sandbox even
 // when one fails, so a retry has less left to do. It returns the ids of the
 // sandboxes that it deleted, and the first failure.
-func deleteEachCodeSandbox(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, recs []*store.SandboxRecord, shouldDelete func(*store.SandboxRecord) bool) (deletedIDs []string, firstErr error) {
+func deleteEachCodeSandbox(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, recs []*store.SandboxRecord, shouldDelete func(*store.SandboxRecord) bool) (deletedIDs []string, firstErr error) {
 	for _, found := range recs {
 		if err := ctx.Err(); err != nil {
 			// The client has gone. The deletes that started are done. Do
@@ -166,8 +167,9 @@ func deleteEachCodeSandbox(ctx context.Context, sandboxStore codeSandboxStore, r
 			}
 			continue
 		}
-		if deleted {
+		if deleted != nil {
 			deletedIDs = append(deletedIDs, found.ID)
+			observeDrainEndedByOtherDelete(mrec, deleted)
 		}
 	}
 	return deletedIDs, firstErr
