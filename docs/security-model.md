@@ -83,6 +83,10 @@ Authorization runs on every sandbox request through `canAccessSandbox` in
 - Delete of code sandboxes by name looks up the name in the caller's tenant
   only. An admin key uses `__admin__`, so it cannot delete the sandboxes of a
   tenant by name.
+- Delete of code sandboxes by group selects the sandboxes by the caller's
+  tenant and the group in each store statement. An admin key uses `__admin__`,
+  so it cannot delete the sandboxes of a tenant by group. The answer is the
+  same whether the group has sandboxes or not.
 - List is scoped at the query level. It always filters by the route's kind.
   A tenant key lists only its own sandboxes; an admin key lists every tenant's
   unless it narrows the listing with the `tenant_id` query parameter. That
@@ -721,6 +725,7 @@ The boundaries above are covered by tests rather than asserted on paper.
 | Boundary | Tests |
 | --- | --- |
 | Cross-tenant read, list, delete, exec, files | [internal/api/handlers_tenants_test.go](../internal/api/handlers_tenants_test.go), [internal/api/handlers_proxy_tenant_test.go](../internal/api/handlers_proxy_tenant_test.go), [e2e/tests/sandbox-api.spec.ts](../e2e/tests/sandbox-api.spec.ts) |
+| Code sandbox deletes by group: only the sandboxes of the caller's tenant | [internal/api/handlers_code_delete_group_test.go](../internal/api/handlers_code_delete_group_test.go), [internal/api/store/sandboxes_test.go](../internal/api/store/sandboxes_test.go), [internal/api/store/postgres_integration_test.go](../internal/api/store/postgres_integration_test.go) |
 | Client-supplied ID conflicts | [internal/api/handlers_create_sandbox_test.go](../internal/api/handlers_create_sandbox_test.go) |
 | Tenant quota under concurrent creates, on one API pod and on two | [internal/api/handlers_create_sandbox_test.go](../internal/api/handlers_create_sandbox_test.go), [internal/api/tenant_quota_test.go](../internal/api/tenant_quota_test.go), [internal/api/store/tenants_test.go](../internal/api/store/tenants_test.go), [internal/api/store/postgres_integration_test.go](../internal/api/store/postgres_integration_test.go), [e2e/tests/sandbox-api.spec.ts](../e2e/tests/sandbox-api.spec.ts), [e2e/tests/multi-pod-api.spec.ts](../e2e/tests/multi-pod-api.spec.ts) |
 | Admin route gating and key revocation | [internal/api/handlers_tenants_test.go](../internal/api/handlers_tenants_test.go) |

@@ -233,6 +233,10 @@ type SandboxStore interface {
 	// ListCodeSandboxesByName returns all code sandboxes of the tenant that
 	// have the name, draining or not, oldest first.
 	ListCodeSandboxesByName(tenantID, name string) ([]*SandboxRecord, error)
+	// ListCodeSandboxesByGroup returns all code sandboxes of the tenant that
+	// have the group, draining or not, oldest first. The empty group selects
+	// no sandbox.
+	ListCodeSandboxesByGroup(tenantID, group string) ([]*SandboxRecord, error)
 	// SetCodeSandboxGroupsDraining sets draining_since to drainingSince and
 	// drain_deadline to drainDeadline, both in Unix seconds, on the code
 	// sandboxes of the tenant that have one of groups and are not draining,

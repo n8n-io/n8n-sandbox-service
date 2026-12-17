@@ -142,7 +142,8 @@ func main() {
 		go sharedVolumeService.RunSweeps(publishCtx)
 	}
 
-	handler, err := api.NewGatewayRouter(sandboxStore, cfg, runnerReg, mrec, activity, api.WithSharedVolumes(sharedVolumeService))
+	codeDrainer := api.NewCodeDrainer(sweepCtx, sandboxStore, runnerReg, cfg)
+	handler, err := api.NewGatewayRouter(sandboxStore, cfg, runnerReg, mrec, activity, api.WithSharedVolumes(sharedVolumeService), api.WithCodeDrainer(codeDrainer))
 	if err != nil {
 		slog.Error("failed to create api router", "error", err)
 		os.Exit(1)

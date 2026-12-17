@@ -912,7 +912,7 @@ Return the current code sandbox of a name, or create one. The client picks the n
 **Request body fields:**
 
 - `name` (required) — 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and `-`, not only dots. A name points to at most one current sandbox per tenant. Other tenants can use the same name.
-- `group` (optional) — follows the rule of `name`. Left out or empty means no group. The service stores the group, but does not use it yet.
+- `group` (optional) — follows the rule of `name`. Left out or empty means no group. [`DELETE /code/sandbox-groups/{group}`](#delete-codesandbox-groupsgroup) deletes the sandboxes of a group.
 - `runtime` (required) — `n8n-js` or `n8n-python`.
 - `runtimeVersion` (required) — up to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `+` and `-`. The last character is a letter or a digit.
 - `maxConcurrency` (required) — number of lanes, greater than `0` and at most `SANDBOX_API_CODE_MAX_CONCURRENCY`. A lane runs one task at a time.
@@ -1046,6 +1046,31 @@ Delete all code sandboxes of a name in the caller's tenant: the current sandbox 
 
 ```bash
 curl -X DELETE http://localhost:8080/code/sandboxes/names/scope-1 \
+  -H "X-Api-Key: YOUR_API_KEY"
+```
+
+### DELETE /code/sandbox-groups/{group}
+
+Delete all code sandboxes of a group in the caller's tenant, at once or after a grace period. With an admin key, the tenant is `__admin__`. A group with no sandbox is not an error. A sandbox with no group is in no group.
+
+**Path Parameters:**
+- `group` — The `group` of the creates. It follows the rule of `name`
+
+**Query Parameters:**
+- `gracePeriodSeconds` (optional) — the time that the running tasks get to finish: a whole number from `0` to `1800` (30 minutes), in decimal digits only. Left out means `0`. An empty value, a parameter given two times and any other query parameter return `400`, so a mistake in the query does not delete at once
+
+With `0`, the service deletes the sandboxes before it answers, draining ones too. This stops all their tasks.
+
+Above `0`, the service makes the sandboxes draining and answers at once. A draining sandbox no longer holds its name, so the next create of the name makes a new sandbox. It takes no new task (`410`). Its running tasks finish, and their output files stay until a task `DELETE` or until they expire. Then the service deletes the sandbox. If the grace period ends first, the service deletes the sandbox then, and this stops its tasks. A sandbox that is already draining keeps its first grace period. A delete with `0`, by group, by id or by name, deletes a draining sandbox at once. A draining sandbox counts toward the tenant's `max_sandboxes` quota until it is deleted.
+
+**Response:** `204 No Content` with `0`, when the sandboxes are deleted. `202 Accepted` with no body above `0`, when the sandboxes are draining. That response does not wait for their tasks.
+
+**Errors:** `400` invalid group or query, `401` missing or unknown API key, `403` provisioner or scaler key, `500` the service could not list the sandboxes, make them draining or delete one (retry), `502` the runner did not delete one or more sandboxes (the service tries all of them; the ones not deleted stay, retry)
+
+**Example:**
+
+```bash
+curl -X DELETE "http://localhost:8080/code/sandbox-groups/abc:e:42?gracePeriodSeconds=300" \
   -H "X-Api-Key: YOUR_API_KEY"
 ```
 

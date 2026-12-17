@@ -172,6 +172,13 @@ func (s *SQLiteStore) ListCodeSandboxesByName(tenantID, name string) ([]*Sandbox
 	return s.querySandboxRecords(query, tenantID, name)
 }
 
+func (s *SQLiteStore) ListCodeSandboxesByGroup(tenantID, group string) ([]*SandboxRecord, error) {
+	query := `SELECT ` + sqliteSandboxCols + ` FROM sandboxes
+		WHERE tenant_id = ? AND kind = 'code' AND group_key <> '' AND group_key = ?
+		ORDER BY created_at, id`
+	return s.querySandboxRecords(query, tenantID, group)
+}
+
 func (s *SQLiteStore) SetCodeSandboxGroupsDraining(ctx context.Context, tenantID string, groups []string, drainingSince, drainDeadline int64) ([]*SandboxRecord, error) {
 	if err := checkDrainTimes(drainingSince, drainDeadline); err != nil {
 		return nil, err

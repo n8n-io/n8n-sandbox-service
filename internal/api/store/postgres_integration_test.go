@@ -243,6 +243,10 @@ func TestPostgresCodeSandboxNames(t *testing.T) {
 	testCodeSandboxNames(t, openTestPostgresStore(t), uuid.New().String(), uuid.New().String())
 }
 
+func TestPostgresListCodeSandboxesByGroup(t *testing.T) {
+	testListCodeSandboxesByGroup(t, openTestPostgresStore(t), uuid.New().String(), uuid.New().String())
+}
+
 func TestPostgresSetCodeSandboxGroupsDraining(t *testing.T) {
 	testSetCodeSandboxGroupsDraining(t, openTestPostgresStore(t), uuid.New().String(), uuid.New().String())
 }
