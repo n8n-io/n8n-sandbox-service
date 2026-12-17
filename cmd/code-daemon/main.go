@@ -30,6 +30,11 @@ func main() {
 		slog.Error("load code daemon config", "error", err)
 		os.Exit(1)
 	}
+	// In a Firecracker guest the daemon is init and starts without the runtime
+	// volume, so the registry is read after the runner mounts it.
+	if os.Getpid() == 1 && os.Geteuid() == 0 {
+		codedaemon.RunInGuest(cfg)
+	}
 	if err := cfg.LoadRuntime(); err != nil {
 		slog.Error("load code runtime", "error", err)
 		os.Exit(1)

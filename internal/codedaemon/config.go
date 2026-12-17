@@ -91,7 +91,7 @@ func (cfg *Config) LoadRuntime() error {
 	if err := os.MkdirAll(workDir, 0o700); err != nil {
 		return err
 	}
-	data, err := os.ReadFile(envOr("CODE_DAEMON_RUNTIMES_FILE", "/etc/code-runtime/runtimes.json"))
+	data, err := os.ReadFile(envOr("CODE_DAEMON_RUNTIMES_FILE", filepath.Join(codetask.RuntimeMountPath, "runtimes.json")))
 	if err != nil {
 		return err
 	}

@@ -456,7 +456,8 @@ nothing from the answer but its shape: a bounded body, parsed strictly, naming
 exactly the drives it asked for, once each, with allowlisted reasons; no text
 from the guest reaches its logs, metrics or errors. Neither the API nor the
 runner proxies the route. On Docker the daemon starts as uid 1000 and answers
-it with `501`.
+it with `501`. The code daemon of a code guest works the same way, and loads
+its runtime from the mounted volume only after the request.
 
 Before it serves anything, the guest daemon mounts what Docker gives a
 container, since nothing else in the guest would: `proc` on `/proc`, `sysfs`
