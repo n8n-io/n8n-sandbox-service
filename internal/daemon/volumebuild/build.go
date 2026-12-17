@@ -18,12 +18,14 @@ import (
 // the sandbox image already has.
 const mountPoint = "/mnt"
 
-// ErrNotInit refuses build mode to anything but the init of a builder microVM.
-var ErrNotInit = errors.New("volume build mode runs only as PID 1 and root")
+// ErrNotInit refuses build mode to anything but the init of a builder microVM,
+// or the process its init (tini) starts.
+var ErrNotInit = errors.New("volume build mode runs only as root, as PID 1 or its child")
 
 // Sys is the system calls and tools a Builder uses; tests fake it.
 type Sys interface {
 	Pid() int
+	Ppid() int
 	Euid() int
 	// Tar opens the first length bytes of device, or fails if it is shorter.
 	Tar(device string, length int64) (io.ReadCloser, error)
@@ -64,12 +66,12 @@ func New(sys Sys) *Builder {
 	}
 }
 
-// Run is build mode. Unless the process is PID 1 and root, it returns
-// ErrNotInit and has touched nothing. Otherwise it builds the image, records
+// Run is build mode. Unless the process is root and PID 1 or a child of PID 1,
+// it returns ErrNotInit and has touched nothing. Otherwise it builds the image, records
 // the outcome on the status drive whatever it is, and reboots; it then returns
 // only if the reboot failed. paramsErr is ParamsFromEnv's error.
 func (b *Builder) Run(params Params, paramsErr error) error {
-	if b.sys.Pid() != 1 || b.sys.Euid() != 0 {
+	if (b.sys.Pid() != 1 && b.sys.Ppid() != 1) || b.sys.Euid() != 0 {
 		return ErrNotInit
 	}
 	status := b.build(params, paramsErr)
@@ -92,7 +94,7 @@ func (b *Builder) Run(params Params, paramsErr error) error {
 
 func (b *Builder) build(params Params, paramsErr error) (status Status) {
 	status = Status{Version: statusVersion, Result: ResultFailed}
-	// A panic would end PID 1, and the microVM, without a status record.
+	// A panic would end the daemon, and the microVM, without a status record.
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			slog.Error("volume build panicked", "panic", recovered, "stack", string(debug.Stack()))

@@ -29,6 +29,7 @@ func System() Sys {
 type linuxSys struct{}
 
 func (linuxSys) Pid() int  { return os.Getpid() }
+func (linuxSys) Ppid() int { return os.Getppid() }
 func (linuxSys) Euid() int { return os.Geteuid() }
 
 func (linuxSys) Tar(device string, length int64) (io.ReadCloser, error) {
