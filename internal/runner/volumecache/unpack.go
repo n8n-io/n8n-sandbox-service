@@ -1,3 +1,7 @@
+// Unpack a tar volume into a directory tree in the cache. Enforce the counts
+// supplied by the API while extracting, then give the tree safe modes and
+// measure its disk use.
+
 package volumecache
 
 import (
@@ -72,7 +76,7 @@ func (c *Cache) reportUnpack(ctx context.Context, key Key, tree room, dur time.D
 // dest once it is complete. A failure leaves nothing behind; a crash leaves a
 // dot file, which the startup wipe removes.
 func unpackTree(ctx context.Context, cacheDir string, counts volume.TarCounts, tarPath, dest string) (room, error) {
-	tarFile, err := os.Open(tarPath)
+	tarFile, err := os.Open(tarPath) //nolint:gosec // tarPath is a temporary file that the cache downloaded into its own directory.
 	if err != nil {
 		return room{}, err
 	}

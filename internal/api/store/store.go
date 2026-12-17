@@ -1,4 +1,5 @@
-// Package store provides persistent storage for sandbox records (SQLite or Postgres).
+// Package store provides persistent storage for sandboxes, tenants, API keys and shared volumes
+// (SQLite or Postgres).
 package store
 
 import (
@@ -211,8 +212,8 @@ type SandboxStore interface {
 	Count(filter SandboxFilter) (int64, error)
 	UpdateStatus(id, status string) error
 	Delete(id string) error
-	// RecordActivity sets each sandbox in lastActiveAt (id to unix seconds),
-	// whatever its kind, running and moves its last_active_at forward to that
+	// RecordActivity marks each sandbox in lastActiveAt (id to unix seconds),
+	// whatever its kind, as running and moves its last_active_at forward to that
 	// time, never back, in one statement. Ids without a row are skipped.
 	RecordActivity(ctx context.Context, lastActiveAt map[string]int64) error
 	// LockSandbox locks the sandbox id, whatever its kind: it reads no row.

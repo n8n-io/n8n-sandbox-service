@@ -1,7 +1,7 @@
 # =============================================================================
 # Stage 1: Build the sandbox daemon binary
 # =============================================================================
-FROM golang:1.27.5-bookworm AS builder
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS builder
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -15,7 +15,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o /out/daemon ./cmd/daemon
 # =============================================================================
 # Node >=26 is required by n8n v3. Debian bookworm's apt nodejs is still 18, so
 # install the official Node 26 binary instead.
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
 ARG TARGETARCH
 ARG NODE_VERSION=26.14.0
@@ -35,6 +35,9 @@ ARG NODE_ARM64_SHA256=99064162db575e6a4cf77a6c34ea278b41d535808078766ec6ebd83391
 #
 # e2fsprogs is in the base image already. It is listed because the daemon's
 # volume build mode runs /sbin/mke2fs and /sbin/e2fsck.
+#
+# tini is the init of the image (PID 1). It reaps orphaned processes, which
+# would otherwise stay as zombies and use up the pids limit.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     python3-venv \
@@ -44,6 +47,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     e2fsprogs \
     ripgrep \
+    tini \
     wget \
     xz-utils \
     && arch="${TARGETARCH}" \
@@ -106,4 +110,5 @@ RUN cd workspace && npm ci --ignore-scripts && rm .npmrc
 
 EXPOSE 8081
 
+ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["/usr/local/bin/sandbox-daemon", "--listen-addr", ":8081"]

@@ -4,13 +4,12 @@ A browser-based UI for interacting with the sandbox service API. Useful for manu
 
 ## Features
 
-- Create sandboxes (from a base image or with custom Dockerfile steps)
+- Create sandboxes (public egress)
 - List, select, and delete sandboxes
 - Execute commands in a selected sandbox with streaming output (stdout/stderr)
 - Command history (arrow keys)
 - Abort running commands with Ctrl+C
-- Browse and view/edit files inside a sandbox
-- List and delete images
+- Browse, view, edit and create files inside a sandbox
 
 ## Usage
 

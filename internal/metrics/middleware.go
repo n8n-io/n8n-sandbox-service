@@ -1,3 +1,6 @@
+// Count and time each HTTP request for the metrics recorders of the API and the
+// runner.
+
 package metrics
 
 import (

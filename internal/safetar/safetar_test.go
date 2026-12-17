@@ -177,15 +177,16 @@ func readString(t *testing.T, path string) string {
 	return string(data)
 }
 
-// umasked is perm less this process's umask.
-func umasked(t *testing.T, perm os.FileMode, dir bool) os.FileMode {
+// umasked is the permissions of mode less this process's umask. A mode with
+// os.ModeDir is a directory.
+func umasked(t *testing.T, mode os.FileMode) os.FileMode {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "reference")
 	var err error
-	if dir {
-		err = os.Mkdir(path, perm)
+	if mode.IsDir() {
+		err = os.Mkdir(path, mode.Perm())
 	} else {
-		err = os.WriteFile(path, nil, perm)
+		err = os.WriteFile(path, nil, mode.Perm())
 	}
 	if err != nil {
 		t.Fatalf("create reference: %v", err)
@@ -252,7 +253,7 @@ func TestExtractWritesFiles(t *testing.T) {
 			if err != nil || !fi.IsDir() {
 				t.Fatalf("empty directory not created: %v", err)
 			}
-			if want := umasked(t, 0o755, true); fi.Mode().Perm() != want {
+			if want := umasked(t, 0o755|os.ModeDir); fi.Mode().Perm() != want {
 				t.Fatalf("archive directory mode was applied: got %v, want %v", fi.Mode().Perm(), want)
 			}
 		})
@@ -658,9 +659,9 @@ func TestExecBit(t *testing.T) {
 			}
 
 			for name, mode := range modes {
-				want := umasked(t, 0o644, false)
+				want := umasked(t, 0o644)
 				if keep && mode&0o111 != 0 {
-					want = umasked(t, 0o755, false)
+					want = umasked(t, 0o755)
 				}
 				fi, err := os.Stat(filepath.Join(target, name))
 				if err != nil {

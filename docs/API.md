@@ -39,9 +39,12 @@ log events. See [observability.md](observability.md).
 ```json
 {
   "error": "string",
-  "code": 400
+  "code": 400,
+  "reason": "string"
 }
 ```
+
+`reason` is a stable machine-readable string and is present on some errors only. A body that the runner writes and the API passes on, such as a [per-sandbox `429`](#http-429--too-many-requests-in-progress), has `error` and `reason` but no `code`.
 
 ### HTTP 503 (transient) vs 502 (not retryable)
 
@@ -97,6 +100,8 @@ An ordinary wake from an idle stop stays transparent: no `409`, no header. On th
 ---
 
 ## Endpoints
+
+The `/sandboxes` routes answer `404` unless `SANDBOX_API_SANDBOX_KINDS` includes `general` (the default).
 
 ### GET /healthz
 
@@ -1115,6 +1120,8 @@ Admin or provisioner. Create a tenant. By default also mints one API key (`creat
 
 The plaintext `api_key` is only returned on create. Store it securely.
 
+**Errors:** `400` invalid body, unknown field or `max_sandboxes` out of bounds, `403` tenant or scaler key
+
 **Example:**
 
 ```bash
@@ -1126,7 +1133,9 @@ curl -X POST http://localhost:8080/admin/tenants \
 
 ### GET /admin/tenants/{id}
 
-Admin only. Get a tenant by id.
+Admin only. Get a tenant by id. Returns the tenant object, as in [PATCH](#patch-admintenantsid).
+
+**Errors:** `400` invalid tenant id, `404` tenant not found
 
 ### PATCH /admin/tenants/{id}
 
@@ -1169,23 +1178,31 @@ curl -X PATCH http://localhost:8080/admin/tenants/0f0e0d0c-0000-4000-8000-000000
 
 ### DELETE /admin/tenants/{id}
 
-Admin or provisioner. Delete a tenant and its API keys (`204`).
+Admin or provisioner. Delete a tenant and its API keys (`204`, also when the tenant does not exist).
 
 Fails with `409 Conflict` if the tenant still owns sandboxes — delete those first with an admin key or the tenant's own key; a provisioner key cannot. This avoids orphaning running sandboxes after credentials are removed.
+
+**Errors:** `400` invalid tenant id, `409` tenant owns sandboxes
 
 `DeleteTenant` locks the tenant row while checking ownership and deleting, and tenant sandbox `Create` takes the same lock before insert. That closes the race where a sandbox create is in flight (runner VM already started, store row not yet written) while delete sees an empty count.
 
 ### GET /admin/tenants/{id}/keys
 
-Admin only. List API key metadata for a tenant (no plaintext secrets).
+Admin only. List API key metadata for a tenant (no plaintext secrets), newest first. Returns an array of `{id, tenant_id, prefix, created_at, revoked_at}`. A revoked key stays in the list; `revoked_at` is its revocation time in Unix seconds and is left out for an active key.
+
+**Errors:** `400` invalid tenant id, `404` tenant not found
 
 ### POST /admin/tenants/{id}/keys
 
-Admin only. Mint an additional API key for the tenant. Returns plaintext `api_key` once (`201`).
+Admin only. Mint an additional API key for the tenant. Returns `{id, tenant_id, prefix, created_at, api_key}` with the plaintext `api_key` once (`201`).
+
+**Errors:** `400` invalid tenant id, `404` tenant not found
 
 ### DELETE /admin/tenants/{id}/keys/{keyId}
 
 Admin only. Revoke an API key (`204`). The API replica that handles the revoke rejects the key from the next request on; other replicas may still accept it for up to `SANDBOX_API_KEY_CACHE_TTL` (default `15s`). Exec streams that are already open keep running.
+
+**Errors:** `400` invalid id, `404` api key not found (also when the key belongs to another tenant)
 
 ---
 

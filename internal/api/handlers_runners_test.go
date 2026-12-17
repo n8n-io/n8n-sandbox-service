@@ -103,21 +103,6 @@ func TestGatewayKnowsVolumePublisherKeys(t *testing.T) {
 	}
 }
 
-func TestListRunnersRejectsProvisionerAndTenantKeys(t *testing.T) {
-	router, _ := newRunnersGateway(t)
-	created := provisionerCreateTenant(t, router, `{"name":"inst","external_ref":"inst-1"}`)
-	if created.Key == nil {
-		t.Fatal("expected a tenant key")
-	}
-
-	for name, key := range map[string]string{"provisioner": provKey, "tenant": created.Key.APIKey} {
-		rr := doJSON(t, router, http.MethodGet, "/admin/runners", key, "")
-		if rr.Code != http.StatusForbidden {
-			t.Errorf("%s key: expected 403, got %d body=%s", name, rr.Code, rr.Body.String())
-		}
-	}
-}
-
 func TestListRunnersAsScaler(t *testing.T) {
 	router, reg := newRunnersGateway(t)
 	reg.Upsert("r-a", "https://runner-a.internal:8443", "runner-a.internal:9091", true, false, 8, 2, 0)
@@ -135,35 +120,12 @@ func TestListRunnersAsScaler(t *testing.T) {
 	}
 }
 
-func TestScalerDeniedRoutes(t *testing.T) {
+// The trailing slash is not a registered route, so the matrix cannot name it.
+func TestScalerCannotCallRunnersWithTrailingSlash(t *testing.T) {
 	router, _ := newRunnersGateway(t)
-	created := provisionerCreateTenant(t, router, `{"name":"victim"}`)
-	tenantID := created.Tenant.ID
-	keyID := created.Key.ID
-	sandboxID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-
-	routes := []struct{ method, path, body string }{
-		{http.MethodGet, "/admin/scaler", ""},
-		{http.MethodGet, "/admin/runners/", ""},
-		{http.MethodGet, "/admin/tenants", ""},
-		{http.MethodPost, "/admin/tenants", `{"name":"x"}`},
-		{http.MethodGet, "/admin/tenants/" + tenantID, ""},
-		{http.MethodPatch, "/admin/tenants/" + tenantID, `{"max_sandboxes":1}`},
-		{http.MethodDelete, "/admin/tenants/" + tenantID, ""},
-		{http.MethodPost, "/admin/tenants/" + tenantID + "/keys", ""},
-		{http.MethodDelete, "/admin/tenants/" + tenantID + "/keys/" + keyID, ""},
-		{http.MethodGet, "/sandboxes", ""},
-		{http.MethodPost, "/sandboxes", `{}`},
-		{http.MethodGet, "/sandboxes/" + sandboxID, ""},
-		{http.MethodDelete, "/sandboxes/" + sandboxID, ""},
-		{http.MethodPost, "/sandboxes/" + sandboxID + "/executions", `{"command":"id"}`},
-		{http.MethodGet, "/sandboxes/" + sandboxID + "/files?path=/tmp", ""},
-	}
-	for _, rt := range routes {
-		rr := doJSON(t, router, rt.method, rt.path, scalerKey, rt.body)
-		if rr.Code != http.StatusForbidden {
-			t.Errorf("%s %s: expected %d, got %d body=%s", rt.method, rt.path, http.StatusForbidden, rr.Code, rr.Body.String())
-		}
+	rr := doJSON(t, router, http.MethodGet, "/admin/runners/", scalerKey, "")
+	if rr.Code != http.StatusForbidden {
+		t.Errorf("expected %d, got %d body=%s", http.StatusForbidden, rr.Code, rr.Body.String())
 	}
 }
 
@@ -290,7 +252,7 @@ func TestSetRunnerCordonScalerUncordonRacingAnAdminTakeover(t *testing.T) {
 	fake.mu.Lock()
 	fake.cordonHook = func(cordoned bool) {
 		if !cordoned {
-			if claimed, err := reg.ClaimCordon("r-a", "admin", true); err != nil || !claimed {
+			if claimed, err := reg.ClaimCordon("r-a", registry.CordonClaimant{Name: "admin", MayTakeOver: true}); err != nil || !claimed {
 				t.Errorf("admin takeover = %v, %v", claimed, err)
 			}
 		}

@@ -1,3 +1,7 @@
+// Build a volume image on the runner. Boot a builder microVM without a network
+// that unpacks the tar into an ext4 image, and pass the image to a delivery
+// callback.
+
 package firecracker
 
 import (
@@ -402,7 +406,7 @@ func (r *Runtime) prepareVolumeBuild(ctx context.Context, files volumeBuildFiles
 }
 
 func createSparseFile(path string, size int64) error {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // path is a drive file from volumeBuildFiles, in the operator-set data directory.
 	if err != nil {
 		return err
 	}
@@ -497,7 +501,7 @@ func (r *Runtime) volumeBuildTimeout(during error) error {
 // readVolumeBuildStatus reads the record the guest left: a bounded read and a
 // strict parse of bytes the runner does not trust.
 func readVolumeBuildStatus(path string) (volumebuild.Status, error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // path is a drive file from volumeBuildFiles, in the operator-set data directory.
 	if err != nil {
 		return volumebuild.Status{}, err
 	}
@@ -512,7 +516,7 @@ func readVolumeBuildStatus(path string) (volumebuild.Status, error) {
 // deliverVolumeImage hands the image over as opaque bytes: exactly the size
 // the drive was created with, whatever the file is now.
 func deliverVolumeImage(path string, imageBytes int64, deliver func(image io.Reader, size int64) error) error {
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // path is a drive file from volumeBuildFiles, in the operator-set data directory.
 	if err != nil {
 		return err
 	}

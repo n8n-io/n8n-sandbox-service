@@ -1,9 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Enrolled: the pins in the sandbox image (sandbox-workspace/package.json, the global npm and typescript in Dockerfile.sandbox and the venv's pip and setuptools in sandbox-venv/requirements.txt, whose hashes Renovate refreshes with hashin), the runtime base images of Dockerfile.runner-dind and Dockerfile.api, and the direct Go module requirements in go.mod. Lock file maintenance refreshes the transitive deps in sandbox-workspace/package-lock.json weekly; Renovate cannot raise vulnerability-driven PRs for transitive npm deps.",
+  "description": "Enrolled: the pins in the sandbox image (sandbox-workspace/package.json, the global npm and typescript in Dockerfile.sandbox and the venv's pip and setuptools in sandbox-venv/requirements.txt, whose hashes Renovate refreshes with hashin), direct Go module requirements, and Go versions in go.mod files and Dockerfile builder stages. Lock file maintenance refreshes the transitive deps in sandbox-workspace/package-lock.json weekly; Renovate cannot raise vulnerability-driven PRs for transitive npm deps.",
   "extends": ["config:recommended", ":maintainLockFilesWeekly"],
   "enabledManagers": ["npm", "pip_requirements", "dockerfile", "gomod", "custom.regex"],
-  "includePaths": ["sandbox-workspace/**", "sandbox-venv/**", "Dockerfile.sandbox", "Dockerfile.runner-dind", "Dockerfile.api", "go.mod"],
+  "includePaths": ["sandbox-workspace/**", "sandbox-venv/**", "Dockerfile.*", "**/go.mod"],
   "npm": {
     "managerFilePatterns": ["/^sandbox-workspace/package\\.json$/"]
   },
@@ -45,37 +45,30 @@
       "allowedVersions": "<12"
     },
     {
-      "description": "Dockerfile.sandbox is in includePaths only for the npm and typescript pins, read by the custom regex manager. The Dockerfile manager's default file patterns match it too.",
-      "matchManagers": ["dockerfile"],
-      "matchFileNames": ["Dockerfile.sandbox"],
-      "enabled": false
-    },
-    {
-      "description": "Only the runtime base images are enrolled. The golang builder stages are shared with Dockerfiles Renovate does not cover, and follow go.mod.",
-      "matchManagers": ["dockerfile"],
-      "matchPackageNames": ["golang"],
-      "enabled": false
-    },
-    {
-      "description": "dockerd, containerd and runc in the runner come from this image. Stay on Docker 29, and treat the Alpine release in the tag as part of the version, so a newer Alpine build is picked up once upstream stops publishing the current one. Release candidates do not match. The digest is pinned because Docker Hub tags are mutable: a rebuild under the same tag arrives as a digest update PR instead of changing the image silently.",
-      "matchManagers": ["dockerfile"],
-      "matchPackageNames": ["docker"],
-      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<compatibility>dind)-alpine(?<build>\\d+)\\.(?<revision>\\d+)$",
-      "allowedVersions": "/^29\\./",
-      "pinDigests": true
-    },
-    {
       "description": "Go module updates arrive as one PR, once a week. go mod tidy keeps go.sum and the indirect requirements in step.",
       "matchManagers": ["gomod"],
+      "matchDepTypes": ["!golang", "!toolchain"],
       "groupName": "Go modules",
       "schedule": ["* 0-6 * * 1"],
       "postUpdateOptions": ["gomodTidy"]
     },
     {
-      "description": "The go and toolchain directives are not enrolled. CI installs the Go version on the go line and the golang builder stages in the Dockerfiles use the same minor, so a bump has to change both.",
+      "description": "Only update Go builders. The DinD runtime image is managed externally.",
+      "matchManagers": ["dockerfile"],
+      "matchDepNames": ["!golang"],
+      "enabled": false
+    },
+    {
+      "description": "CI reads the Go version from go.mod. Update it with the builder images.",
       "matchManagers": ["gomod"],
       "matchDepTypes": ["golang", "toolchain"],
-      "enabled": false
+      "rangeStrategy": "bump",
+      "groupName": "Go toolchain"
+    },
+    {
+      "matchManagers": ["dockerfile"],
+      "matchDepNames": ["golang"],
+      "groupName": "Go toolchain"
     }
   ],
   "customDatasources": {

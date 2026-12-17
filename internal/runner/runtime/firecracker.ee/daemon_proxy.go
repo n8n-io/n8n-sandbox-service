@@ -1,3 +1,6 @@
+// Make the daemon of a sandbox reachable on a local TCP port of the host.
+// Forward each connection from inside the network namespace of the sandbox.
+
 package firecracker
 
 import (

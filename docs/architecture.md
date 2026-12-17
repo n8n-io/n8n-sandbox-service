@@ -94,6 +94,9 @@ The API gateway is the single public-facing service. It exposes a REST API for s
 | Activity recorder | `internal/api/activity.go` | Writes `last_active_at` in the background ([Sandbox activity](#sandbox-activity)) |
 | Key cache | `internal/api/apikey_cache.go` | Per-replica cache of tenant key lookups ([Tenant key cache](#tenant-key-cache)) |
 | Shared volumes | `internal/api/volumes/` | Publishes shared volumes into the volume store and has a runner build their images |
+| Volume store | `internal/api/volumestore/` | Holds the volume objects: `local` (signed URLs) or `remote` (a `VolumeStore` gRPC helper, [volume-store-helper.md](volume-store-helper.md)) |
+| Volume object listener | `cmd/api/volume_objects_server.go`, `internal/api/handlers_volume_objects.go` | mTLS HTTPS listener that serves the objects of the `local` store to runners |
+| Runner control client | `internal/api/runnerctl/` | gRPC client for the runners' `SandboxControl` service, including `BuildVolume` |
 | Config | `internal/api/config/` | Environment variable parsing and validation |
 
 **Middleware chain:** Recovery → CORS (optional) → Logging → Auth (API key) → Metrics (optional)
@@ -111,7 +114,7 @@ Each runner hosts sandboxes through the shared `runtime.Runtime` contract. The D
 | Firecracker runtime | `internal/runner/runtime/firecracker.ee/` | Create, stop, delete microVM sandboxes; manage jailer, snapshot restore, and host networking |
 | Docker client | `internal/runner/runtime/docker/docker_client.go` | Thin wrapper around the `docker` CLI |
 | Registration client | `internal/runner/register/` | gRPC heartbeat stream to API; sends capacity, health and cordon state every 10s, and at once when cordon changes |
-| gRPC control server | `internal/runner/grpc_control.go` | `SandboxControl` service — accepts create/stop/delete RPCs from API, and cordon RPCs |
+| gRPC control server | `internal/runner/grpc_control.go` | `SandboxControl` service — accepts create/stop/delete, cordon (`GetCordon`, `SetCordon`) and `BuildVolume` RPCs from the API |
 | HTTP proxy | `internal/runner/proxy.go` | Reverse proxy from runner HTTP to sandbox daemon |
 | Network rules | `internal/runner/runtime/docker/netrules/` | iptables rules for Docker sandbox network isolation |
 | Resource limits | `internal/runner/runtime/docker/resource_limits.go` | Memory, CPU, PID, and disk quota enforcement |
@@ -124,7 +127,7 @@ Each runner hosts sandboxes through the shared `runtime.Runtime` contract. The D
 
 A lightweight HTTP server embedded in every sandbox container. It is the only process that runs commands and touches files inside the sandbox.
 
-Docker containers are created with `--init`, so Docker's init (`docker-init`, which the Docker daemon's host must have) is PID 1 and reaps orphaned processes. In a Firecracker guest the daemon itself is PID 1 and does not reap them.
+The sandbox and code base images bundle `tini` as PID 1 (`ENTRYPOINT ["/usr/bin/tini", "--"]`), and it reaps orphaned processes. Docker containers are not created with `--init`, so an image built before `tini` was added no longer reaps them. In a Firecracker guest the image entrypoint is not used: the daemon itself is PID 1 and does not reap orphaned processes.
 
 | Subcomponent | Location | Responsibility |
 | --- | --- | --- |
@@ -133,6 +136,8 @@ Docker containers are created with `--init`, so Docker's init (`docker-init`, wh
 | Execution | `internal/daemon/exec.go`, `execution.go` | Fork processes, capture stdout/stderr, stream NDJSON events |
 | File operations | `internal/daemon/files.go` | Read, write, append, copy, move, delete, list, stat |
 | Protocol | `internal/daemon/protocol.go` | NDJSON event format with sequence numbers |
+
+Code sandboxes (`POST /code/sandboxes`) run the code daemon instead (`cmd/code-daemon/`, `internal/codedaemon/`), also on `:8081`. It serves `GET /healthz`, `POST /tasks`, `DELETE /tasks/{taskId}` and `GET /tasks/{taskId}/outputs/{path...}`, and runs tasks in a runtime process started from the [runtime volume](code-runtime-volume.md).
 
 ## Communication Patterns
 

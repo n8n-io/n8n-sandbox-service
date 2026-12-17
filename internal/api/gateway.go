@@ -53,7 +53,7 @@ func NewGatewayRouter(sandboxStore store.SandboxStore, cfg *config.APIConfig, re
 	}
 
 	limitTenant := tenantLimit(limits.NewKeyedLimiter(cfg.MaxInflightPerTenant), rec)
-	// Execution DELETEs have a limit of their own, so a tenant can cancel work
+	// Execution and task DELETEs have a limit of their own, so a tenant can cancel work
 	// while its other requests fill theirs. Turning the tenant limit off turns
 	// this one off too.
 	maxDeletes := 0
@@ -93,8 +93,8 @@ func NewGatewayRouter(sandboxStore store.SandboxStore, cfg *config.APIConfig, re
 	mux.HandleFunc("DELETE /admin/tenants/{id}/keys/{keyId}", handleRevokeTenantKey(sandboxStore, keyCache))
 	mux.HandleFunc("GET /admin/scaler", handleGetScaler(cfg))
 	mux.HandleFunc("GET /admin/runners", handleListRunners(reg))
-	mux.HandleFunc("PUT /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, true))
-	mux.HandleFunc("DELETE /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, false))
+	mux.HandleFunc("PUT /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, cordonRunner))
+	mux.HandleFunc("DELETE /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, uncordonRunner))
 
 	registerSharedVolumeRoutes(mux, options.sharedVolumes)
 

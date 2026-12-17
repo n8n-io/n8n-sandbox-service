@@ -66,7 +66,7 @@ stopped() {
 
 # The flags the Docker runtime gives each sandbox container
 # (dockerContainerCreateArgs in internal/runner/runtime/docker).
-RUNNER_FLAGS=(--init --user 1000:1000 --env HOME=/home/user
+RUNNER_FLAGS=(--user 1000:1000 --env HOME=/home/user
 	--env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 	--cap-drop ALL --security-opt no-new-privileges)
 

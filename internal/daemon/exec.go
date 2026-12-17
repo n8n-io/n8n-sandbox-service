@@ -1,3 +1,6 @@
+// Run one command with /bin/sh and stream its output as events. Kill the
+// process group when the context ends.
+
 package daemon
 
 import (
@@ -25,13 +28,13 @@ const streamChunkBytes = 64 * 1024
 //
 // It streams stdout and stderr lines to callback as Response messages (see
 // streamLines for lines longer than streamChunkBytes), and sends
-// a final "exit" response with metadata (success, executionTimeMs, timedOut, killed).
+// a final "exit" response with metadata (success, execution_time_ms, timed_out, killed).
 //
 // If ctx is cancelled, the entire process group is killed before returning.
 func HandleExec(ctx context.Context, command string, env []string, workdir string, callback func(Response)) error {
 	const pipeDrainGrace = 250 * time.Millisecond
 
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command) //nolint:gosec // Running the client's command is the daemon's purpose; it runs as the sandbox user (see commandSysProcAttr).
 
 	// Start with sensible defaults so common tools work out of the box, then
 	// layer caller-supplied env vars on top (later values win).
@@ -41,8 +44,8 @@ func HandleExec(ctx context.Context, command string, env []string, workdir strin
 	// --env reach the daemon, not the commands it runs.
 	//
 	// The first two PATH entries are the install roots a sandbox without root
-	// can write: ~/.npm-global for a global npm install, and the prebuilt venv
-	// for pip.
+	// can write: the prebuilt venv for pip, and ~/.npm-global for a global npm
+	// install.
 	cmd.Env = append([]string{
 		"HOME=/home/user",
 		"PATH=/home/user/venv/bin:/home/user/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",

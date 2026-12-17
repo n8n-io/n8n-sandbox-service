@@ -1,3 +1,6 @@
+// Keep the runner registry in Postgres, so that all API pods see the same
+// runners.
+
 package registry
 
 import (
@@ -49,14 +52,14 @@ func (r *PostgresRegistry) Upsert(id, httpBaseURL, controlGRPCAddr string, healt
 	_, _ = r.db.Exec(query, id, httpBaseURL, controlGRPCAddr, healthy, cordoned, capTotal, capUsed, capStopped, int64(cordonOwnerSettle.Seconds()))
 }
 
-func (r *PostgresRegistry) ClaimCordon(id, owner string, takeOver bool) (bool, error) {
+func (r *PostgresRegistry) ClaimCordon(id string, claimant CordonClaimant) (bool, error) {
 	const query = `
 		UPDATE runners SET
 			cordoned_by = $2,
 			cordoned_at = CASE WHEN cordoned_by = $2 AND cordoned_at IS NOT NULL THEN cordoned_at ELSE now() END
 		WHERE id = $1
 		  AND ($3 OR cordoned_by = $2 OR (cordoned_by = '' AND NOT cordoned))`
-	res, err := r.db.Exec(query, id, owner, takeOver)
+	res, err := r.db.Exec(query, id, claimant.Name, claimant.MayTakeOver)
 	if err != nil {
 		return false, fmt.Errorf("registry: claim cordon of %s: %w", id, err)
 	}
@@ -67,7 +70,7 @@ func (r *PostgresRegistry) ClaimCordon(id, owner string, takeOver bool) (bool, e
 	return updated == 1, nil
 }
 
-func (r *PostgresRegistry) ReleaseCordon(id, owner string, takeOver bool) (bool, error) {
+func (r *PostgresRegistry) ReleaseCordon(id string, claimant CordonClaimant) (bool, error) {
 	const query = `
 		UPDATE runners SET
 			cordoned_by = CASE WHEN $3 OR cordoned_by IN ('', $2) THEN '' ELSE cordoned_by END,
@@ -75,7 +78,7 @@ func (r *PostgresRegistry) ReleaseCordon(id, owner string, takeOver bool) (bool,
 		WHERE id = $1
 		RETURNING cordoned_by = ''`
 	var released bool
-	err := r.db.QueryRow(query, id, owner, takeOver).Scan(&released)
+	err := r.db.QueryRow(query, id, claimant.Name, claimant.MayTakeOver).Scan(&released)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil
 	}

@@ -31,7 +31,7 @@ const (
 )
 
 func devicePath(drive int) string {
-	return "/dev/vd" + string(rune('a'+drive))
+	return "/dev/vd" + string(rune('a'+drive)) //nolint:gosec // drive is one of the Drive constants, 0 to 3.
 }
 
 const sectorBytes = 512

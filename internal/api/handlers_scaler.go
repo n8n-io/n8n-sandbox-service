@@ -1,3 +1,6 @@
+// Serve the admin route that forwards a request for the scaler policy to the
+// scaler service.
+
 package api
 
 import (

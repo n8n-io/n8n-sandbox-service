@@ -1,3 +1,5 @@
+// Define the formats of a volume object: ext4 image or tar.
+
 package volume
 
 // Kind is the format of a volume object: an ext4 image for Firecracker

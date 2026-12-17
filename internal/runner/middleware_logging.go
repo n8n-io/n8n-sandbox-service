@@ -1,3 +1,6 @@
+// Set the trace context of each non-probe request from its traceparent header,
+// and log one line when its handler returns.
+
 package runner
 
 import (

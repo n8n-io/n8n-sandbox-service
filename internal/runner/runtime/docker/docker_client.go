@@ -1,3 +1,6 @@
+// Run the docker CLI commands for sandbox containers, and set the network,
+// security and resource options of the containers it creates.
+
 package docker
 
 import (
@@ -159,7 +162,7 @@ func (dc *dockerClient) run(ctx context.Context, args ...string) (string, error)
 }
 
 func (dc *dockerClient) runWithStdin(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // The command is always docker; the runner builds the arguments.
 	cmd.Env = append(os.Environ(), "DOCKER_HOST="+dc.host)
 	if stdin != nil {
 		cmd.Stdin = stdin
@@ -214,9 +217,6 @@ func dockerContainerCreateArgs(spec containerSpec, dnsServers []string, onlyIPv4
 		"--name", spec.name,
 		"--hostname", "sandbox",
 		"--restart", "unless-stopped",
-		// Docker's init runs as PID 1 and reaps orphaned processes. The daemon
-		// does not, so as zombies they would use up the pids limit.
-		"--init",
 		"--network", spec.network,
 		"--label", containerLabelManaged + "=" + containerLabelManagedVal,
 		"--label", containerLabelSandboxID + "=" + spec.sandboxID,
@@ -253,7 +253,7 @@ func dockerCodeDaemonArgs(kind sandboxKind) []string {
 // only filter IPv4, so sandboxes could otherwise bypass the policy via
 // link-local/ULA or v6 metadata addresses. A host without IPv6 gives the
 // container none, and has no net.ipv6 sysctls to set.
-func dockerIPv6Args(onlyIPv4 bool) []string {
+func dockerIPv6Args(onlyIPv4 bool) []string { //nolint:revive // onlyIPv4 is a property of the host, mapped to arguments; the caller does not choose it.
 	if onlyIPv4 {
 		return nil
 	}

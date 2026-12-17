@@ -24,7 +24,9 @@ Everything trusts the layer above it. Sandboxes trust nothing.
 The API is the only component that knows about tenants. Every other component
 trusts it to have made the decision correctly.
 
-Requests carry an `X-Api-Key` header. There are five key classes:
+Requests carry an `X-Api-Key` header, never a cookie. With `SANDBOX_API_ENABLE_CORS=true`
+the API answers CORS preflights and allows every origin (`Access-Control-Allow-Origin: *`),
+so a web origin can act only with a key it holds. There are five key classes:
 
 - Admin keys, listed in `SANDBOX_API_KEYS`: full access.
 - Provisioner keys, listed in `SANDBOX_API_PROVISIONER_KEYS`: tenant create,
@@ -113,13 +115,17 @@ creates fleet-wide, and through that get stopped sandboxes deleted: the API
 deletes a stopped sandbox on a cordoned runner instead of waking it. Startup
 fails if a scaler key is also an admin or provisioner key.
 
+`GET /admin/scaler` (admin only) relays the caller's `Authorization` header, never
+`X-Api-Key`, to `SANDBOX_API_SCALER_URL`. It refuses redirects and answers `503` on
+any failure.
+
 ### Volume publisher keys
 
 The class is for the job that publishes [shared volumes](API.md#shared-volumes),
 so that job needs no admin key. A volume publisher key reaches only
 `/shared-volumes` and the paths below it. Every other path answers `403`, and
-so does a path with `.`, `..` or `//` in it. The probes `/healthz` and
-`/metrics` need no key. Admin keys reach the shared volume
+so does a path that is not in clean form (`.`, `..`, `//` or a trailing `/`).
+`GET` and `HEAD` on the probes `/healthz` and `/metrics` need no key. Admin keys reach the shared volume
 routes too. Tenant, provisioner and scaler keys get `403` on every shared
 volume route, reads included. Startup fails if a volume publisher key is also
 an admin, provisioner or scaler key.
@@ -573,7 +579,7 @@ Firecracker and a configured Sysbox runner need outbound DNS to their servers.
 On Sysbox, Docker's embedded DNS also answers the names of the other sandbox
 containers on the bridge, in both modes. A resolved address is reachable only
 outside the blocked ranges, so an internal service on a private address stays
-unreachable whatever the sandbox can resolve. Egress `none` has no DNS.
+unreachable whatever the sandbox can resolve. Egress `none` resolves no outside names.
 
 ## Build inputs
 
@@ -716,10 +722,11 @@ The boundaries above are covered by tests rather than asserted on paper.
 | --- | --- |
 | Cross-tenant read, list, delete, exec, files | [internal/api/handlers_tenants_test.go](../internal/api/handlers_tenants_test.go), [internal/api/handlers_proxy_tenant_test.go](../internal/api/handlers_proxy_tenant_test.go), [e2e/tests/sandbox-api.spec.ts](../e2e/tests/sandbox-api.spec.ts) |
 | Client-supplied ID conflicts | [internal/api/handlers_create_sandbox_test.go](../internal/api/handlers_create_sandbox_test.go) |
-| Tenant quota under concurrent creates, on one API pod and on two | [internal/api/handlers_create_sandbox_test.go](../internal/api/handlers_create_sandbox_test.go), [internal/api/tenant_quota_test.go](../internal/api/tenant_quota_test.go), [internal/api/store/store_test.go](../internal/api/store/store_test.go), [internal/api/store/postgres_integration_test.go](../internal/api/store/postgres_integration_test.go), [e2e/tests/sandbox-api.spec.ts](../e2e/tests/sandbox-api.spec.ts), [e2e/tests/multi-pod-api.spec.ts](../e2e/tests/multi-pod-api.spec.ts) |
+| Tenant quota under concurrent creates, on one API pod and on two | [internal/api/handlers_create_sandbox_test.go](../internal/api/handlers_create_sandbox_test.go), [internal/api/tenant_quota_test.go](../internal/api/tenant_quota_test.go), [internal/api/store/tenants_test.go](../internal/api/store/tenants_test.go), [internal/api/store/postgres_integration_test.go](../internal/api/store/postgres_integration_test.go), [e2e/tests/sandbox-api.spec.ts](../e2e/tests/sandbox-api.spec.ts), [e2e/tests/multi-pod-api.spec.ts](../e2e/tests/multi-pod-api.spec.ts) |
 | Admin route gating and key revocation | [internal/api/handlers_tenants_test.go](../internal/api/handlers_tenants_test.go) |
 | Provisioner keys: the three allowed routes, `403` on every other route, quota bounds, no fall-through to the admin pseudo-tenant | [internal/api/handlers_provisioner_test.go](../internal/api/handlers_provisioner_test.go), [internal/api/config/config_test.go](../internal/api/config/config_test.go), [e2e/tests/provisioner-key.spec.ts](../e2e/tests/provisioner-key.spec.ts) |
 | Scaler keys: `GET /admin/runners` and runner cordon only, `403` on every other path, no overlap with the other key sets, no change to a cordon the key didn't set | [internal/api/handlers_runners_test.go](../internal/api/handlers_runners_test.go), [internal/api/config/config_test.go](../internal/api/config/config_test.go), [e2e/tests/admin-runners.spec.ts](../e2e/tests/admin-runners.spec.ts), [e2e/tests/runner-cordon.spec.ts](../e2e/tests/runner-cordon.spec.ts) |
+| Route access: every registered route has an access class, and no key kind outside it gets in (`401` without a valid key, `403` for a wrong role, `404` identical to a missing id for another tenant's resource); no denied request reaches a runner | [internal/api/route_access_test.go](../internal/api/route_access_test.go) |
 | Concurrency limits: per tenant (creates included) and per sandbox, the execution `DELETE` limits and timeout, the `timeout_ms` cap | [internal/api/middleware_limits_test.go](../internal/api/middleware_limits_test.go), [internal/runner/middleware_limits_test.go](../internal/runner/middleware_limits_test.go), [internal/limits/limits_test.go](../internal/limits/limits_test.go), [e2e/tests/request-limits.spec.ts](../e2e/tests/request-limits.spec.ts) |
 | Runner listeners require a CA-signed client certificate; the API verifies each runner's host name and refuses a non-https base | [internal/runner/mtls_test.go](../internal/runner/mtls_test.go), [internal/api/runnertls_test.go](../internal/api/runnertls_test.go), [internal/api/registry/validate_test.go](../internal/api/registry/validate_test.go) |
 | `local` volume objects: only on their own listener, which refuses a connection without a client certificate, with one from another CA or below TLS 1.3, and serves an object only with its signature; the public listener has no such route; signatures stay out of both access logs; `http` URLs refused; a URL verifies on every instance with the signing key and on none with another or a random key, a previous key verifies but never signs; short or malformed keys refused at startup; keys in no log line or error | [cmd/api/volume_objects_server_test.go](../cmd/api/volume_objects_server_test.go), [cmd/api/main_test.go](../cmd/api/main_test.go), [internal/api/handlers_volume_objects_test.go](../internal/api/handlers_volume_objects_test.go), [internal/api/volumestore/local_test.go](../internal/api/volumestore/local_test.go), [internal/api/config/config_test.go](../internal/api/config/config_test.go) |

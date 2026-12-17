@@ -1,3 +1,7 @@
+// Reload a certificate and key from disk when the files change, so that a
+// renewed certificate works without a restart. Also report when each
+// certificate expires.
+
 package grpctls
 
 import (

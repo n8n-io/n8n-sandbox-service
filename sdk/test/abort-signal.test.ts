@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SandboxClient } from "../src/client.js";
 import type { RequestOptions } from "../src/types.js";
@@ -37,16 +35,27 @@ const callsByMethod: Record<string, Call> = {
   mkdir: (client, options) => client.mkdir(sandboxId, "/a", undefined, options),
   listFiles: (client, { signal }) => client.listFiles(sandboxId, { signal }),
   stat: (client, options) => client.stat(sandboxId, "/a", options),
-};
-
-// Methods whose abort test is in another file, to the path of that file.
-const abortTestFilesByMethod: Record<string, string> = {
-  exec: "test/abort-signal.test.ts",
-  listSharedVolumes: "test/shared-volumes.test.ts",
-  publishSharedVolume: "test/shared-volumes.test.ts",
-  createCodeSandbox: "test/code-tasks/code-sandboxes.test.ts",
-  runCodeTask: "test/code-tasks/code-sandboxes.test.ts",
-  downloadCodeTaskOutput: "test/code-tasks/code-sandboxes.test.ts",
+  exec: (client, { signal }) => client.exec(sandboxId, { command: "true", signal }),
+  listSharedVolumes: (client, options) => client.listSharedVolumes(options),
+  publishSharedVolume: (client, { signal }) =>
+    client.publishSharedVolume({ body: Buffer.from("tar"), signal }),
+  createCodeSandbox: (client, { signal }) =>
+    client.createCodeSandbox({
+      name: "name",
+      runtime: "n8n-js",
+      runtimeVersion: "1.0.0",
+      maxConcurrency: 1,
+      memoryMb: 128,
+      signal,
+    }),
+  runCodeTask: (client, { signal }) =>
+    client.runCodeTask(sandboxId, {
+      spec: { taskId: "t_1", timeoutMs: 1000 },
+      taskInput: "{}",
+      signal,
+    }),
+  downloadCodeTaskOutput: (client, options) =>
+    client.downloadCodeTaskOutput(sandboxId, "t_1", "result.json", options),
 };
 
 describe("abort signal coverage", () => {
@@ -55,7 +64,7 @@ describe("abort signal coverage", () => {
   );
   // A key such as "createSandbox with an id" covers createSandbox.
   const tableMethods = Object.keys(callsByMethod).map((key) => key.split(" ")[0]);
-  const coveredMethods = new Set([...tableMethods, ...Object.keys(abortTestFilesByMethod)]);
+  const coveredMethods = new Set(tableMethods);
 
   it("has an abort test for every SandboxClient method", () => {
     const uncoveredMethods = clientMethods.filter((method) => !coveredMethods.has(method));
@@ -63,8 +72,7 @@ describe("abort signal coverage", () => {
     expect(
       uncoveredMethods,
       `SandboxClient methods without an abort test: ${uncoveredMethods.join(", ")}. ` +
-        "Add a row to callsByMethod in sdk/test/abort-signal.test.ts. " +
-        "If the abort test is in another file, add the method and that file to abortTestFilesByMethod.",
+        "Add a row to callsByMethod in sdk/test/abort-signal.test.ts.",
     ).toEqual([]);
   });
 
@@ -73,28 +81,8 @@ describe("abort signal coverage", () => {
 
     expect(
       unknownMethods,
-      `callsByMethod or abortTestFilesByMethod lists names that are not SandboxClient methods: ${unknownMethods.join(", ")}. ` +
+      `callsByMethod lists names that are not SandboxClient methods: ${unknownMethods.join(", ")}. ` +
         "Remove them, or rename them if the method was renamed.",
-    ).toEqual([]);
-  });
-
-  // Catches a moved or deleted file. Does not prove that the file has an abort test.
-  it("names an existing file that mentions the method", () => {
-    const sdkDirectory = resolve(__dirname, "..");
-    const wrongEntries = Object.entries(abortTestFilesByMethod)
-      .filter(([method, file]) => {
-        try {
-          return !readFileSync(resolve(sdkDirectory, file), "utf8").includes(method);
-        } catch {
-          return true;
-        }
-      })
-      .map(([method, file]) => `${method} (${file})`);
-
-    expect(
-      wrongEntries,
-      `abortTestFilesByMethod names a file that is missing or does not mention the method: ${wrongEntries.join(", ")}. ` +
-        "Correct the path (relative to sdk/), or move the method to callsByMethod.",
     ).toEqual([]);
   });
 });

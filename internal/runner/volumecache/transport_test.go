@@ -151,7 +151,7 @@ func TestRegistrationIdentityStaysOnTheAPIHost(t *testing.T) {
 func TestAPIHostNeedsACertificateOfTheRegistrationCA(t *testing.T) {
 	ca := newTestCA(t, "registration CA")
 	files := writeRegistrationFiles(t, ca, "127.0.0.1")
-	impostor := serve(t, randomBytes(t, 4096), false)
+	impostor := serve(t, randomBytes(t, 4096))
 	cache, rec := openAPICache(t, files, "127.0.0.1", "")
 	if roots := cache.apiTransport.TLSClientConfig.RootCAs; roots == nil || !roots.Equal(ca.pool()) {
 		t.Fatal("the API transport trusts more or less than the registration CA")

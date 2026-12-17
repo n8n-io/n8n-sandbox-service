@@ -1,5 +1,7 @@
 //go:build linux
 
+// Open a connection from inside a network namespace, on a locked OS thread.
+
 package firecracker
 
 import (
@@ -42,7 +44,7 @@ func dialContextInNetNSOnLockedThread(ctx context.Context, netnsPath string, net
 	}
 	defer current.Close()
 
-	target, err := os.Open(netnsPath)
+	target, err := os.Open(netnsPath) //nolint:gosec // The non-test callers build netnsPath as /run/netns plus a name from fcnetwork.NetnsName or a fixed constant.
 	if err != nil {
 		return nil, err
 	}

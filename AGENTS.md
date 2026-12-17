@@ -44,6 +44,7 @@ Fix any issues before committing.
 
 Always document them into docs/API.md.
 Make sure for any changes we make the SDK is aligned.
+A new route needs an entry in `accessByRoute` in `internal/api/route_access_test.go`, which gives its access class and a request.
 
 ## When changing the Helm chart
 
@@ -101,6 +102,9 @@ Firecracker-only e2e spec `FIRECRACKER_ONLY` instead.
   on the line after its declaration, but the rule applies to that name too.
   `w` and `r` in HTTP handlers are not exceptions: use `writer` and
   `request`. `t *testing.T` and `t testing.TB` are exceptions.
+- Do not use a boolean parameter to switch the behaviour of a function. Use two
+  functions, a named type or an options struct instead. `make lint` reports a
+  boolean parameter that an `if` condition of the function reads.
 
 ### SDK
 

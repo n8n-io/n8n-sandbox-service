@@ -49,6 +49,8 @@ Publishes to Docker Hub under the version in `VERSION`, tagged `{version}`, `lat
 - `n8nio/n8n-sandbox-service-sandbox`
 - `n8nio/n8n-sandbox-service-code-base`
 
+Every tag is also pushed to `ghcr.io/n8n-io/` under the same image name, without the `n8nio/` prefix.
+
 Deploy the same `{version}` for all five. There is no compatibility matrix; the runner/daemon contract can change on any commit.
 
 ### Steps
@@ -57,7 +59,7 @@ Deploy the same `{version}` for all five. There is no compatibility matrix; the 
 2. The workflow bumps `VERSION` and the chart `appVersion` (`scripts/set-release-version.sh`), then rejects the version unless it is unused (no `service/v{version}` tag, no `service/release/{version}` branch) and strictly newer than every version already released or in flight — the highest of all `service/v*` tags and `service/release/*` branches. Releases build from the tip of `main`, so a lower number would ship newer code while moving `latest`/`stable` backwards. Staging candidates carry a suffix and do not raise the floor. It then creates `service/release/{version}` and opens a PR.
 
    This orders the *starts* of releases, not their merges. If two release PRs are open, merge them in ascending version order.
-3. **Service Release Validate** runs CI on the PR, fails if `VERSION` and `appVersion` disagree, and runs the Sysbox and Firecracker e2e suites on Azure VMs (the same workflows the `e2e-sysbox` / `e2e-firecracker` PR labels trigger). CI on `main` only exercises the privileged-Docker lane, so this is where both shipped runners are covered. Allow about an hour; re-run a flaky lane from the validate run rather than re-prepping.
+3. **Service Release Validate** fails if `VERSION` and `appVersion` disagree, runs the Go and SDK checks and tests, builds the five amd64 images, runs the code base image contract test, and runs the Sysbox and Firecracker e2e suites on Azure VMs (the same workflows the `e2e-sysbox` / `e2e-firecracker` PR labels trigger). The main `CI` workflow does not run on release PRs. CI on `main` only exercises the privileged-Docker lane, so this is where both shipped runners are covered. Allow about an hour; re-run a flaky lane from the validate run rather than re-prepping.
 4. Merge the PR. **Service Publish** runs tests, then builds and pushes the multi-arch images to Docker Hub.
 
    Jobs build from the PR's merge commit and take the version from the branch name (`service/release/{version}`), cross-checked against `VERSION`, so a PR that bumps to a different number fails before anything is pushed. Publishing also aborts up front if `service/v{version}` already exists.
@@ -65,6 +67,10 @@ Deploy the same `{version}` for all five. There is no compatibility matrix; the 
    `release-metadata` then packages `firecracker-golden-build-{version}.tar.gz` and attaches it to the GitHub Release, creates the `service/v{version}` tag, and opens a post-release PR syncing `VERSION` and `appVersion` back to `main`.
 5. Merge the post-release PR. The chart publish workflow then ships a chart whose default image tags already exist.
 6. Pin the tarball digest before baking a runner image from this version (see [Verifying the tarball](../BUNDLE.md#verifying-the-tarball)).
+
+### Retagging a published image
+
+Actions → **Retag Service Image** points existing tags (for example `1.1.1 latest stable`) of one image at a manifest digest that is already in the registries, to recover from a release that tagged the wrong images. It cannot build or delete anything.
 
 ### Firecracker golden-build asset
 
@@ -92,7 +98,7 @@ Ships with the service release; no separate version or workflow. Firecracker run
 
 ## Code base image
 
-Ships with the service release; no separate version or workflow. Built from `Dockerfile.code-base` for `SANDBOX_RUNNER_DOCKER_CODE_IMAGE`. It holds the code daemon only: no Node.js and no runtime. The daemon reads the runtime registry from `/mnt/code-runtime/runtimes.json` and does not start without it. The service mounts the [runtime volume](code-runtime-volume.md) there.
+Ships with the service release; no separate version or workflow. Built from `Dockerfile.code-base` for `SANDBOX_RUNNER_DOCKER_CODE_IMAGE`. It holds the code daemon only: no Node.js and no runtime. The daemon reads the runtime registry from `/mnt/code-runtime/runtimes.json` and does not start without it. The service mounts the [runtime volume](code-runtime-volume.md) there. The golden-build bundle pins it as `code_base_image.ref`, to build the Firecracker code base rootfs ([BUNDLE.md](../BUNDLE.md#build-rootfs-templatesh)).
 
 ## SDK release (npm)
 

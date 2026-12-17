@@ -1,3 +1,7 @@
+// Proxy the exec route of a sandbox to its daemon and stream the events back.
+// When the daemon connection drops before the exit or error event, resume the
+// stream from the last event seen.
+
 package runner
 
 import (

@@ -70,7 +70,7 @@ func main() {
 		}
 
 		dbPath := filepath.Join(cfg.DataDir, "api.db")
-		sqliteStore, err := store.NewSQLite(dbPath, cfg.SQLiteWAL)
+		sqliteStore, err := store.NewSQLite(dbPath, store.SQLiteOptions{WriteAheadLog: cfg.SQLiteWAL})
 		if err != nil {
 			slog.Error("open sqlite store", "error", err)
 			os.Exit(1)

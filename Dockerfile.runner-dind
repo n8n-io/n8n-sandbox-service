@@ -1,7 +1,7 @@
 # =============================================================================
 # Stage 1: Build the runner server binary
 # =============================================================================
-FROM golang:1.27.5-bookworm AS builder
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS builder
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -15,9 +15,8 @@ FROM docker:29.10.2-dind-alpine3.25@sha256:ff6bd2b68a433ad63bb88db1db2087d0e6d1a
 # The base image no longer ships xfsprogs; start-runner.sh needs mkfs.xfs for
 # the disk-quota storage pool.
 #
-# The runner needs only dockerd, the docker CLI and docker-init, which
-# sandboxes run under (--init). ctr and the buildx and compose plugins go
-# unused, but each carries its own outdated Go dependencies.
+# The runner needs only dockerd and the docker CLI. ctr and the buildx and
+# compose plugins go unused, but each carries its own outdated Go dependencies.
 RUN apk upgrade --no-cache \
     && apk add --no-cache tini xfsprogs \
     && rm /usr/local/bin/ctr \

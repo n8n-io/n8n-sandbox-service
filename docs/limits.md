@@ -76,6 +76,7 @@ Output arrives in pieces of at most 64 KiB; there is no limit on total output.
 | File listing, copy, move | no limit | | |
 | `GET /sandboxes` | no paging | | |
 | Body of a create | 16 KiB | fixed | `400` |
+| Body of a code sandbox create | 4 KiB | fixed | `400` |
 | Body of a tenant create or update | 4 KiB | fixed | `400` |
 | Body of an exec, copy or move | 1 MiB | fixed | `400` |
 
@@ -118,9 +119,9 @@ The tar and image limits keep a runner's download within `SANDBOX_RUNNER_VOLUME_
 
 | What | Limit |
 | --- | --- |
-| Sending the request headers (API, runner and daemon) | 10 s |
+| Sending the request headers (API, runner and sandbox daemon; code daemon: 5 s) | 10 s |
 | Sending the whole request, so also an upload | 30 s; a shared volume publish instead: 1 min without a byte, 1 h in all |
-| An idle keep-alive connection | 120 s |
+| An idle keep-alive connection | 120 s; code daemon: 1 min |
 | A response, including a stream | no limit; 30 s on the API's dedicated metrics listener |
 | Creating a sandbox | 3 min on the runner; the API waits up to 4 min and finishes the create even if the client has gone |
 | Stopping, waking or deleting a sandbox on the runner | 2 min; the sweeper waits up to 3 min |
@@ -145,4 +146,4 @@ On Docker, memory, CPU and process limits apply only with `SANDBOX_RUNNER_ENABLE
 
 ## Retries
 
-`429` and `503` `no_capacity` carry `Retry-After: 1`, or `30` on a [shared volume](#shared-volumes) publish; other `503`s carry none. The [SDK](../sdk/README.md) does not read `Retry-After`. It retries `429`; `503` and network errors only for idempotent requests; and a create on `503` `no_capacity`, or on any `503` when it names an `id`. It retries up to 3 times after 200 ms, doubling up to 10 s, with jitter, and resumes a broken exec stream up to 10 times per command, 250 ms apart.
+`429` and `503` `no_capacity` carry `Retry-After: 1`, or `30` on a [shared volume](#shared-volumes) publish; a code sandbox create `503` that tells to retry (runner not ready, name changed during create, volume store unavailable) carries `1`; other `503`s carry none. The [SDK](../sdk/README.md) ignores `Retry-After`, except on a shared volume publish, where it waits that long (at most 60 s). It retries `429`; `503` and network errors only for idempotent requests; and a create on `503` `no_capacity`, or on any `503` when it names an `id`. It retries up to 3 times after 200 ms, doubling up to 10 s, with jitter, and resumes a broken exec stream up to 10 times per command, 250 ms apart.

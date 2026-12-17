@@ -1,5 +1,8 @@
 //go:build !linux
 
+// Make the nosuid and nodev mount steps of volumes fail on systems other than
+// Linux, so that the package builds there.
+
 package docker
 
 import "errors"

@@ -1,5 +1,9 @@
 //go:build linux
 
+// Implement the system interface of the volume builder on Linux with real
+// system calls and the mke2fs and e2fsck tools. Also write the status record
+// and reboot the guest.
+
 package volumebuild
 
 import (
@@ -32,7 +36,7 @@ func (linuxSys) Pid() int  { return os.Getpid() }
 func (linuxSys) Euid() int { return os.Geteuid() }
 
 func (linuxSys) Tar(device string, length int64) (io.ReadCloser, error) {
-	file, err := os.Open(device)
+	file, err := os.Open(device) //nolint:gosec // devicePath builds device from a Drive constant.
 	if err != nil {
 		return nil, err
 	}
@@ -92,11 +96,11 @@ func (linuxSys) UsedBytes(path string) (int64, error) {
 	if err := unix.Statfs(path, &stat); err != nil {
 		return 0, err
 	}
-	return int64(stat.Blocks-stat.Bfree) * int64(stat.Bsize), nil
+	return int64(stat.Blocks-stat.Bfree) * int64(stat.Bsize), nil //nolint:gosec // The mounted image has at most ImageBytes, far below 2^63.
 }
 
 func (linuxSys) Flush(path string) error {
-	dir, err := os.Open(path)
+	dir, err := os.Open(path) //nolint:gosec // The only caller passes the fixed mount point.
 	if err != nil {
 		return err
 	}
@@ -114,7 +118,7 @@ func (linuxSys) Check(device string) error {
 }
 
 func (linuxSys) WriteStatus(device string, record []byte) error {
-	file, err := os.OpenFile(device, os.O_WRONLY, 0)
+	file, err := os.OpenFile(device, os.O_WRONLY, 0) //nolint:gosec // devicePath builds device from a Drive constant.
 	if err != nil {
 		return err
 	}
@@ -154,7 +158,7 @@ func (o *toolOutput) Write(output []byte) (int, error) {
 // the error.
 func runTool(path string, args ...string) error {
 	var output toolOutput
-	cmd := exec.Command(path, args...)
+	cmd := exec.Command(path, args...) //nolint:gosec // Every caller passes the fixed mke2fs or e2fsck path.
 	cmd.Env = []string{}
 	cmd.Stdout = &output
 	cmd.Stderr = &output
