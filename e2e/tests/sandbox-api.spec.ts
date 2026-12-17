@@ -18,7 +18,6 @@ import {
   expectParallelCreatesStopAtQuota,
 } from './helpers';
 import { SandboxServiceError } from '@n8n/sandbox-client';
-import { DOCKER_ONLY } from './tags';
 
 test.describe('Auth', () => {
   test('rejects missing API key', async ({ request }) => {
@@ -187,9 +186,8 @@ test.describe('Exec', () => {
     expect(after.stdout).toBe('still-here\n');
   });
 
-  // The image's tini reaps orphans. In a Firecracker
-  // guest the daemon is PID 1 and does not, and there is no /proc to check.
-  test('orphaned processes leave no zombie', DOCKER_ONLY, async () => {
+  // tini, the init of the image and of a Firecracker guest, reaps orphans.
+  test('orphaned processes leave no zombie', async () => {
     // The third field of /proc/<pid>/stat is the process state; Z is a zombie.
     const expectNoZombie = async () => {
       const states = await exec(
