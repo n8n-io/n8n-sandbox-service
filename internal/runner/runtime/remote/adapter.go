@@ -60,6 +60,10 @@ func isRepeatable(err error) bool {
 	return code == codes.Unavailable || code == codes.DeadlineExceeded
 }
 
+func isNotFound(err error) bool {
+	return status.Code(err) == codes.NotFound
+}
+
 func isCapacityRefusal(err error) bool {
 	if status.Code(err) != codes.ResourceExhausted {
 		return false

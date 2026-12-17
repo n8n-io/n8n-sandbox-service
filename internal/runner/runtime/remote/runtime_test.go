@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -69,6 +70,7 @@ func TestCreateSandboxFailures(t *testing.T) {
 		{"other codes are final and deleted", []error{status.Error(codes.Internal, "")}, 200, 1, 1, true, nil},
 		{"daemon answers 401 to the endpoint's headers", nil, http.StatusUnauthorized, 1, 1, true, errEndpointHeadersWrong},
 		{"daemon answers 403 to the endpoint's headers", nil, http.StatusForbidden, 1, 1, true, errEndpointHeadersWrong},
+		{"daemon redirects the health check", nil, http.StatusFound, 1, 1, true, errEndpointRedirects},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -130,6 +132,7 @@ func TestParseEndpointRefusesWhatAnEndpointMustNotSet(t *testing.T) {
 		"query":                  {BaseUrl: "https://daemon.example/?a=b"},
 		"Host header":            {BaseUrl: "https://daemon.example", Headers: map[string]string{"host": "other.example"}},
 		"hop-by-hop header":      {BaseUrl: "https://daemon.example", Headers: map[string]string{"Transfer-Encoding": "chunked"}},
+		"Proxy- header":          {BaseUrl: "https://daemon.example", Headers: map[string]string{"proxy-token": "secret"}},
 		"invalid header name":    {BaseUrl: "https://daemon.example", Headers: map[string]string{"X Gateway": "x"}},
 		"invalid header value":   {BaseUrl: "https://daemon.example", Headers: map[string]string{"X-Gateway": "a\r\nb: c"}},
 		"duplicate header name":  {BaseUrl: "https://daemon.example", Headers: map[string]string{"X-Gateway": "a", "x-gateway": "b"}},
@@ -169,6 +172,58 @@ func TestPrepareCleansUpOwnSandboxesAndRefusesAnUnusableAdapter(t *testing.T) {
 			runtime.Prepare(ctx)
 			if runtime.Ready(context.Background()) == nil || !adapter.has("old") {
 				t.Error("the runtime is ready, or deleted a sandbox, before it accepted the adapter")
+			}
+		})
+	}
+}
+
+func TestPrepareDeletesManySandboxesAtOnceWithinALimit(t *testing.T) {
+	const sandboxCount = 40
+	adapter := newFakeAdapter("http://unused.invalid")
+	adapter.deleteDelay = 20 * time.Millisecond
+	for index := range sandboxCount {
+		adapter.labelsByID[fmt.Sprintf("old-%d", index)] = map[string]string{runnerIDLabel: testRunnerID}
+	}
+	prepareTestRuntime(t, adapter)
+
+	if _, deletes := adapter.seen(); len(deletes) != sandboxCount {
+		t.Errorf("deletes = %d, want %d", len(deletes), sandboxCount)
+	}
+	if adapter.maxActiveDeletes < 2 || adapter.maxActiveDeletes > deleteConcurrency {
+		t.Errorf("most deletes at once = %d, want 2 to %d", adapter.maxActiveDeletes, deleteConcurrency)
+	}
+}
+
+func TestGetSandboxInfoForgetsASandboxTheAdapterLost(t *testing.T) {
+	cases := []struct {
+		name        string
+		lose        func(*fakeAdapter)
+		wantGone    bool
+		wantFailure bool
+	}{
+		{"running", func(*fakeAdapter) {}, false, false},
+		{"GONE", func(adapter *fakeAdapter) { delete(adapter.stateByID, testSandboxID) }, true, true},
+		{"NOT_FOUND", func(adapter *fakeAdapter) { adapter.getSandboxError = status.Error(codes.NotFound, "") }, true, true},
+		{"adapter error", func(adapter *fakeAdapter) { adapter.getSandboxError = status.Error(codes.Internal, "") }, false, true},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			daemon, _ := startFakeDaemon(t, http.StatusOK)
+			adapter := newFakeAdapter(daemon.URL)
+			runtime := prepareTestRuntime(t, adapter)
+			if _, err := runtime.CreateSandbox(context.Background(), testSandboxID, nil); err != nil {
+				t.Fatal(err)
+			}
+			adapter.mutex.Lock()
+			testCase.lose(adapter)
+			adapter.mutex.Unlock()
+
+			_, err := runtime.GetSandboxInfo(context.Background(), testSandboxID)
+			if (err != nil) != testCase.wantFailure || errors.Is(err, runnerruntime.ErrSandboxNotFound) != testCase.wantGone {
+				t.Errorf("error = %v, want failure %v, gone %v", err, testCase.wantFailure, testCase.wantGone)
+			}
+			if _, found := runtime.lookup(testSandboxID); found == testCase.wantGone {
+				t.Errorf("runner has the sandbox = %v, want %v", found, !testCase.wantGone)
 			}
 		})
 	}
