@@ -124,3 +124,98 @@ func TestConcurrentWakesShareOneStart(t *testing.T) {
 		t.Errorf("starts = %d, want 1", adapter.startsCount)
 	}
 }
+
+func TestFailedStopLeavesNoCachedEndpoint(t *testing.T) {
+	daemon, _ := startFakeDaemon(t, http.StatusOK)
+	adapter := newFakeAdapter(daemon.URL)
+	adapter.info.StopKeeps, adapter.kept = pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_FILES
+	runtime := prepareTestRuntime(t, adapter)
+	if _, err := runtime.CreateSandbox(context.Background(), testSandboxID, nil); err != nil {
+		t.Fatal(err)
+	}
+	adapter.mutex.Lock()
+	adapter.stopError = status.Error(codes.Internal, "stop failed")
+	adapter.mutex.Unlock()
+
+	if err := runtime.StopSandbox(context.Background(), testSandboxID); err == nil {
+		t.Fatal("StopSandbox succeeded")
+	}
+	// The adapter still runs the sandbox, but the runner must wake it, not serve a URL it cannot vouch for.
+	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
+		t.Errorf("DaemonURL error = %v, want not running", err)
+	}
+	if wake, err := runtime.EnsureSandboxRunning(context.Background(), testSandboxID); err != nil || wake.Recovered {
+		t.Errorf("wake = %+v, %v; want a plain wake", wake, err)
+	}
+	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); err != nil {
+		t.Errorf("DaemonURL after the wake: %v", err)
+	}
+}
+
+func TestStopIgnoresACallerThatHangsUp(t *testing.T) {
+	runtime, adapter := stoppedRuntime(t, pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_FILES)
+	if _, err := runtime.EnsureSandboxRunning(context.Background(), testSandboxID); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if err := runtime.StopSandbox(ctx, testSandboxID); err != nil {
+		t.Fatalf("StopSandbox: %v", err)
+	}
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	if adapter.stateByID[testSandboxID] != pb.SandboxState_SANDBOX_STATE_STOPPED {
+		t.Errorf("adapter state = %v, want stopped", adapter.stateByID[testSandboxID])
+	}
+}
+
+func TestRunningSandboxWithoutEndpointIsWokenNotServed(t *testing.T) {
+	runtime, adapter := stoppedRuntime(t, pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_FILES)
+	adapter.mutex.Lock()
+	adapter.stateByID[testSandboxID] = pb.SandboxState_SANDBOX_STATE_RUNNING // a wake that failed after the adapter started it
+	adapter.mutex.Unlock()
+
+	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
+		t.Errorf("DaemonURL error = %v, want not running", err)
+	}
+}
+
+func TestStopDuringAStartLeavesNoEndpoint(t *testing.T) {
+	runtime, adapter := stoppedRuntime(t, pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_FILES)
+	adapter.mutex.Lock()
+	adapter.startDelay = 300 * time.Millisecond
+	adapter.mutex.Unlock()
+
+	wakeErr := make(chan error, 1)
+	go func() {
+		_, err := runtime.EnsureSandboxRunning(context.Background(), testSandboxID)
+		wakeErr <- err
+	}()
+	for adapter.startCount() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	if err := runtime.StopSandbox(context.Background(), testSandboxID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := <-wakeErr; !errors.Is(err, errStoppedDuringStart) {
+		t.Errorf("wake error = %v, want %v", err, errStoppedDuringStart)
+	}
+	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
+		t.Errorf("DaemonURL error = %v, want not running", err)
+	}
+}
+
+func TestFailedRecoveryIsStillReportedAsOne(t *testing.T) {
+	runtime, adapter := stoppedRuntime(t, pb.StopKeeps_STOP_KEEPS_MEMORY, pb.StopKeeps_STOP_KEEPS_FILES)
+	refusingDaemon, _ := startFakeDaemon(t, http.StatusUnauthorized)
+	adapter.mutex.Lock()
+	adapter.daemonBaseURL = refusingDaemon.URL
+	adapter.mutex.Unlock()
+
+	wake, err := runtime.EnsureSandboxRunning(context.Background(), testSandboxID)
+	if !errors.Is(err, errEndpointHeadersWrong) || !wake.Recovered {
+		t.Errorf("wake = %+v, %v; want a failed recovery", wake, err)
+	}
+}

@@ -60,6 +60,7 @@ var (
 	errNotPrepared          = errors.New("remote runtime adapter not ready")
 	errEndpointHeadersWrong = errors.New("daemon refused the endpoint's headers: the adapter's daemon_endpoint.headers are wrong")
 	errEndpointRedirects    = errors.New("daemon redirected the health check: the adapter's daemon_endpoint.base_url or headers are wrong")
+	errStoppedDuringStart   = errors.New("sandbox was stopped while it started")
 	errAdapterNoKept        = errors.New("adapter reported no kept value for a started sandbox")
 	errAdapterState         = errors.New("adapter reported an unknown sandbox state")
 )
@@ -69,6 +70,8 @@ var (
 type sandbox struct {
 	// endpoint is nil after a stop.
 	endpoint *daemonEndpoint
+	// stopCount counts the stops. A start that began before a stop does not cache its endpoint.
+	stopCount int
 }
 
 // Runtime runs sandboxes through a runtime adapter.
@@ -413,7 +416,10 @@ func (r *Runtime) getAdapterSandbox(ctx context.Context, sandboxID string) (*pb.
 	return response, nil
 }
 
-// DaemonURL asks the adapter for the endpoint when the runner has none, after a stop.
+// DaemonURL has no endpoint after a stop, so it asks the adapter whether the
+// sandbox is still there. A running sandbox is not served from here either: every
+// return to service goes through EnsureSandboxRunning, which waits for the daemon
+// and reports a recovery.
 func (r *Runtime) DaemonURL(ctx context.Context, sandboxID string) (string, error) {
 	current, found := r.lookup(sandboxID)
 	if !found {
@@ -422,29 +428,13 @@ func (r *Runtime) DaemonURL(ctx context.Context, sandboxID string) (string, erro
 	if current.endpoint != nil {
 		return current.endpoint.baseURL, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, runnerruntime.TransitionBudget)
-	defer cancel()
-	response, err := callWithRetry(ctx, r, transitionAttemptTimeout, r.client.GetSandbox, &pb.GetSandboxRequest{SandboxId: sandboxID})
-	if isNotFound(err) {
-		r.forget(sandboxID)
-		return "", runnerruntime.ErrSandboxNotFound
-	}
+	response, err := r.getAdapterSandbox(ctx, sandboxID)
 	if err != nil {
-		return "", fmt.Errorf("get sandbox: %w", err)
+		return "", err
 	}
 	switch response.GetState() {
-	case pb.SandboxState_SANDBOX_STATE_RUNNING:
-		endpoint, err := parseEndpoint(response.GetDaemonEndpoint())
-		if err != nil {
-			return "", err
-		}
-		r.setEndpoint(sandboxID, endpoint)
-		return endpoint.baseURL, nil
-	case pb.SandboxState_SANDBOX_STATE_STOPPED:
+	case pb.SandboxState_SANDBOX_STATE_RUNNING, pb.SandboxState_SANDBOX_STATE_STOPPED:
 		return "", runnerruntime.ErrSandboxNotRunning
-	case pb.SandboxState_SANDBOX_STATE_GONE:
-		r.forget(sandboxID)
-		return "", runnerruntime.ErrSandboxNotFound
 	}
 	return "", errAdapterState
 }
@@ -458,7 +448,11 @@ func (r *Runtime) StopSandbox(ctx context.Context, sandboxID string) error {
 	if r.info.Load().GetStopKeeps() == pb.StopKeeps_STOP_KEEPS_NOTHING {
 		return r.DeleteSandbox(ctx, sandboxID)
 	}
-	ctx, cancel := context.WithTimeout(ctx, runnerruntime.TransitionBudget)
+	// The endpoint goes first, and the call runs without the caller's cancellation:
+	// a stop that the adapter applies but reports as failed must not leave a
+	// cached endpoint that no longer works. The next request wakes the sandbox.
+	r.markStopped(sandboxID)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runnerruntime.TransitionBudget)
 	defer cancel()
 	_, err := callWithRetry(ctx, r, transitionAttemptTimeout, r.client.StopSandbox, &pb.StopSandboxRequest{SandboxId: sandboxID})
 	if isNotFound(err) {
@@ -468,7 +462,6 @@ func (r *Runtime) StopSandbox(ctx context.Context, sandboxID string) error {
 	if err != nil {
 		return fmt.Errorf("stop sandbox: %w", err)
 	}
-	r.setEndpoint(sandboxID, nil)
 	return nil
 }
 
@@ -486,7 +479,7 @@ func (r *Runtime) EnsureSandboxRunning(ctx context.Context, sandboxID string) (r
 }
 
 func (r *Runtime) startSandbox(ctx context.Context, sandboxID string) (runnerruntime.WakeResult, error) {
-	_, found := r.lookup(sandboxID)
+	current, found := r.lookup(sandboxID)
 	if !found {
 		return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
 	}
@@ -514,16 +507,20 @@ func (r *Runtime) startSandbox(ctx context.Context, sandboxID string) (runnerrun
 		}
 		return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
 	}
+	// Less than expected is a crash recovery: the files are intact, the processes
+	// gone. It counts even when the wake fails below, so the proxy records it.
+	wake := runnerruntime.WakeResult{Recovered: kept < expected}
 	endpoint, err := parseEndpoint(response.GetDaemonEndpoint())
 	if err != nil {
-		return runnerruntime.WakeResult{}, err
+		return wake, err
 	}
 	if err := r.waitForDaemon(ctx, endpoint); err != nil {
-		return runnerruntime.WakeResult{}, err
+		return wake, err
 	}
-	r.setEndpoint(sandboxID, endpoint)
-	// Less than expected is a crash recovery: the files are intact, the processes gone.
-	return runnerruntime.WakeResult{Recovered: kept < expected}, nil
+	if !r.cacheEndpoint(sandboxID, endpoint, current.stopCount) {
+		return wake, errStoppedDuringStart
+	}
+	return wake, nil
 }
 
 // DeleteSandbox deletes a sandbox, within TransitionBudget and without the
@@ -584,13 +581,29 @@ func (r *Runtime) release(sandboxID string) {
 	delete(r.creatingIDs, sandboxID)
 }
 
-func (r *Runtime) setEndpoint(sandboxID string, endpoint *daemonEndpoint) {
+// markStopped drops the endpoint and counts the stop.
+func (r *Runtime) markStopped(sandboxID string) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	if current, found := r.sandboxesByID[sandboxID]; found {
-		current.endpoint = endpoint
+		current.endpoint = nil
+		current.stopCount++
 		r.sandboxesByID[sandboxID] = current
 	}
+}
+
+// cacheEndpoint keeps the endpoint of a start, unless the sandbox was stopped or
+// forgotten since the start began, when stopCount was startStopCount.
+func (r *Runtime) cacheEndpoint(sandboxID string, endpoint *daemonEndpoint, startStopCount int) bool {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	current, found := r.sandboxesByID[sandboxID]
+	if !found || current.stopCount != startStopCount {
+		return false
+	}
+	current.endpoint = endpoint
+	r.sandboxesByID[sandboxID] = current
+	return true
 }
 
 func (r *Runtime) forget(sandboxID string) {

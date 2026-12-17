@@ -50,9 +50,9 @@ service RemoteRuntime {
   rpc CreateSandbox(CreateSandboxRequest) returns (CreateSandboxResponse);
 
   // GetSandbox returns the state. An unknown sandbox is GONE, not an error.
-  // The runner calls it when the daemon of a sandbox does not answer. GONE, or
-  // NOT_FOUND, means the platform lost the sandbox: the runner forgets it, and
-  // n8n creates a new one.
+  // The runner calls it when the daemon of a sandbox does not answer, and for a
+  // stopped sandbox that gets a request. GONE, or NOT_FOUND, means the platform
+  // lost the sandbox: the runner forgets it, and n8n creates a new one.
   rpc GetSandbox(GetSandboxRequest) returns (GetSandboxResponse);
 
   // StopSandbox is idempotent. The runner calls it only when stop_keeps is not
@@ -62,9 +62,10 @@ service RemoteRuntime {
   rpc StopSandbox(StopSandboxRequest) returns (StopSandboxResponse);
 
   // StartSandbox starts a stopped sandbox, and returns when port 8081 accepts
-  // connections. It succeeds for a running one. It is never refused for
-  // capacity, because a stopped sandbox keeps its place. NOT_FOUND: unknown
-  // sandbox_id. The runner treats the sandbox as gone.
+  // connections. It succeeds for a running one. A repeat call, for example after
+  // a deadline, waits for the first start and reports its kept until the next
+  // stop. It is never refused for capacity, because a stopped sandbox keeps its
+  // place. NOT_FOUND: unknown sandbox_id. The runner treats the sandbox as gone.
   rpc StartSandbox(StartSandboxRequest) returns (StartSandboxResponse);
 
   // DeleteSandbox deletes a running or stopped sandbox. An unknown ID succeeds.
@@ -219,7 +220,8 @@ message StartSandboxRequest { string sandbox_id = 1; }
 message StartSandboxResponse {
   DaemonEndpoint daemon_endpoint = 1;
   // What survived. A stopped sandbox keeps at most stop_keeps. A sandbox that
-  // was already running reports MEMORY.
+  // was already running reports MEMORY. A repeat of a start reports what the
+  // first start reported, until the next stop.
   StopKeeps kept = 2;
 }
 

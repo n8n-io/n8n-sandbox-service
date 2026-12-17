@@ -992,7 +992,8 @@ type StartSandboxResponse struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	DaemonEndpoint *DaemonEndpoint        `protobuf:"bytes,1,opt,name=daemon_endpoint,json=daemonEndpoint,proto3" json:"daemon_endpoint,omitempty"`
 	// What survived. A stopped sandbox keeps at most stop_keeps. A sandbox that
-	// was already running reports MEMORY.
+	// was already running reports MEMORY. A repeat of a start reports what the
+	// first start reported, until the next stop.
 	Kept          StopKeeps `protobuf:"varint,2,opt,name=kept,proto3,enum=remoteruntime.v1.StopKeeps" json:"kept,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

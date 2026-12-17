@@ -55,6 +55,8 @@ type fakeAdapter struct {
 	deleteDelay                     time.Duration
 	activeDeletes, maxActiveDeletes int
 
+	// stopError is returned by StopSandbox when set, without stopping.
+	stopError   error
 	kept        pb.StopKeeps // what StartSandbox reports
 	startDelay  time.Duration
 	startsCount int
@@ -130,6 +132,9 @@ func (adapter *fakeAdapter) GetSandbox(_ context.Context, request *pb.GetSandbox
 func (adapter *fakeAdapter) StopSandbox(_ context.Context, request *pb.StopSandboxRequest) (*pb.StopSandboxResponse, error) {
 	adapter.mutex.Lock()
 	defer adapter.mutex.Unlock()
+	if adapter.stopError != nil {
+		return nil, adapter.stopError
+	}
 	adapter.stateByID[request.GetSandboxId()] = pb.SandboxState_SANDBOX_STATE_STOPPED
 	return &pb.StopSandboxResponse{}, nil
 }
@@ -156,6 +161,12 @@ func (adapter *fakeAdapter) ListSandboxes(_ context.Context, request *pb.ListSan
 		}
 	}
 	return response, nil
+}
+
+func (adapter *fakeAdapter) startCount() int {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	return adapter.startsCount
 }
 
 func (adapter *fakeAdapter) seen() (creates []*pb.CreateSandboxRequest, deletes []string) {

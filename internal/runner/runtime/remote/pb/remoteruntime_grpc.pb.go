@@ -79,9 +79,9 @@ type RemoteRuntimeClient interface {
 	// with PutVolume, and repeats the call.
 	CreateSandbox(ctx context.Context, in *CreateSandboxRequest, opts ...grpc.CallOption) (*CreateSandboxResponse, error)
 	// GetSandbox returns the state. An unknown sandbox is GONE, not an error.
-	// The runner calls it when the daemon of a sandbox does not answer. GONE, or
-	// NOT_FOUND, means the platform lost the sandbox: the runner forgets it, and
-	// n8n creates a new one.
+	// The runner calls it when the daemon of a sandbox does not answer, and for a
+	// stopped sandbox that gets a request. GONE, or NOT_FOUND, means the platform
+	// lost the sandbox: the runner forgets it, and n8n creates a new one.
 	GetSandbox(ctx context.Context, in *GetSandboxRequest, opts ...grpc.CallOption) (*GetSandboxResponse, error)
 	// StopSandbox is idempotent. The runner calls it only when stop_keeps is not
 	// NOTHING. With NOTHING, it calls DeleteSandbox instead, and a later start
@@ -89,9 +89,10 @@ type RemoteRuntimeClient interface {
 	// the sandbox as gone.
 	StopSandbox(ctx context.Context, in *StopSandboxRequest, opts ...grpc.CallOption) (*StopSandboxResponse, error)
 	// StartSandbox starts a stopped sandbox, and returns when port 8081 accepts
-	// connections. It succeeds for a running one. It is never refused for
-	// capacity, because a stopped sandbox keeps its place. NOT_FOUND: unknown
-	// sandbox_id. The runner treats the sandbox as gone.
+	// connections. It succeeds for a running one. A repeat call, for example after
+	// a deadline, waits for the first start and reports its kept until the next
+	// stop. It is never refused for capacity, because a stopped sandbox keeps its
+	// place. NOT_FOUND: unknown sandbox_id. The runner treats the sandbox as gone.
 	StartSandbox(ctx context.Context, in *StartSandboxRequest, opts ...grpc.CallOption) (*StartSandboxResponse, error)
 	// DeleteSandbox deletes a running or stopped sandbox. An unknown ID succeeds.
 	DeleteSandbox(ctx context.Context, in *DeleteSandboxRequest, opts ...grpc.CallOption) (*DeleteSandboxResponse, error)
@@ -252,9 +253,9 @@ type RemoteRuntimeServer interface {
 	// with PutVolume, and repeats the call.
 	CreateSandbox(context.Context, *CreateSandboxRequest) (*CreateSandboxResponse, error)
 	// GetSandbox returns the state. An unknown sandbox is GONE, not an error.
-	// The runner calls it when the daemon of a sandbox does not answer. GONE, or
-	// NOT_FOUND, means the platform lost the sandbox: the runner forgets it, and
-	// n8n creates a new one.
+	// The runner calls it when the daemon of a sandbox does not answer, and for a
+	// stopped sandbox that gets a request. GONE, or NOT_FOUND, means the platform
+	// lost the sandbox: the runner forgets it, and n8n creates a new one.
 	GetSandbox(context.Context, *GetSandboxRequest) (*GetSandboxResponse, error)
 	// StopSandbox is idempotent. The runner calls it only when stop_keeps is not
 	// NOTHING. With NOTHING, it calls DeleteSandbox instead, and a later start
@@ -262,9 +263,10 @@ type RemoteRuntimeServer interface {
 	// the sandbox as gone.
 	StopSandbox(context.Context, *StopSandboxRequest) (*StopSandboxResponse, error)
 	// StartSandbox starts a stopped sandbox, and returns when port 8081 accepts
-	// connections. It succeeds for a running one. It is never refused for
-	// capacity, because a stopped sandbox keeps its place. NOT_FOUND: unknown
-	// sandbox_id. The runner treats the sandbox as gone.
+	// connections. It succeeds for a running one. A repeat call, for example after
+	// a deadline, waits for the first start and reports its kept until the next
+	// stop. It is never refused for capacity, because a stopped sandbox keeps its
+	// place. NOT_FOUND: unknown sandbox_id. The runner treats the sandbox as gone.
 	StartSandbox(context.Context, *StartSandboxRequest) (*StartSandboxResponse, error)
 	// DeleteSandbox deletes a running or stopped sandbox. An unknown ID succeeds.
 	DeleteSandbox(context.Context, *DeleteSandboxRequest) (*DeleteSandboxResponse, error)
