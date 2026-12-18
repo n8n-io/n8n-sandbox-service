@@ -60,6 +60,19 @@ func TestCodeMetricsAggregateConcurrentCreatesAndTenants(t *testing.T) {
 	}
 }
 
+func TestCodeMetricsCountRecoveredPanic(t *testing.T) {
+	recorder := metrics.NewAPIRecorder(true)
+	handler := codeRequests(recorder, "create", func(http.ResponseWriter, *http.Request) {
+		panic("before headers")
+	})
+	response := httptest.NewRecorder()
+	RecoveryMiddleware(handler).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/", nil))
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("got %d, want 500", response.Code)
+	}
+	scrapeCodeMetrics(t, recorder, `sandbox_code_requests_total{operation="create",outcome="5xx",role="api",scope_type="unknown"} 1`)
+}
+
 func TestCodeMetricsCountAbortedStreams(t *testing.T) {
 	recorder := metrics.NewAPIRecorder(true)
 	handler := codeRequests(recorder, "output", func(writer http.ResponseWriter, _ *http.Request) {

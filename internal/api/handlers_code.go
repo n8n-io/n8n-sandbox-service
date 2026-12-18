@@ -322,12 +322,7 @@ func handleCreateCodeSandbox(sandboxStore codeSandboxStore, tenants tenantGetter
 		// progress finishes anyway (see runnerCreateBudget).
 		shared := request.WithContext(context.WithoutCancel(request.Context()))
 		res, ran, err := createInTurn(request.Context(), flight, tenantID+"\x00"+req.Name, hash, func() (*codeCreateResult, error) {
-			start := time.Now()
-			result, err := createCodeSandbox(shared, sandboxStore, reg, cfg, mrec, quota, attacher, owner, &req, hash)
-			if err == nil && result.created {
-				mrec.ObserveCodeCreate(store.CodeScopeType(result.rec.Group), time.Since(start))
-			}
-			return result, err
+			return createCodeSandbox(shared, sandboxStore, reg, cfg, mrec, quota, attacher, owner, &req, hash)
 		})
 		if err != nil {
 			writeCodeCreateError(writer, err)
@@ -465,6 +460,11 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 	}
 
 	now := time.Now().Unix()
+	createStart := time.Now()
+	created := func(saved *store.SandboxRecord) *codeCreateResult {
+		mrec.ObserveCodeCreate(store.CodeScopeType(saved.Group), time.Since(createStart))
+		return &codeCreateResult{rec: saved, created: true}
+	}
 	placed, err := placeSandbox(request, reg, cfg, mrec, sandboxID, string(createOptionsJSON),
 		"tenant_id", tenantID, "kind", sandboxkind.Code)
 	if err != nil {
@@ -561,7 +561,7 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 			releaseQuota(true)
 			slog.WarnContext(ctx, "create code sandbox: record saved despite store error",
 				"sandbox_id", sandboxID, "runner_id", run.ID, "error", err)
-			return &codeCreateResult{rec: saved, created: true}, nil
+			return created(saved), nil
 		}
 		rollbackRunnerCreate()
 		if getErr != nil {
@@ -579,7 +579,7 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 	}
 	releaseQuota(true)
 	slog.InfoContext(ctx, "create code sandbox succeeded", "sandbox_id", sandboxID, "runner_id", run.ID)
-	return &codeCreateResult{rec: record, created: true}, nil
+	return created(record), nil
 }
 
 // deleteIdleCodeSandbox returns the sandbox if it became active while waiting
