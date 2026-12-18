@@ -66,8 +66,7 @@ const multicastSend = (token: string) =>
 
 // Both runtimes put the gateway at .1 of the sandbox's own /24: the TAP address
 // on Firecracker, the bridge gateway on Sysbox. Deriving it beats reading it,
-// since iproute2 is absent from the image and the Firecracker guest has no
-// /proc/net/route either — the daemon runs as PID 1, so nothing mounts /proc.
+// since iproute2 is absent from the image.
 const gatewayOf = (ip: string) => ip.split('.').slice(0, 3).concat('1').join('.');
 
 const tcpConnectFrom = (source: string, ip: string, port: number, timeout: number = 3) =>
