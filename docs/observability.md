@@ -270,7 +270,7 @@ Missing, unrecognized or unavailable groups give `unknown`. No tenant, name or
 scope key appears in these labels.
 
 - `sandbox_code_sandboxes` counts stored code sandboxes by `state` (`ready` or `draining`). Each scrape runs one count query against the shared store on the scraped replica. Use `max`, not `sum`, across replicas. Empty groups disappear on the next scrape.
-- `sandbox_code_sandbox_create_duration_seconds` measures successful new creates, once per saved sandbox. It excludes reuse and concurrent waiters.
+- `sandbox_code_sandbox_create_duration_seconds` measures successful creates from runner placement through saving the sandbox. It excludes idle sandbox teardown, reuse and concurrent waiters.
 - `sandbox_code_requests_total` counts HTTP responses by `operation` (`create`, `submit`, `cancel`, `output`) and `outcome` (`created`, `reused`, `success`, `aborted`, `3xx`, `4xx`, `5xx`, `tenant_429`, `upstream_429`). Tenant limits run before sandbox lookup or body decoding, so `tenant_429` always has scope `unknown`. Upstream refusals use the stored group. Neither is counted in `4xx`.
 
 New sandbox p95 in seconds and HTTP 429s per second:

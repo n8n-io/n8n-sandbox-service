@@ -63,21 +63,27 @@ func codeRequests(recorder *metrics.APIRecorder, operation string, next http.Han
 		return next
 	}
 	return func(writer http.ResponseWriter, request *http.Request) {
-		response := &codeResponseWriter{statusWriter: &statusWriter{ResponseWriter: writer, status: http.StatusOK}}
-		// A proxy can abort a stream with http.ErrAbortHandler after sending headers.
-		completed := false
+		tracked := &recoveryResponseWriter{ResponseWriter: writer}
+		response := &codeResponseWriter{statusWriter: &statusWriter{ResponseWriter: tracked, status: http.StatusOK}}
 		defer func() {
+			recovered := recover()
 			outcome := response.outcome(operation)
-			if !completed && response.status < 400 {
-				outcome = "aborted"
+			if recovered != nil {
+				// RecoveryMiddleware can only send a 500 before the response starts.
+				outcome = "5xx"
+				if tracked.wroteHeader || recovered == http.ErrAbortHandler { //nolint:errorlint // net/http compares the panic value by identity.
+					outcome = "aborted"
+				}
 			}
 			if response.scopeType == "" {
 				response.scopeType = "unknown"
 			}
 			recorder.ObserveCodeRequest(response.scopeType, operation, outcome)
+			if recovered != nil {
+				panic(recovered)
+			}
 		}()
 		next(response, request)
-		completed = true
 	}
 }
 
