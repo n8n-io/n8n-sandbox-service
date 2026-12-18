@@ -25,6 +25,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@n8n/sandbox-client': sdkEntry,
+      './shared-volumes': fileURLToPath(new URL('./src/shared-volumes-browser.js', import.meta.url)),
       axios: axiosEntry,
       'vite-plugin-node-polyfills/shims/buffer': polyfillShim('buffer'),
       'vite-plugin-node-polyfills/shims/global': polyfillShim('global'),

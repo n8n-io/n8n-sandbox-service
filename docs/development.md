@@ -157,7 +157,7 @@ Start the browser-based testing UI at `http://localhost:5173`:
 make playground
 ```
 
-The playground lets you create sandboxes, execute commands, and browse files interactively. It requires the service to be running (`make up`).
+Run `make up` first. In the playground, use **General** to execute commands and browse files, or **Code** to open a sandbox by name and run tasks. The defaults use the local `n8n-js` test runtime.
 
 ## SDK
 

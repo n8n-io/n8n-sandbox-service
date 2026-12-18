@@ -1,4 +1,5 @@
 import './sdk-browser-setup.js';
+import { setupCodeSandboxes } from './code-sandboxes.js';
 import { SandboxClient } from '@n8n/sandbox-client';
 
 const $ = (sel) => document.querySelector(sel);
@@ -509,3 +510,4 @@ runBtn.addEventListener('click', executeCommand);
 // --- Init ---
 
 loadSettings();
+setupCodeSandboxes(getClient, baseUrlInput, apiKeyInput);

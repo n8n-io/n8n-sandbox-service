@@ -85,7 +85,7 @@
       margin-bottom: 4px;
     }
 
-    input[type="text"], input[type="password"] {
+    input[type="text"], input[type="password"], input[type="number"], select {
       width: 100%;
       padding: 5px 8px;
       font-size: 12px;
@@ -486,13 +486,26 @@
       font-size: 11px;
       flex-shrink: 0;
     }
+    body:not(.code-mode) .code-only, body.code-mode .general-only { display: none !important; }
+    #header button[aria-pressed="false"] { background: #3c3c3c; }
+    #code-workspace { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
+    #code-active { font-size: 13px; overflow-wrap: anywhere; }
+    #code-task { display: flex; flex-direction: column; min-height: 225px; flex: 1; }
+    #code-task textarea { flex: 1; line-height: 1.5; resize: none; }
+    #code-task .btn-row { align-items: center; }
+    #code-task .btn-row > * { margin: 0; }
+    #code-timeout { width: 100px; }
+    #code-output { flex: 1; min-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+    #code-output .error { color: #f48771; }
   </style>
 </head>
 <body>
   <div id="header">
     <h1>Sandbox Playground</h1>
+    <button id="general-tab" aria-pressed="true">General</button>
+    <button id="code-tab" aria-pressed="false">Code</button>
     <div class="spacer"></div>
-    <span id="status">Not connected</span>
+    <span class="general-only" id="status">Not connected</span>
   </div>
   <div id="main">
     <div id="sidebar">
@@ -503,13 +516,27 @@
         <label for="api-key">API Key</label>
         <input type="password" id="api-key" placeholder="Enter your API key" />
       </div>
-      <div class="panel">
+      <form id="code-create" class="panel code-only">
+        <div class="panel-title">Code sandbox</div>
+        <label for="code-name">Name</label>
+        <input id="code-name" type="text" value="playground" required maxlength="128" />
+        <label for="code-runtime">Runtime</label>
+        <select id="code-runtime"><option>n8n-js</option><option>n8n-python</option></select>
+        <label for="code-version">Runtime version</label>
+        <input id="code-version" type="text" value="0.0.0-e2e" required maxlength="64" />
+        <label for="code-memory">Memory (MB)</label>
+        <input id="code-memory" type="number" min="64" value="512" required />
+        <label for="code-concurrency">Max concurrency</label>
+        <input id="code-concurrency" type="number" min="1" max="32" value="1" required />
+        <div class="btn-row"><button id="code-open">Create or open</button></div>
+      </form>
+      <div class="panel general-only">
         <div class="panel-title">Create Sandbox</div>
         <div class="btn-row">
           <button id="create-btn">Create</button>
         </div>
       </div>
-      <div class="panel" style="flex:1; min-height:120px;">
+      <div class="panel general-only" style="flex:1; min-height:120px;">
         <div class="panel-title">
           Sandboxes
           <button id="refresh-btn" style="float:right; padding:2px 8px; font-size:10px;">Refresh</button>
@@ -517,7 +544,27 @@
         <ul id="sandbox-list"></ul>
       </div>
     </div>
-    <div id="center">
+    <div id="code-workspace" class="code-only">
+      <div class="panel">
+        <button id="code-delete" class="danger" style="float:right" disabled>Delete</button>
+        <div class="panel-title">Active code sandbox</div>
+        <div id="code-active">Create or open a sandbox by name.</div>
+      </div>
+      <form id="code-task" class="panel">
+        <label for="code-editor" class="panel-title">Task</label>
+        <textarea id="code-editor" spellcheck="false" required>return 1 + 1;</textarea>
+        <div class="btn-row">
+          <label><input id="code-raw" type="checkbox" /> Raw task.json</label>
+          <label for="code-timeout">Timeout (ms)</label>
+          <input type="number" id="code-timeout" min="1" value="30000" required />
+          <button id="code-run" disabled>Run task</button>
+          <button id="code-cancel" type="button" class="danger" disabled>Cancel</button>
+        </div>
+      </form>
+      <div class="panel-title" style="margin:12px 12px 0">Events and results</div>
+      <pre id="code-output" class="panel" role="log"></pre>
+    </div>
+    <div id="center" class="general-only">
       <div id="terminal-area">
         <div id="output">
           <div class="empty-state">Select or create a sandbox to start executing commands.</div>
