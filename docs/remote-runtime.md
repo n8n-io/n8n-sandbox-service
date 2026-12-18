@@ -1,6 +1,6 @@
 # Remote runtime
 
-The remote runtime runs sandboxes on a platform you already trust, instead of Docker or Firecracker. You implement a small gRPC service, the runtime adapter, on your platform. `runner-remote` calls it to create and delete sandboxes. The sandboxes run n8n's sandbox image, and the runner talks to the daemon in each one directly, so new features need no work in the adapter.
+The remote runtime runs sandboxes on a platform you already trust, instead of Docker or Firecracker. You implement a small gRPC service, the runtime adapter, on your platform. `runner-remote` calls it to create, stop, start and delete sandboxes. The sandboxes run n8n's sandbox image, and the runner talks to the daemon in each one directly, so new features need no work in the adapter.
 
 The remote runtime and its contract are experimental, and can still change in incompatible ways until they are marked stable.
 
@@ -10,13 +10,14 @@ The contract is [`proto/remoteruntime/v1/remoteruntime.proto`](../proto/remoteru
 
 Build the image with `make docker-runner-remote-amd64` (or `-arm64`). It reads the [shared runner variables](configuration.md#shared-runner-config) and the [remote variables](configuration.md#remote-runner-backend-config): the adapter address, token and CA, an optional client certificate, and the sandbox image pinned by digest. Give each runner a stable, unique `SANDBOX_RUNNER_ID`: a restarted runner deletes the sandboxes with its ID, because it keeps no record of them. The default is the hostname, so use a StatefulSet. The adapter token is sent only over TLS 1.3.
 
-Not supported yet: code sandboxes and required volumes are refused, and optional volumes are left out. A stop deletes the sandbox whatever `stop_keeps` says, and the next request finds it gone, so n8n creates a new one. `GetInfo` must still set `stop_keeps`: the runner does not use an adapter that leaves it unset.
+Not supported yet: code sandboxes and required volumes are refused, and optional volumes are left out.
 
 ## Rules for the adapter
 
 In addition to the proto:
 
-- **Retries.** After `UNAVAILABLE` or `DEADLINE_EXCEEDED`, the runner repeats `CreateSandbox`, `GetInfo`, `ListSandboxes`, `GetSandbox` and `DeleteSandbox` while the budget of the call lasts (create 3 minutes, `GetInfo`, `ListSandboxes` and `GetSandbox` 10 seconds, delete 2 minutes). An attempt has its own deadline: 60 seconds for a create, 5 for `GetInfo`, `ListSandboxes` and `GetSandbox`, 30 for a delete. Every other code is final. A create that fails or runs out of budget is followed by `DeleteSandbox`, except one refused for capacity, which creates nothing.
+- **Retries.** After `UNAVAILABLE` or `DEADLINE_EXCEEDED`, the runner repeats `CreateSandbox`, `GetInfo`, `ListSandboxes`, `GetSandbox`, `StopSandbox`, `StartSandbox` and `DeleteSandbox` while the budget of the call lasts (create 3 minutes, `GetInfo`, `ListSandboxes` and `GetSandbox` 10 seconds, stop, start and delete 2 minutes). An attempt has its own deadline: 60 seconds for a create, 5 for `GetInfo`, `ListSandboxes` and `GetSandbox`, 30 for a stop, a start or a delete. Every other code is final. A create that fails or runs out of budget is followed by `DeleteSandbox`, except one refused for capacity, which creates nothing.
+- **Stop and start.** With `stop_keeps` `NOTHING`, a stop deletes the sandbox, and the next request finds it gone, so n8n creates a new one. Otherwise the runner calls `StopSandbox` and `StartSandbox` and compares `kept` with `stop_keeps`, where `NOTHING` keeps the least and `MEMORY` the most. `NOTHING` means the files are gone, so the runner deletes the sandbox and reports it gone; if the delete fails, the request gets `503` and the next one repeats it. Any other value below `stop_keeps` is a crash recovery: that request gets `409 sandbox_restarted`. A recovery that did not finish is reported again, because a repeated `StartSandbox` reports the first start's `kept`. Calls for one `sandbox_id` can overlap. Apply them one at a time. The state after is that of the last one applied, and a start after a stop starts the sandbox again. `GetInfo` must set `stop_keeps` even when a stop deletes: the runner does not use an adapter that leaves it unset.
 - **A lost sandbox.** When the daemon of a sandbox does not answer, the runner calls `GetSandbox`. `GONE` or `NOT_FOUND` makes the runner forget the sandbox, so the client gets `404` and n8n creates a new one.
 - **A create past its deadline** can go on, and a repeat waits for it. `DeleteSandbox` must cancel a running create first, so the sandbox does not appear afterwards. A repeat of an existing create changes nothing and is never refused for capacity.
 - **Secrets.** Error messages must not contain tokens: the runner logs them, and the API returns some. `headers` of the daemon endpoint must not contain `Host`, `Content-Type`, `Content-Length`, a hop-by-hop header or a header that starts with `Proxy-`.
