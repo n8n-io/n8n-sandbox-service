@@ -102,6 +102,10 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 		upResp, err := client.Do(upReq)
 		if err != nil {
 			logDaemonUnreachable(request, "exec proxy", err)
+			if sandboxLost(request, rt) {
+				writeSandboxNotFound(writer)
+				return
+			}
 			writeError(writer, http.StatusServiceUnavailable, "daemon temporarily unavailable")
 			return
 		}

@@ -166,6 +166,10 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 				return
 			}
 			logDaemonUnreachable(request, "proxy", err)
+			if sandboxLost(request, rt) {
+				writeSandboxNotFound(writer)
+				return
+			}
 			writeError(writer, http.StatusServiceUnavailable, "daemon temporarily unavailable")
 		},
 	}
@@ -238,6 +242,17 @@ func logDaemonUnreachable(request *http.Request, component string, err error) {
 		return
 	}
 	slog.WarnContext(request.Context(), component+": daemon request failed", "sandbox_id", request.PathValue("id"), "err", err)
+}
+
+// sandboxLost asks the runtime whether a sandbox with an unreachable daemon
+// still exists. A runtime whose sandboxes live on a platform reports one that
+// the platform lost as not found, so the client gets 404 and creates it again.
+func sandboxLost(request *http.Request, rt runnerruntime.Runtime) bool {
+	if request.Context().Err() != nil {
+		return false
+	}
+	_, err := rt.GetSandboxInfo(request.Context(), request.PathValue("id"))
+	return errors.Is(err, runnerruntime.ErrSandboxNotFound)
 }
 
 // daemonRedirected reports whether the daemon answered request with a 3xx, and logs
