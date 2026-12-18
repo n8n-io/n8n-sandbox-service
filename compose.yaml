@@ -81,7 +81,7 @@ services:
       SANDBOX_API_RUNNER_REGISTRATION_TOKEN: ${REG_TOKEN:-local-reg-token}
       SANDBOX_API_RUNNER_API_KEY: ${RUNNER_API_KEY:-runner-local-key}
       SANDBOX_API_ENABLE_CORS: "true"
-      SANDBOX_API_CODE_SANDBOXES_ENABLED: "true"
+      SANDBOX_API_SANDBOX_KINDS: general,code
       # Code sandboxes need a volume store for their runtime volumes.
       SANDBOX_API_VOLUME_STORE: local
       SANDBOX_API_VOLUME_LOCAL_URL: https://n8n-sandbox-service-api-local:8443
