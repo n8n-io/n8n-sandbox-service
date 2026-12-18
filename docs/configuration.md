@@ -242,7 +242,7 @@ The `code-daemon` runs inside a code sandbox and is reached only by the runner. 
 | `CODE_DAEMON_MAX_CONCURRENCY` | `1` | Number of lanes (`1`–`32`). A lane runs one task, from upload to completion. The runner starts each code sandbox with `1`, whatever the image sets |
 | `CODE_DAEMON_ALLOW_LOCAL_CLIENTS` | `false` | Accept peers from inside the sandbox. Local development only |
 | `CODE_DAEMON_WORK_DIR` | `/work` | Parent of the task directories and working directory of the runtime. Created with mode `0700` if missing |
-| `CODE_DAEMON_RUNTIMES_FILE` | `/etc/code-runtime/runtimes.json` | Runtime registry. The code base image sets `/mnt/code-runtime/runtimes.json` |
+| `CODE_DAEMON_RUNTIMES_FILE` | `/mnt/code-runtime/runtimes.json` | Runtime registry |
 | `CODE_DAEMON_RUNTIME` | `n8n-js` | Registry entry to run |
 | `CODE_DAEMON_MAX_TASK_TIMEOUT` | `1m` | Upper bound of a task's execution timeout (`1ms`–`15m`, Go [`time.ParseDuration`](https://pkg.go.dev/time#ParseDuration) syntax). Each task must set `spec.timeoutMs`. A larger value is lowered to this bound. Upload and runtime startup have separate deadlines. Keep the API's `SANDBOX_API_MAX_RESPONSE_ACTIVITY` at least this long |
 | `CODE_DAEMON_OUTPUT_TTL` | `5m` | How long the daemon keeps the output files of a finished task (`1ms`–`24h`). A drain of the sandbox waits until the daemon no longer keeps these files and no download of them is in progress, for at most the grace period of the delete |
