@@ -13,13 +13,13 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/metrics"
 )
 
-// headerRuntime is a runtime whose daemon needs extra headers.
+// headerRuntime is a runtime whose endpoint needs extra headers.
 type headerRuntime struct {
 	*fakeRuntime
 	headers map[string]string
 }
 
-func (rt *headerRuntime) FindDaemonHeaders(string) map[string]string { return rt.headers }
+func (rt *headerRuntime) FindEndpointHeaders(string) map[string]string { return rt.headers }
 
 func TestProxyHandlersSendEndpointHeadersAndKeepThePathPrefix(t *testing.T) {
 	for name, proxyCase := range proxyCases() {

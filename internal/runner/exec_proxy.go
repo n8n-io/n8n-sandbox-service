@@ -97,7 +97,7 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 			return
 		}
 		upReq.Header.Set("Content-Type", "application/json")
-		setDaemonRequestHeaders(upReq.Header, rt, request.PathValue("id"))
+		setEndpointRequestHeaders(upReq.Header, rt, request.PathValue("id"))
 
 		upResp, err := client.Do(upReq)
 		if err != nil {
@@ -165,7 +165,7 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 				continue
 			}
 
-			setDaemonRequestHeaders(resumeReq.Header, rt, request.PathValue("id"))
+			setEndpointRequestHeaders(resumeReq.Header, rt, request.PathValue("id"))
 
 			resumeResp, err := client.Do(resumeReq)
 			if err != nil {

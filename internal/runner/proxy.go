@@ -110,7 +110,7 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 				pr.Out.Header.Set("Content-Type", ct)
 			}
 
-			setDaemonRequestHeaders(pr.Out.Header, rt, pr.In.PathValue("id"))
+			setEndpointRequestHeaders(pr.Out.Header, rt, pr.In.PathValue("id"))
 
 			// Comma-ok assertion: the context key is missing when
 			// httputil.ReverseProxy replays Rewrite on a internally-constructed
@@ -202,10 +202,10 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 	}
 }
 
-// isForbiddenDaemonHeader reports whether a runtime may not set the header: the
+// isForbiddenEndpointHeader reports whether a runtime may not set the header: the
 // runner owns Host and the body headers, and hop-by-hop headers do not cross a
 // proxy.
-func isForbiddenDaemonHeader(name string) bool {
+func isForbiddenEndpointHeader(name string) bool {
 	lower := strings.ToLower(name)
 	switch lower {
 	case "host", "content-type", "content-length",
@@ -215,12 +215,12 @@ func isForbiddenDaemonHeader(name string) bool {
 	return strings.HasPrefix(lower, "proxy-")
 }
 
-// setDaemonRequestHeaders adds the extra headers of the sandbox's daemon, if its
-// runtime has them, except the ones that DaemonHeaderProvider forbids.
-func setDaemonRequestHeaders(header http.Header, rt runnerruntime.Runtime, sandboxID string) {
-	if provider, ok := rt.(runnerruntime.DaemonHeaderProvider); ok {
-		for name, value := range provider.FindDaemonHeaders(sandboxID) {
-			if !isForbiddenDaemonHeader(name) {
+// setEndpointRequestHeaders adds the extra headers of the sandbox's endpoint, if its
+// runtime has them, except the ones that EndpointHeaderProvider forbids.
+func setEndpointRequestHeaders(header http.Header, rt runnerruntime.Runtime, sandboxID string) {
+	if provider, ok := rt.(runnerruntime.EndpointHeaderProvider); ok {
+		for name, value := range provider.FindEndpointHeaders(sandboxID) {
+			if !isForbiddenEndpointHeader(name) {
 				header.Set(name, value)
 			}
 		}
