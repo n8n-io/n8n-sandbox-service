@@ -91,6 +91,8 @@ The output is colored on a terminal. `NO_COLOR=1` turns the colors off. `FORCE_C
 
 ## Tests
 
+The [Task API v1 contract suite](../contract-tests/README.md) runs against the local stack with the test runtime published by `make up`.
+
 Run Go unit tests:
 
 ```bash
