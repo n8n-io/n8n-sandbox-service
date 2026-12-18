@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/n8n-io/sandbox-service/internal/api/config"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 func testPostgresConfig(t *testing.T) config.PostgresConfig {
@@ -108,7 +109,7 @@ func TestPostgresCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("get legacy row: got=%v err=%v", got, err)
 	}
-	if got.Kind != KindGeneral || got.Name != "" || got.Group != "" || got.OptionsHash != "" ||
+	if got.Kind != sandboxkind.General || got.Name != "" || got.Group != "" || got.OptionsHash != "" ||
 		got.IdleTimeoutMs != 0 || got.MaxAgeMs != 0 || got.DrainingSince != 0 || got.DrainDeadline != 0 {
 		t.Fatalf("legacy row: %+v, want general kind and zero code sandbox fields", got)
 	}
@@ -129,7 +130,7 @@ func TestPostgresStoreCRUD(t *testing.T) {
 		RunnerID:              "r1",
 		RunnerHTTPBase:        "http://runner:8080",
 		RunnerControlGRPCAddr: "runner:9091",
-		Kind:                  KindGeneral,
+		Kind:                  sandboxkind.General,
 	}
 	if err := postgres.Create(rec); err != nil {
 		t.Fatalf("create: %v", err)
@@ -207,7 +208,7 @@ func TestPostgresRecordActivityConcurrentBatches(t *testing.T) {
 	ids := make([]string, 50)
 	for index := range ids {
 		ids[index] = prefix + "-" + strconv.Itoa(index)
-		if err := postgres.Create(&SandboxRecord{Kind: KindGeneral, ID: ids[index], Status: "running", CreatedAt: 1, LastActiveAt: 1}); err != nil {
+		if err := postgres.Create(&SandboxRecord{Kind: sandboxkind.General, ID: ids[index], Status: "running", CreatedAt: 1, LastActiveAt: 1}); err != nil {
 			t.Fatalf("create: %v", err)
 		}
 		t.Cleanup(func() { _ = postgres.Delete(ids[index]) })
@@ -273,7 +274,7 @@ func TestPostgresSetCodeSandboxDrainingConcurrentCalls(t *testing.T) {
 	for round := range rounds {
 		id := tenantID + "-" + strconv.Itoa(round)
 		if err := postgres.Create(&SandboxRecord{
-			Kind: KindCode, ID: id, Status: "running", CreatedAt: 1, LastActiveAt: 1,
+			Kind: sandboxkind.Code, ID: id, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 			TenantID: tenantID, Name: "n" + strconv.Itoa(round),
 		}); err != nil {
 			t.Fatalf("create: %v", err)
@@ -322,7 +323,7 @@ func TestPostgresSetCodeSandboxDrainingByNameConcurrentCalls(t *testing.T) {
 		id := tenantID + "-" + strconv.Itoa(round)
 		// Each round uses the same name, which the round before made free.
 		if err := postgres.Create(&SandboxRecord{
-			Kind: KindCode, ID: id, Status: "running", CreatedAt: 1, LastActiveAt: 1,
+			Kind: sandboxkind.Code, ID: id, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 			TenantID: tenantID, Name: "n",
 		}); err != nil {
 			t.Fatalf("create: %v", err)
@@ -404,7 +405,7 @@ func testConcurrentSetCodeSandboxGroupsDraining(t *testing.T, postgres *Postgres
 	for index := range ids {
 		ids[index] = tenantID + "-" + strconv.Itoa(index)
 		if err := postgres.Create(&SandboxRecord{
-			Kind: KindCode, ID: ids[index], Status: "running", CreatedAt: 1, LastActiveAt: 1,
+			Kind: sandboxkind.Code, ID: ids[index], Status: "running", CreatedAt: 1, LastActiveAt: 1,
 			TenantID: tenantID, Name: "n" + strconv.Itoa(index), Group: groups[index%len(groups)],
 		}); err != nil {
 			t.Fatalf("create: %v", err)
@@ -497,7 +498,7 @@ func TestPostgresSandboxLockKeepsStoreUsableAndReleasesAfterCancellation(t *test
 
 	countDone := make(chan error, 1)
 	go func() {
-		_, err := postgres.Count(KindFilter(AllKinds()...))
+		_, err := postgres.Count(KindFilter(sandboxkind.All()...))
 		countDone <- err
 	}()
 	select {
@@ -583,7 +584,7 @@ func TestPostgresVolumesJSONB(t *testing.T) {
 
 	emptyID := uuid.New().String()
 	t.Cleanup(func() { _ = pgStore.Delete(emptyID) })
-	if err := pgStore.Create(&SandboxRecord{ID: emptyID, Status: "running", CreatedAt: now, LastActiveAt: now, Kind: KindGeneral}); err != nil {
+	if err := pgStore.Create(&SandboxRecord{ID: emptyID, Status: "running", CreatedAt: now, LastActiveAt: now, Kind: sandboxkind.General}); err != nil {
 		t.Fatalf("create without volumes: %v", err)
 	}
 	if got, err := pgStore.GetGeneralSandbox(emptyID); err != nil || got.Volumes != "" {
@@ -593,7 +594,7 @@ func TestPostgresVolumesJSONB(t *testing.T) {
 	withVolID := uuid.New().String()
 	t.Cleanup(func() { _ = pgStore.Delete(withVolID) })
 	if err := pgStore.Create(&SandboxRecord{
-		ID: withVolID, Status: "running", CreatedAt: now, LastActiveAt: now, Kind: KindGeneral,
+		ID: withVolID, Status: "running", CreatedAt: now, LastActiveAt: now, Kind: sandboxkind.General,
 		Volumes: `[{"name":"tools","mount_path":"/mnt/tools","attached":true}]`,
 	}); err != nil {
 		t.Fatalf("create with volumes: %v", err)
@@ -604,7 +605,7 @@ func TestPostgresVolumesJSONB(t *testing.T) {
 	}
 
 	if err := pgStore.Create(&SandboxRecord{
-		ID: uuid.New().String(), Status: "running", CreatedAt: now, LastActiveAt: now, Kind: KindGeneral,
+		ID: uuid.New().String(), Status: "running", CreatedAt: now, LastActiveAt: now, Kind: sandboxkind.General,
 		Volumes: "not json",
 	}); err == nil {
 		t.Fatal("Create() accepted invalid JSON in JSONB column")

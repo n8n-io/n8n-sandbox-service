@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 func setRequiredEnv(t *testing.T) {
@@ -404,7 +404,7 @@ func TestLoadCodeSandboxes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() failed: %v", err)
 	}
-	if cfg.SandboxKinds.Has(runnerruntime.KindCode) || cfg.CodeCPUPercent != 0 || cfg.CodeMaxMemoryMB != 0 {
+	if cfg.SandboxKinds.Has(sandboxkind.Code) || cfg.CodeCPUPercent != 0 || cfg.CodeMaxMemoryMB != 0 {
 		t.Fatalf("code settings = %q, %d, %d; want disabled and unset", cfg.SandboxKinds, cfg.CodeCPUPercent, cfg.CodeMaxMemoryMB)
 	}
 

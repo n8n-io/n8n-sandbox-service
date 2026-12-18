@@ -16,6 +16,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 const (
@@ -104,7 +105,7 @@ func newLimitTestGateway(t *testing.T, runner *blockingRunner, tune func(*config
 		if err := sqlite.Create(&store.SandboxRecord{
 			ID: id, Status: "running", CreatedAt: 1, LastActiveAt: time.Now().Unix(),
 			TenantID: tenant, RunnerHTTPBase: runner.URL,
-			Kind: store.KindGeneral,
+			Kind: sandboxkind.General,
 		}); err != nil {
 			t.Fatalf("create sandbox: %v", err)
 		}

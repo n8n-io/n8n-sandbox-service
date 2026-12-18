@@ -30,6 +30,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/metrics"
 	"github.com/n8n-io/sandbox-service/internal/obs"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"github.com/n8n-io/sandbox-service/internal/sandboxproxy"
 )
 
@@ -288,7 +289,7 @@ func handleListSandboxes(sandboxStore generalSandboxStore) http.HandlerFunc {
 			records []*store.SandboxRecord
 			err     error
 		)
-		sandboxFilter := store.KindFilter(store.KindGeneral)
+		sandboxFilter := store.KindFilter(sandboxkind.General)
 		switch {
 		case id.Role == roleTenant:
 			sandboxFilter.TenantID = id.TenantID
@@ -341,7 +342,7 @@ func isPastIdleDeleteWindow(rec *store.SandboxRecord, cfg *config.APIConfig, now
 		return false
 	}
 	window := cfg.IdleDeleteAfter
-	if rec.Kind == store.KindCode {
+	if rec.Kind == sandboxkind.Code {
 		window = codeIdleWindow(cfg, rec.IdleTimeoutMs)
 	} else if rec.Ephemeral {
 		window = ephemeralIdleWindow(cfg)
@@ -436,7 +437,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 				return
 			}
 			if existing != nil {
-				if existing.Kind != store.KindGeneral || !canAccessSandbox(request, existing) {
+				if existing.Kind != sandboxkind.General || !canAccessSandbox(request, existing) {
 					writeError(writer, http.StatusConflict, "sandbox id unavailable")
 					return
 				}
@@ -570,7 +571,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 			TenantID:              tenantID,
 			Ephemeral:             req.Ephemeral,
 			Egress:                string(egress),
-			Kind:                  store.KindGeneral,
+			Kind:                  sandboxkind.General,
 			Volumes:               string(volumesJSON),
 		}
 		if err := sandboxStore.Create(record); err != nil {
@@ -579,7 +580,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 			// say when a commit's reply was lost: count it as saved, the safe side.
 			releaseQuota(!errors.Is(err, store.ErrTenantQuotaExceeded) && !errors.Is(err, store.ErrTenantNotFound))
 			if existing, getErr := sandboxStore.GetAnyKind(sandboxID); getErr == nil && existing != nil {
-				if existing.Kind != store.KindGeneral || !canAccessSandbox(request, existing) {
+				if existing.Kind != sandboxkind.General || !canAccessSandbox(request, existing) {
 					writeError(writer, http.StatusConflict, "sandbox id unavailable")
 					return
 				}

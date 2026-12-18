@@ -14,15 +14,16 @@ import (
 
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 var (
-	generalKind     = runnerruntime.Kinds{runnerruntime.KindGeneral: {}}
-	codeKind        = runnerruntime.Kinds{runnerruntime.KindCode: {}}
-	generalCodeKind = runnerruntime.Kinds{runnerruntime.KindGeneral: {}, runnerruntime.KindCode: {}}
+	generalKind     = sandboxkind.Set{sandboxkind.General: {}}
+	codeKind        = sandboxkind.Set{sandboxkind.Code: {}}
+	generalCodeKind = sandboxkind.Set{sandboxkind.General: {}, sandboxkind.Code: {}}
 )
 
-func codeRuntime(t *testing.T, kinds runnerruntime.Kinds) (*Runtime, *fakeDockerBackend, *[]string) {
+func codeRuntime(t *testing.T, kinds sandboxkind.Set) (*Runtime, *fakeDockerBackend, *[]string) {
 	t.Helper()
 	events := []string{}
 	backend := &fakeDockerBackend{events: &events, containerID: "container-1", ip: "172.19.0.2"}
@@ -52,7 +53,7 @@ func TestCreateCodeSandboxUsesCodeImageAndLimits(t *testing.T) {
 	if _, err := runtime.CreateSandbox(context.Background(), "sandbox-id-1234", codeOptions()); err != nil {
 		t.Fatalf("CreateSandbox() failed: %v", err)
 	}
-	if backend.image != "code-image" || backend.kind != sandboxKindCode {
+	if backend.image != "code-image" || backend.kind != sandboxkind.Code {
 		t.Fatalf("created image = %q, kind = %q, want code-image, code", backend.image, backend.kind)
 	}
 	want := ResourceLimits{MemoryMB: 768, CPUPercent: 50, PidsMax: 256}
@@ -83,7 +84,7 @@ func TestCreateGeneralSandboxIgnoresCodeSettings(t *testing.T) {
 		t.Fatalf("CreateSandbox() failed: %v", err)
 	}
 	want := ResourceLimits{MemoryMB: 512, CPUPercent: 100, PidsMax: 256}
-	if backend.image != "sandbox-image" || backend.kind != sandboxKindGeneral || *backend.limits != want {
+	if backend.image != "sandbox-image" || backend.kind != sandboxkind.General || *backend.limits != want {
 		t.Fatalf("created image = %q, kind = %q, limits = %+v; want sandbox-image, general, %+v", backend.image, backend.kind, *backend.limits, want)
 	}
 }
@@ -91,7 +92,7 @@ func TestCreateGeneralSandboxIgnoresCodeSettings(t *testing.T) {
 func TestCreateCodeSandboxRefusedBeforeCreate(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
-		kinds       runnerruntime.Kinds
+		kinds       sandboxkind.Set
 		options     *runnerruntime.CreateOptions
 		imagesReady bool
 		want        error
@@ -119,7 +120,7 @@ func TestCheckImagesRequiresOnlyTheImagesOfTheEnabledKinds(t *testing.T) {
 	const sandboxImageVar, codeImageVar = "SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE", "SANDBOX_RUNNER_DOCKER_CODE_IMAGE"
 	for _, tc := range []struct {
 		name    string
-		kinds   runnerruntime.Kinds
+		kinds   sandboxkind.Set
 		cfg     Config
 		wantErr string
 	}{
@@ -154,7 +155,7 @@ func TestNewChecksImagesBeforeDocker(t *testing.T) {
 }
 
 func TestDockerContainerCreateArgsLabelTheKind(t *testing.T) {
-	for _, kind := range []sandboxKind{sandboxKindGeneral, sandboxKindCode} {
+	for _, kind := range []sandboxkind.Kind{sandboxkind.General, sandboxkind.Code} {
 		args := dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "image", network: runnerBridgeNetwork, kind: kind}, nil, false)
 		if label := containerLabelKind + "=" + string(kind); !slices.Contains(args, label) {
 			t.Fatalf("%s sandbox args %v do not have the label %s", kind, args, label)
@@ -164,7 +165,7 @@ func TestDockerContainerCreateArgsLabelTheKind(t *testing.T) {
 
 func TestDockerContainerCreateArgsSetTheLanesOfACodeSandbox(t *testing.T) {
 	const lanes = "CODE_DAEMON_MAX_CONCURRENCY=1"
-	for kind, want := range map[sandboxKind]bool{sandboxKindGeneral: false, sandboxKindCode: true} {
+	for kind, want := range map[sandboxkind.Kind]bool{sandboxkind.General: false, sandboxkind.Code: true} {
 		args := dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "image", network: runnerBridgeNetwork, kind: kind}, nil, false)
 		if got := slices.Contains(args, lanes); got != want {
 			t.Fatalf("%s sandbox args %v have %s: %t, want %t", kind, args, lanes, got, want)
@@ -176,12 +177,12 @@ func TestDockerContainerCreateArgsSetTheLanesOfACodeSandbox(t *testing.T) {
 func TestKindOf(t *testing.T) {
 	for _, tc := range []struct {
 		labels map[string]string
-		want   sandboxKind
+		want   sandboxkind.Kind
 	}{
-		{nil, sandboxKindGeneral},
-		{map[string]string{containerLabelKind: "general"}, sandboxKindGeneral},
-		{map[string]string{containerLabelKind: "code"}, sandboxKindCode},
-		{map[string]string{containerLabelKind: "unknown"}, sandboxKindGeneral},
+		{nil, sandboxkind.General},
+		{map[string]string{containerLabelKind: "general"}, sandboxkind.General},
+		{map[string]string{containerLabelKind: "code"}, sandboxkind.Code},
+		{map[string]string{containerLabelKind: "unknown"}, sandboxkind.General},
 	} {
 		inspect := &containerInspect{}
 		inspect.Config.Labels = tc.labels
@@ -227,7 +228,7 @@ func (p *pullRecorder) images() []string {
 
 func TestPreparePullsTheImagesOfTheEnabledKinds(t *testing.T) {
 	for _, tc := range []struct {
-		kinds runnerruntime.Kinds
+		kinds sandboxkind.Set
 		want  []string
 	}{
 		{generalKind, []string{"sandbox-image"}},

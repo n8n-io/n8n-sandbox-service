@@ -24,6 +24,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/codetask"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // fakeSandboxControl stands in for a runner's SandboxControl gRPC and records
@@ -221,7 +222,7 @@ func seedRunningSandbox(t *testing.T, sandboxStore store.SandboxStore, id, contr
 		RunnerControlGRPCAddr: controlAddr,
 		TenantID:              store.AdminTenantID,
 		Ephemeral:             ephemeral,
-		Kind:                  store.KindGeneral,
+		Kind:                  sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("seed sandbox %s: %v", id, err)
 	}
@@ -409,7 +410,7 @@ func TestIdleStopSweepCountsNoOrphanWhoseRecordStays(t *testing.T) {
 	stale := now.Add(-cfg.IdleStopAfter - activityLag(cfg) - time.Second).Unix()
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: id, Status: "running", CreatedAt: stale, LastActiveAt: stale,
-		RunnerID: "runner-gone", TenantID: store.AdminTenantID, Kind: store.KindGeneral,
+		RunnerID: "runner-gone", TenantID: store.AdminTenantID, Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("seed sandbox: %v", err)
 	}
@@ -488,7 +489,7 @@ func TestIdleSweepsWaitOutTheActivityLag(t *testing.T) {
 				ID: id, Status: tc.status, CreatedAt: lastActive, LastActiveAt: lastActive,
 				RunnerHTTPBase: "https://127.0.0.1:9", RunnerControlGRPCAddr: addr,
 				TenantID: store.AdminTenantID, Ephemeral: tc.ephemeral,
-				Kind: store.KindGeneral,
+				Kind: sandboxkind.General,
 			}); err != nil {
 				t.Fatalf("seed sandbox: %v", err)
 			}
@@ -546,7 +547,7 @@ func TestIsPastIdleDeleteWindow(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := &store.SandboxRecord{Kind: store.KindGeneral, LastActiveAt: tc.lastActiveAt, Ephemeral: tc.ephemeral}
+			rec := &store.SandboxRecord{Kind: sandboxkind.General, LastActiveAt: tc.lastActiveAt, Ephemeral: tc.ephemeral}
 			if got := isPastIdleDeleteWindow(rec, tc.cfg, now); got != tc.want {
 				t.Fatalf("isPastIdleDeleteWindow = %v, want %v", got, tc.want)
 			}

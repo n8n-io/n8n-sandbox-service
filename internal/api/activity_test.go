@@ -11,6 +11,7 @@ import (
 
 	"github.com/n8n-io/sandbox-service/internal/api/config"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // fakeActivityStore records the batches RecordActivity gets, and fails them while
@@ -89,7 +90,7 @@ func wantBatches(t *testing.T, fakeStore *fakeActivityStore, want ...map[string]
 }
 
 func row(id, status string, lastActiveAt int64) *store.SandboxRecord {
-	return &store.SandboxRecord{Kind: store.KindGeneral, ID: id, Status: status, LastActiveAt: lastActiveAt}
+	return &store.SandboxRecord{Kind: sandboxkind.General, ID: id, Status: status, LastActiveAt: lastActiveAt}
 }
 
 func (a *ActivityRecorder) tracked(id string) bool {
@@ -131,8 +132,8 @@ func TestActivityRecorderWritesEveryKind(t *testing.T) {
 	}
 	defer sqlite.Close()
 	recs := []*store.SandboxRecord{
-		{ID: "d", Kind: store.KindGeneral, Status: "running", LastActiveAt: t0},
-		{ID: "c", Kind: store.KindCode, Name: "n", Status: "running", LastActiveAt: t0},
+		{ID: "d", Kind: sandboxkind.General, Status: "running", LastActiveAt: t0},
+		{ID: "c", Kind: sandboxkind.Code, Name: "n", Status: "running", LastActiveAt: t0},
 	}
 	for _, rec := range recs {
 		rec.TenantID = store.AdminTenantID

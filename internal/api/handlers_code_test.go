@@ -22,6 +22,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/volumestore"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -93,7 +94,7 @@ func TestCreateCodeSandboxIsIdempotentOnName(t *testing.T) {
 	}
 
 	rec := mustGet(t, sandboxStore, first.ID)
-	if rec.Kind != store.KindCode || rec.Name != "scope-1" || rec.TenantID != tenant.Tenant.ID ||
+	if rec.Kind != sandboxkind.Code || rec.Name != "scope-1" || rec.TenantID != tenant.Tenant.ID ||
 		!rec.Ephemeral || rec.Egress != "none" || rec.OptionsHash == "" ||
 		rec.IdleTimeoutMs != 30000 || rec.MaxAgeMs != 60000 || rec.DrainingSince != 0 {
 		t.Fatalf("stored record = %+v", rec)
@@ -250,7 +251,7 @@ func TestCreateCodeSandboxWithAdminKey(t *testing.T) {
 		t.Fatalf("admin create: got %d body=%s, want %d", rr.Code, rr.Body.String(), http.StatusCreated)
 	}
 	adminID := decodeCodeSandbox(t, rr).ID
-	if rec := mustGet(t, sandboxStore, adminID); rec.TenantID != store.AdminTenantID || rec.Kind != store.KindCode {
+	if rec := mustGet(t, sandboxStore, adminID); rec.TenantID != store.AdminTenantID || rec.Kind != sandboxkind.Code {
 		t.Fatalf("stored record = %+v, want an admin-owned code sandbox", rec)
 	}
 	if rr := postCreateCodeSandbox(t, router, "admin-key", codeCreateBody); rr.Code != http.StatusOK || decodeCodeSandbox(t, rr).ID != adminID {
@@ -306,7 +307,7 @@ func TestCreateCodeSandboxRunnerDidNotApplyEgress(t *testing.T) {
 	if _, deleted := fake.calls(); len(deleted) != 1 {
 		t.Fatalf("runner deletes = %v, want the rolled back create", deleted)
 	}
-	if stored, _ := sandboxStore.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID}); len(stored) != 0 {
+	if stored, _ := sandboxStore.List(store.SandboxFilter{Kinds: []sandboxkind.Kind{sandboxkind.Code}, TenantID: tenant.Tenant.ID}); len(stored) != 0 {
 		t.Fatalf("stored %d sandboxes, want none", len(stored))
 	}
 }
@@ -325,7 +326,7 @@ func TestCreateCodeSandboxRunnerDidNotApplyCode(t *testing.T) {
 	if _, deleted := fake.calls(); len(deleted) != 1 {
 		t.Fatalf("runner deletes = %v, want the rolled back create", deleted)
 	}
-	if stored, _ := sandboxStore.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID}); len(stored) != 0 {
+	if stored, _ := sandboxStore.List(store.SandboxFilter{Kinds: []sandboxkind.Kind{sandboxkind.Code}, TenantID: tenant.Tenant.ID}); len(stored) != 0 {
 		t.Fatalf("stored %d sandboxes, want none", len(stored))
 	}
 }
@@ -354,7 +355,7 @@ func TestCreateCodeSandboxRunnerRefusals(t *testing.T) {
 			if _, deleted := fake.calls(); len(deleted) != 0 {
 				t.Fatalf("runner deletes = %v, want none", deleted)
 			}
-			if stored, _ := sandboxStore.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID}); len(stored) != 0 {
+			if stored, _ := sandboxStore.List(store.SandboxFilter{Kinds: []sandboxkind.Kind{sandboxkind.Code}, TenantID: tenant.Tenant.ID}); len(stored) != 0 {
 				t.Fatalf("stored %d sandboxes, want none", len(stored))
 			}
 		})
@@ -418,7 +419,7 @@ func TestCreateCodeSandboxReconcilesUnclearSave(t *testing.T) {
 			if _, deleted := fake.calls(); len(deleted) != tc.wantDeletes {
 				t.Fatalf("runner deletes = %v, want %d", deleted, tc.wantDeletes)
 			}
-			stored, err := sandboxStore.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID})
+			stored, err := sandboxStore.List(store.SandboxFilter{Kinds: []sandboxkind.Kind{sandboxkind.Code}, TenantID: tenant.Tenant.ID})
 			if err != nil {
 				t.Fatalf("list: %v", err)
 			}
@@ -614,7 +615,7 @@ func TestCreateCodeSandboxConcurrentCreatesAcrossPods(t *testing.T) {
 	if len(deleted) != 1 || deleted[0] == id {
 		t.Fatalf("runner deletes = %v, want the losing create, not %s", deleted, id)
 	}
-	if stored, _ := sandboxStore.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, TenantID: tenant.Tenant.ID}); len(stored) != 1 || stored[0].ID != id {
+	if stored, _ := sandboxStore.List(store.SandboxFilter{Kinds: []sandboxkind.Kind{sandboxkind.Code}, TenantID: tenant.Tenant.ID}); len(stored) != 1 || stored[0].ID != id {
 		t.Fatalf("stored = %v, want only %s", stored, id)
 	}
 }

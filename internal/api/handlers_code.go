@@ -31,6 +31,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/metrics"
 	"github.com/n8n-io/sandbox-service/internal/obs"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // codeSandboxStore is the store of the code sandbox routes.
@@ -457,7 +458,7 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 
 	now := time.Now().Unix()
 	placed, err := placeSandbox(request, reg, cfg, mrec, sandboxID, string(createOptionsJSON),
-		"tenant_id", tenantID, "kind", store.KindCode)
+		"tenant_id", tenantID, "kind", sandboxkind.Code)
 	if err != nil {
 		return nil, codePlacementError(err)
 	}
@@ -513,7 +514,7 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 		TenantID:              tenantID,
 		Ephemeral:             true,
 		Egress:                string(runnerruntime.EgressNone),
-		Kind:                  store.KindCode,
+		Kind:                  sandboxkind.Code,
 		Volumes:               string(volumesJSON),
 		Name:                  req.Name,
 		Group:                 req.Group,
