@@ -1,0 +1,14 @@
+playground/src/code-sandboxes.js
+  h_8fb27e0cdf6d1e 22,38,67,84,91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6d99045c52eebab013f17057dd0930e1e03c473",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
