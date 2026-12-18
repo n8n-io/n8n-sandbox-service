@@ -19,6 +19,7 @@ async function runTask(baseUrl, apiKey, sandboxId, taskInput, signal, log) {
     throw new Error(`${response.status}: ${await response.text() || response.statusText}`);
   }
   for await (const line of readNdjsonLines(response.body)) {
+    signal.throwIfAborted();
     const event = JSON.parse(line);
     log(JSON.stringify(event, null, 2), event.type === 'error' ? 'error' : '');
     if (event.type === 'done' || event.type === 'error') return;
@@ -34,6 +35,7 @@ export function setupCodeSandboxes(getClient, baseUrlInput, apiKeyInput) {
   const cancelButton = $('#code-cancel');
   let active = null;
   let controller = null;
+  let connectionVersion = 0;
 
   function switchMode(mode) {
     document.body.classList.toggle('code-mode', mode === 'code');
@@ -62,6 +64,7 @@ export function setupCodeSandboxes(getClient, baseUrlInput, apiKeyInput) {
   }
 
   function resetConnection() {
+    connectionVersion++;
     controller?.abort();
     active = null;
     output.replaceChildren();
@@ -78,12 +81,14 @@ export function setupCodeSandboxes(getClient, baseUrlInput, apiKeyInput) {
       log('Enter an API key first', 'error');
       return;
     }
+    const requestVersion = connectionVersion;
     controller = new AbortController();
     updateControls();
     log(message);
     try {
       await action(controller.signal);
     } catch (error) {
+      if (requestVersion !== connectionVersion) return;
       log(controller.signal.aborted ? 'Request cancelled' : error.message, 'error');
     } finally {
       controller = null;
