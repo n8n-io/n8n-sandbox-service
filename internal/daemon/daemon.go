@@ -14,11 +14,10 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
-	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/n8n-io/sandbox-service/internal/daemon/volumedrives"
+	"github.com/n8n-io/sandbox-service/internal/daemon/rootphase"
 	"github.com/n8n-io/sandbox-service/internal/safetar"
 )
 
@@ -63,42 +62,12 @@ type errorResponse struct {
 
 // Handler wraps the daemon HTTP mux and owns the execution manager.
 type Handler struct {
-	mux  *http.ServeMux
+	root http.Handler
 	em   *ExecManager
-	euid func() int
-
-	// volumes is set only in a daemon started as root, which keeps root for the
-	// runner's one volume mount request (see mountVolumes).
-	volumes        *volumedrives.Mounter
-	volumesClaimed atomic.Bool
-	dropRoot       func() error
-	exit           func(code int)
 }
 
 func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
-	if !h.readyToServe(request) {
-		writeError(writer, http.StatusServiceUnavailable, "waiting for the runner's volume mount request")
-		return
-	}
-	h.mux.ServeHTTP(writer, request)
-}
-
-// readyToServe reports whether the daemon may serve request. Once it no longer runs
-// as root it serves everything. Until then, which in a Firecracker guest lasts
-// until the runner's volume mount request, it serves only /healthz and that
-// request.
-func (h *Handler) readyToServe(request *http.Request) bool {
-	if !h.runsAsRoot() {
-		return true
-	}
-	// The escaped path, as the mux matches it: /volumes%2Fmount must not pass.
-	path := request.URL.EscapedPath()
-	return (request.Method == http.MethodGet && path == "/healthz") ||
-		(request.Method == http.MethodPost && path == "/volumes/mount")
-}
-
-func (h *Handler) runsAsRoot() bool {
-	return h.euid() == 0
+	h.root.ServeHTTP(writer, request)
 }
 
 // Close stops background goroutines owned by the handler.
@@ -142,21 +111,14 @@ func Run(listenAddr string, cfg ExecConfig) error {
 func NewHandler(cfg ExecConfig) *Handler {
 	em := NewExecManager(cfg)
 	mux := http.NewServeMux()
-	handler := &Handler{mux: mux, em: em, euid: os.Geteuid, dropRoot: PrepareSandboxUser, exit: os.Exit}
-
 	// A daemon started as root (Firecracker) keeps root to mount volume drives
 	// on the runner's request, then drops it. One started as uid 1000 (Docker)
-	// mounts nothing.
-	if handler.runsAsRoot() {
-		handler.volumes = volumedrives.NewMounter(volumedrives.System())
-	}
+	// mounts nothing. The request is called by the runner itself; never proxied.
+	handler := &Handler{root: rootphase.New(PrepareSandboxUser, nil).Wrap(mux), em: em}
 
 	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, request *http.Request) {
 		writeJSON(writer, http.StatusOK, map[string]string{"status": "ok"})
 	})
-
-	// Called by the runner itself; never proxied.
-	mux.HandleFunc("POST /volumes/mount", handler.mountVolumes)
 
 	mux.HandleFunc("POST /executions", func(writer http.ResponseWriter, request *http.Request) {
 		var req execRequest
