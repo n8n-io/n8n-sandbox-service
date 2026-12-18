@@ -60,11 +60,15 @@ const (
 //   - /home/user, /work, /tmp and /dev/shm writable;
 //   - the limits and the egress of the request, and IPv6 disabled;
 //   - the environment of the request, and the daemon reachable on port 8081.
+//
+// The adapter must make sure that only the runner can reach port 8081 of a
+// sandbox: the daemon authenticates nobody, and sandbox code runs as the
+// daemon's user.
 type RemoteRuntimeClient interface {
 	// GetInfo returns what the adapter can do. It is also the health check.
 	GetInfo(ctx context.Context, in *GetInfoRequest, opts ...grpc.CallOption) (*GetInfoResponse, error)
 	// CreateSandbox starts a sandbox, and returns when port 8081 accepts
-	// connections. The runner then checks /healthz itself, with the token.
+	// connections. The runner then checks /healthz itself.
 	// It is idempotent per sandbox_id, and a repeat call is never refused for
 	// capacity. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
 	// honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
@@ -220,11 +224,15 @@ type RemoteRuntime_PutVolumeClient = grpc.ClientStreamingClient[PutVolumeRequest
 //   - /home/user, /work, /tmp and /dev/shm writable;
 //   - the limits and the egress of the request, and IPv6 disabled;
 //   - the environment of the request, and the daemon reachable on port 8081.
+//
+// The adapter must make sure that only the runner can reach port 8081 of a
+// sandbox: the daemon authenticates nobody, and sandbox code runs as the
+// daemon's user.
 type RemoteRuntimeServer interface {
 	// GetInfo returns what the adapter can do. It is also the health check.
 	GetInfo(context.Context, *GetInfoRequest) (*GetInfoResponse, error)
 	// CreateSandbox starts a sandbox, and returns when port 8081 accepts
-	// connections. The runner then checks /healthz itself, with the token.
+	// connections. The runner then checks /healthz itself.
 	// It is idempotent per sandbox_id, and a repeat call is never refused for
 	// capacity. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
 	// honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter

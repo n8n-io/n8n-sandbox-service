@@ -26,6 +26,11 @@ import (
 // 502 rather than relay; see runnerruntime.RefuseRedirect.
 var errDaemonRedirect = errors.New("daemon returned a redirect")
 
+// errDaemonUnauthorized marks a 401 from the daemon, which the proxies answer
+// with 502: the caller's API key is fine, the headers of the daemon's endpoint
+// are not. A gateway in front of the daemon refuses them.
+var errDaemonUnauthorized = errors.New("daemon refused the endpoint's headers")
+
 type proxyContextKey struct{}
 
 type proxyTarget struct {
@@ -96,14 +101,16 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 	proxy := &httputil.ReverseProxy{
 		Transport: runnerruntime.NoProxyTransport,
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			// The daemon runs in the guest and reads no request headers, so of the
-			// incoming ones it gets Content-Type alone: never the fleet X-Api-Key
-			// the API sends, nor anything else a caller set.
+			// Of the incoming headers the daemon gets Content-Type alone: never the
+			// fleet X-Api-Key the API sends, nor an Authorization a caller set, nor
+			// anything else. The headers of its endpoint, if any, are added below.
 			pr.Out.Header = http.Header{}
 			pr.Out.Trailer = nil
 			if ct := pr.In.Header.Get("Content-Type"); ct != "" {
 				pr.Out.Header.Set("Content-Type", ct)
 			}
+
+			setEndpointRequestHeaders(pr.Out.Header, rt, pr.In.PathValue("id"))
 
 			// Comma-ok assertion: the context key is missing when
 			// httputil.ReverseProxy replays Rewrite on a internally-constructed
@@ -115,7 +122,13 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 				return
 			}
 			pr.SetURL(pt.url)
-			pr.Out.URL.Path = pt.path
+			// The base URL of a remote runtime's daemon can have a path prefix.
+			pr.Out.URL.Path = strings.TrimSuffix(pt.url.Path, "/") + pt.path
+			pr.Out.URL.RawPath = ""
+			if pt.url.RawPath != "" {
+				// Keep an escaped prefix such as %2F.
+				pr.Out.URL.RawPath = strings.TrimSuffix(pt.url.RawPath, "/") + (&url.URL{Path: pt.path}).EscapedPath()
+			}
 			pr.Out.URL.RawQuery = pr.In.URL.RawQuery
 		},
 		ModifyResponse: func(resp *http.Response) error {
@@ -124,6 +137,9 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 			}
 			if daemonRedirected(resp.Request, resp, "proxy") {
 				return errDaemonRedirect
+			}
+			if resp.StatusCode == http.StatusUnauthorized {
+				return errDaemonUnauthorized
 			}
 			sandboxproxy.StripSignals(resp.Header)
 			return nil
@@ -134,7 +150,10 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 				early.Refuse()
 				defer early.StopReading()
 			}
-			if errors.Is(err, errDaemonRedirect) {
+			if errors.Is(err, errDaemonUnauthorized) {
+				slog.WarnContext(request.Context(), "proxy: daemon refused the endpoint's headers", "sandbox_id", request.PathValue("id"))
+			}
+			if errors.Is(err, errDaemonRedirect) || errors.Is(err, errDaemonUnauthorized) {
 				writeError(writer, http.StatusBadGateway, err.Error())
 				return
 			}
@@ -180,6 +199,31 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 			path: daemonPath,
 		})
 		proxy.ServeHTTP(writer, request.WithContext(ctx))
+	}
+}
+
+// isForbiddenEndpointHeader reports whether a runtime may not set the header: the
+// runner owns Host and the body headers, and hop-by-hop headers do not cross a
+// proxy.
+func isForbiddenEndpointHeader(name string) bool {
+	lower := strings.ToLower(name)
+	switch lower {
+	case "host", "content-type", "content-length",
+		"connection", "keep-alive", "te", "trailer", "transfer-encoding", "upgrade":
+		return true
+	}
+	return strings.HasPrefix(lower, "proxy-")
+}
+
+// setEndpointRequestHeaders adds the extra headers of the sandbox's endpoint, if its
+// runtime has them, except the ones that EndpointHeaderProvider forbids.
+func setEndpointRequestHeaders(header http.Header, rt runnerruntime.Runtime, sandboxID string) {
+	if provider, ok := rt.(runnerruntime.EndpointHeaderProvider); ok {
+		for name, value := range provider.FindEndpointHeaders(sandboxID) {
+			if !isForbiddenEndpointHeader(name) {
+				header.Set(name, value)
+			}
+		}
 	}
 }
 

@@ -30,12 +30,15 @@ option go_package = "github.com/n8n-io/sandbox-service/internal/runner/runtime/r
 //   - /home/user, /work, /tmp and /dev/shm writable;
 //   - the limits and the egress of the request, and IPv6 disabled;
 //   - the environment of the request, and the daemon reachable on port 8081.
+// The adapter must make sure that only the runner can reach port 8081 of a
+// sandbox: the daemon authenticates nobody, and sandbox code runs as the
+// daemon's user.
 service RemoteRuntime {
   // GetInfo returns what the adapter can do. It is also the health check.
   rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
 
   // CreateSandbox starts a sandbox, and returns when port 8081 accepts
-  // connections. The runner then checks /healthz itself, with the token.
+  // connections. The runner then checks /healthz itself.
   // It is idempotent per sandbox_id, and a repeat call is never refused for
   // capacity. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
   // honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
@@ -130,7 +133,7 @@ message CreateSandboxRequest {
   // internal ranges. The sandbox gets no IPv6.
   repeated string blocked_cidrs = 6;
   // Added to the environment of the image, which it must keep (the code daemon
-  // needs CODE_DAEMON_RUNTIMES_FILE). Holds SANDBOX_DAEMON_TOKEN: never log it.
+  // needs CODE_DAEMON_RUNTIMES_FILE).
   map<string, string> env = 7;
   // Includes "runner_id".
   map<string, string> labels = 8;
@@ -171,13 +174,11 @@ message CreateSandboxResponse {
 
 message DaemonEndpoint {
   // Absolute http or https URL, with an optional path prefix, without query or
-  // fragment. Use https on a network that the operator does not trust: the
-  // runner sends its token on each request.
+  // fragment.
   string base_url = 1;
   // Added to each request to the daemon, for example a gateway's auth header.
-  // Must not contain Authorization: the runner sets it. A gateway must strip its
-  // own header before port 8081: sandbox code runs as the daemon's user. Never
-  // log the headers.
+  // A gateway must strip its own header before port 8081: sandbox code runs as
+  // the daemon's user. Never log the headers.
   map<string, string> headers = 2;
 }
 

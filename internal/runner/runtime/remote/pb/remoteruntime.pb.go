@@ -355,7 +355,7 @@ type CreateSandboxRequest struct {
 	// internal ranges. The sandbox gets no IPv6.
 	BlockedCidrs []string `protobuf:"bytes,6,rep,name=blocked_cidrs,json=blockedCidrs,proto3" json:"blocked_cidrs,omitempty"`
 	// Added to the environment of the image, which it must keep (the code daemon
-	// needs CODE_DAEMON_RUNTIMES_FILE). Holds SANDBOX_DAEMON_TOKEN: never log it.
+	// needs CODE_DAEMON_RUNTIMES_FILE).
 	Env map[string]string `protobuf:"bytes,7,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Includes "runner_id".
 	Labels        map[string]string `protobuf:"bytes,8,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
@@ -701,13 +701,11 @@ func (x *CreateSandboxResponse) GetVolumesAttached() []bool {
 type DaemonEndpoint struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Absolute http or https URL, with an optional path prefix, without query or
-	// fragment. Use https on a network that the operator does not trust: the
-	// runner sends its token on each request.
+	// fragment.
 	BaseUrl string `protobuf:"bytes,1,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
 	// Added to each request to the daemon, for example a gateway's auth header.
-	// Must not contain Authorization: the runner sets it. A gateway must strip its
-	// own header before port 8081: sandbox code runs as the daemon's user. Never
-	// log the headers.
+	// A gateway must strip its own header before port 8081: sandbox code runs as
+	// the daemon's user. Never log the headers.
 	Headers       map[string]string `protobuf:"bytes,2,rep,name=headers,proto3" json:"headers,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
