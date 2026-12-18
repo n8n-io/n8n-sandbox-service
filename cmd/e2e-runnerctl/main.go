@@ -240,7 +240,7 @@ func execute(sandboxID, command string) {
 
 	outcome := execOutcome{Status: resp.StatusCode, ExitCode: -1}
 	if resp.StatusCode != http.StatusOK {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10)) // 64 KiB
 		outcome.Body = string(raw)
 		printJSON(outcome)
 		os.Exit(1)
@@ -248,7 +248,7 @@ func execute(sandboxID, command string) {
 	var stdout, stderr strings.Builder
 	exited := false
 	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 0, 64<<10), 4<<20)
+	scanner.Buffer(make([]byte, 0, 64<<10), 4<<20) // 64 KiB initial, 4 MiB maximum
 	for scanner.Scan() {
 		var event daemon.Response
 		fatal("decode exec event", json.Unmarshal(scanner.Bytes(), &event))

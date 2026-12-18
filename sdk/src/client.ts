@@ -17,6 +17,7 @@ import {
   createCodeSandbox,
   deleteCodeSandbox,
   deleteCodeSandboxByName,
+  deleteCodeSandboxGroup,
   deleteCodeTaskOutputs,
   downloadCodeTaskOutput,
   runCodeTask,
@@ -25,6 +26,7 @@ import type {
   CodeSandbox,
   CodeTaskEvent,
   CreateCodeSandboxOptions,
+  DeleteCodeSandboxOptions,
   RunCodeTaskOptions,
 } from "./code-tasks/types";
 import { HttpClient } from "./http";
@@ -118,19 +120,36 @@ export class SandboxClient {
   }
 
   /**
-   * Deletes a code sandbox by ID and stops all its tasks. A 404 (already gone) is
-   * treated as success.
+   * Deletes a code sandbox by ID and stops all its tasks. With
+   * `options.gracePeriodSeconds` above 0, the sandbox frees its name at once
+   * and its running tasks get that time to finish before the service deletes
+   * it. A service that does not know this option deletes at once. A 404
+   * (already gone) is treated as success.
    */
-  async deleteCodeSandbox(id: string, options?: RequestOptions): Promise<void> {
+  async deleteCodeSandbox(id: string, options?: DeleteCodeSandboxOptions): Promise<void> {
     return deleteCodeSandbox(this.http, id, options);
   }
 
   /**
    * Deletes all code sandboxes of a name, draining ones too, and stops all their
-   * tasks. A 404 (none left) is treated as success.
+   * tasks. With `options.gracePeriodSeconds` above 0, the sandbox that holds
+   * the name frees it at once and its running tasks get that time to finish
+   * before the service deletes it. A service that does not know this option
+   * deletes at once. A 404 (none left) is treated as success.
    */
-  async deleteCodeSandboxByName(name: string, options?: RequestOptions): Promise<void> {
+  async deleteCodeSandboxByName(name: string, options?: DeleteCodeSandboxOptions): Promise<void> {
     return deleteCodeSandboxByName(this.http, name, options);
+  }
+
+  /**
+   * Deletes all code sandboxes of the caller's tenant that have `group`, and
+   * stops all their tasks. With `options.gracePeriodSeconds` above 0, each
+   * sandbox frees its name at once and its running tasks get that time to
+   * finish before the service deletes it. A group with no sandbox is not an
+   * error.
+   */
+  async deleteCodeSandboxGroup(group: string, options?: DeleteCodeSandboxOptions): Promise<void> {
+    return deleteCodeSandboxGroup(this.http, group, options);
   }
 
   /**

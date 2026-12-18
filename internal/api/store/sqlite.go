@@ -1,3 +1,6 @@
+// Open the SQLite store, set its journal mode and run its migrations. Also give
+// the immediate transactions that serialize writes.
+
 package store
 
 import (
@@ -19,13 +22,18 @@ type SQLiteStore struct {
 	sandboxLocks [64]chan struct{}
 }
 
+// SQLiteOptions are the settings of a SQLite database file.
+type SQLiteOptions struct {
+	WriteAheadLog bool
+}
+
 // NewSQLite opens (or creates) the SQLite database at dbPath, runs schema migrations,
 // and returns a ready store. Use ":memory:" for an in-process ephemeral database.
-// A database file uses WAL with synchronous=NORMAL when useWal is set, or DELETE
-// with synchronous=FULL otherwise. ":memory:" ignores the setting.
-func NewSQLite(dbPath string, useWal bool) (*SQLiteStore, error) {
-	useWal = useWal && dbPath != ":memory:"
-	db, err := sql.Open("sqlite", sqliteDSN(dbPath, useWal))
+// A database file uses WAL with synchronous=NORMAL when options.WriteAheadLog
+// is set, or DELETE with synchronous=FULL otherwise. ":memory:" ignores the setting.
+func NewSQLite(dbPath string, options SQLiteOptions) (*SQLiteStore, error) {
+	options.WriteAheadLog = options.WriteAheadLog && dbPath != ":memory:"
+	db, err := sql.Open("sqlite", sqliteDSN(dbPath, options))
 	if err != nil {
 		return nil, fmt.Errorf("store: open db %s: %w", dbPath, err)
 	}
@@ -40,7 +48,7 @@ func NewSQLite(dbPath string, useWal bool) (*SQLiteStore, error) {
 
 	if dbPath != ":memory:" {
 		wantMode := "DELETE"
-		if useWal {
+		if options.WriteAheadLog {
 			wantMode = "WAL"
 		}
 		var mode string
@@ -79,6 +87,8 @@ func NewSQLite(dbPath string, useWal bool) (*SQLiteStore, error) {
 		{sql: sqliteAddMaxAgeMsCol, name: "max_age_ms"},
 		{sql: sqliteAddDrainingSinceCol, name: "draining_since"},
 		{sql: sqliteAddVolumesCol, name: "volumes"},
+		{sql: sqliteAddGroupKeyCol, name: "group_key"},
+		{sql: sqliteAddDrainDeadlineCol, name: "drain_deadline"},
 	} {
 		if _, err := db.Exec(stmt.sql); err != nil {
 			if strings.Contains(err.Error(), "duplicate column") ||
@@ -93,6 +103,16 @@ func NewSQLite(dbPath string, useWal bool) (*SQLiteStore, error) {
 	if _, err := db.Exec(sqliteSandboxCodeNameIndex); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: sandboxes code name index: %w", err)
+	}
+
+	if _, err := db.Exec(sqliteSandboxGroupIndex); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: sandboxes group index: %w", err)
+	}
+
+	if _, err := db.Exec(sqliteSandboxDrainDeadlineIndex); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: sandboxes drain deadline index: %w", err)
 	}
 
 	if _, err := db.Exec(sqliteBackfillAdminTenantID); err != nil {
@@ -120,12 +140,12 @@ func NewSQLite(dbPath string, useWal bool) (*SQLiteStore, error) {
 
 // sqliteDSN adds modernc _pragma flags so every pooled connection gets them.
 // Connection-local flags must be applied on every connection.
-func sqliteDSN(dbPath string, useWal bool) string {
+func sqliteDSN(dbPath string, options SQLiteOptions) string {
 	pragmas := "_pragma=foreign_keys(1)"
 	if dbPath == ":memory:" {
 		return ":memory:?" + pragmas
 	}
-	if useWal {
+	if options.WriteAheadLog {
 		pragmas += "&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 	} else {
 		// WAL persists in the database file, so disabling it needs an explicit switch.
@@ -139,7 +159,7 @@ func sqliteDSN(dbPath string, useWal bool) string {
 
 // New opens SQLite at dbPath without WAL. It is a shorthand for NewSQLite.
 func New(dbPath string) (*SQLiteStore, error) {
-	return NewSQLite(dbPath, false)
+	return NewSQLite(dbPath, SQLiteOptions{})
 }
 
 func (s *SQLiteStore) Backend() Backend { return BackendSQLite }

@@ -27,7 +27,7 @@ func testCordonOwner(t *testing.T, reg RunnerRegistry, idPrefix string, age func
 	}
 	claim := func(owner string, takeOver, want bool) {
 		t.Helper()
-		claimed, err := reg.ClaimCordon(id, owner, takeOver)
+		claimed, err := reg.ClaimCordon(id, CordonClaimant{Name: owner, MayTakeOver: takeOver})
 		if err != nil || claimed != want {
 			t.Fatalf("ClaimCordon(%s, takeOver=%v) = %v, %v; want %v", owner, takeOver, claimed, err, want)
 		}
@@ -81,7 +81,7 @@ func testCordonOwner(t *testing.T, reg RunnerRegistry, idPrefix string, age func
 
 	release := func(owner string, takeOver, want bool) {
 		t.Helper()
-		released, err := reg.ReleaseCordon(id, owner, takeOver)
+		released, err := reg.ReleaseCordon(id, CordonClaimant{Name: owner, MayTakeOver: takeOver})
 		if err != nil || released != want {
 			t.Fatalf("ReleaseCordon(%s, takeOver=%v) = %v, %v; want %v", owner, takeOver, released, err, want)
 		}
@@ -102,10 +102,10 @@ func testCordonOwner(t *testing.T, reg RunnerRegistry, idPrefix string, age func
 	heartbeat(false)
 	wantOwner("old owner, uncordoned heartbeat", "")
 
-	if claimed, err := reg.ClaimCordon(idPrefix+"unknown", "admin", true); err != nil || claimed {
+	if claimed, err := reg.ClaimCordon(idPrefix+"unknown", CordonClaimant{Name: "admin", MayTakeOver: true}); err != nil || claimed {
 		t.Fatalf("ClaimCordon(unknown runner) = %v, %v; want false, nil", claimed, err)
 	}
-	if released, err := reg.ReleaseCordon(idPrefix+"unknown", "scaler", false); err != nil || !released {
+	if released, err := reg.ReleaseCordon(idPrefix+"unknown", CordonClaimant{Name: "scaler"}); err != nil || !released {
 		t.Fatalf("ReleaseCordon(unknown runner) = %v, %v; want true, nil", released, err)
 	}
 }

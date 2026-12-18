@@ -1,3 +1,6 @@
+// Hold the counts of a volume tar and calculate from them how much disk room an
+// unpacked volume needs on a runner.
+
 package volume
 
 import (
@@ -10,8 +13,8 @@ import (
 // overflowing, the builder's included. Product limits are the API's and far
 // lower.
 const (
-	MaxTarBytes   = 1 << 40
-	MaxTarEntries = 1 << 28
+	MaxTarBytes   = 1 << 40 // 1 TiB
+	MaxTarEntries = 1 << 28 // 2^28, about 268 million entries
 	// MaxTarDecompressedBytes has room for the most content with its headers
 	// and padding.
 	MaxTarDecompressedBytes = 4 * MaxTarBytes

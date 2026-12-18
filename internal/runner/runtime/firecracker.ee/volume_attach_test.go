@@ -28,7 +28,7 @@ func testVolume(index int, optional bool) runnerruntime.Volume {
 	return runnerruntime.Volume{
 		Scope:     volume.SharedScope,
 		SHA256:    fmt.Sprintf("%064x", index+1),
-		Size:      int64(index+1) << 20,
+		Size:      int64(index+1) << 20, // (index+1) MiB in bytes
 		Kind:      volume.KindExt4,
 		URL:       fmt.Sprintf("https://objects.example/%d?sig=secret-token", index),
 		MountPath: fmt.Sprintf("/mnt/v%d", index),

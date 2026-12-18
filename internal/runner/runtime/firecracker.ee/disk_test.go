@@ -57,7 +57,7 @@ func TestRuntimeCreateSandboxRefusesBelowDiskFloor(t *testing.T) {
 func TestRuntimeCreateSandboxLeavesTheVolumeCacheReservation(t *testing.T) {
 	rt := testRuntimeT(t, 4)
 	stubCreateDeps(rt)
-	const reserved = 20 << 30
+	const reserved = 20 << 30 // 20 GiB
 	rt.SetDiskReservation(func() int64 { return reserved })
 	floor := testVolumeSpace.total * runnerruntime.DiskFloorPercent / 100
 	free := floor + reserved - 1

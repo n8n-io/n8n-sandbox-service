@@ -210,6 +210,8 @@ api:
     idleDeleteAfter: 24h
     idleDeleteSafetyBuffer: 1m
     idleSweepInterval: 1m
+    codeIdleDeleteSafetyBuffer: 15s
+    codeIdleSweepInterval: 15s
 
   persistence:
     enabled: true

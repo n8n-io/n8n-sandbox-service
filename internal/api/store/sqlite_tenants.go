@@ -1,3 +1,5 @@
+// Implement the tenant queries on SQLite.
+
 package store
 
 import (

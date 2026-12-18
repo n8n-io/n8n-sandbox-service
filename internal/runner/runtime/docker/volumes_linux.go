@@ -1,3 +1,6 @@
+// Mark the mount of the volume cache directory nosuid and nodev, and check that
+// mount.
+
 package docker
 
 import (

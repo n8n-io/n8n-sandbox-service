@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Enrolled: the pins in the sandbox image (sandbox-workspace/package.json, the global npm and typescript in Dockerfile.sandbox and the venv's pip and setuptools in sandbox-venv/requirements.txt, whose hashes Renovate refreshes with hashin), direct Go module requirements, and Go versions in go.mod files and Dockerfile builder stages. Lock file maintenance refreshes the transitive deps in sandbox-workspace/package-lock.json weekly; Renovate cannot raise vulnerability-driven PRs for transitive npm deps.",
+  "description": "Enrolled: the pins in the sandbox image (sandbox-workspace/package.json, the global npm and typescript in Dockerfile.sandbox and the venv's Python packages in sandbox-venv/requirements.txt, whose hashes Renovate refreshes with hashin), direct Go module requirements, and Go versions in go.mod files and Dockerfile builder stages. Lock file maintenance refreshes the transitive deps in sandbox-workspace/package-lock.json weekly; Renovate cannot raise vulnerability-driven PRs for transitive npm deps.",
   "extends": ["config:recommended", ":maintainLockFilesWeekly"],
   "enabledManagers": ["npm", "pip_requirements", "dockerfile", "gomod", "custom.regex"],
   "includePaths": ["sandbox-workspace/**", "sandbox-venv/**", "Dockerfile.*", "**/go.mod"],

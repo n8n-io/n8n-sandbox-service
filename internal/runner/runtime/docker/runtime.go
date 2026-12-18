@@ -98,7 +98,7 @@ type Runtime struct {
 
 	// mu guards what the event watcher and request-serving goroutines share: which
 	// containers the runner is stopping on purpose, and which sandboxes Docker
-	// restarted under it. Everything else about a sandbox is read back from Docker.
+	// restarted under it, and the per-sandbox locks (sandboxLocks). Everything else about a sandbox is read back from Docker.
 	mu            sync.Mutex
 	expectedStops map[string]expectedStop
 	stopToken     uint64
@@ -340,7 +340,7 @@ func (m *Runtime) DeleteSandbox(ctx context.Context, sandboxID string) error {
 	defer cancel()
 	// A create with volumes of the ID finishes first, so the pins released
 	// here are never that create's.
-	unlock, err := m.lockSandbox(ctx, sandboxID, true)
+	unlock, err := m.waitForSandboxLock(ctx, sandboxID)
 	if err != nil {
 		return err
 	}

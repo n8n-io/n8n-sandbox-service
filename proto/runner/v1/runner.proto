@@ -60,9 +60,16 @@ message StopSandboxResponse {}
 
 message DeleteSandboxRequest {
   string sandbox_id = 1;
+  // Longest time the runner waits for the tasks of a code sandbox to end
+  // before it removes the sandbox. 0 removes the sandbox now.
+  uint32 grace_period_seconds = 2;
 }
 
-message DeleteSandboxResponse {}
+message DeleteSandboxResponse {
+  // True when this call stopped no task: the tasks ended in the grace period,
+  // or the runner had no running sandbox with this id.
+  bool drained = 1;
+}
 
 message GetCordonRequest {}
 

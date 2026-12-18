@@ -32,7 +32,7 @@ Rules:
 
 ## Events
 
-Four log messages are canonical events: one line that explains one operation,
+These log messages are canonical events: one line that explains one operation,
 and what the queries below select on.
 
 | Event | Emitter | Emitted when |
@@ -72,6 +72,7 @@ The API emits exactly one `request` event per request, whatever the outcome:
 | `method`, `path`, `query`, `status`, `duration_ms` | Always present |
 | `tenant_id` | Present for tenant-authenticated requests |
 | `sandbox_id`, `runner_id` | Present on create and on proxied sandbox routes |
+| `sandbox_ids` | Present on a code sandbox delete by name or by group: the sandboxes that the request deleted or made draining |
 | `ttfb_ms` | Proxied routes: time until the runner's response headers arrived. For a streamed exec this is time to first byte, not the full response |
 
 ### Runner: one event per sandbox lifecycle operation
@@ -225,6 +226,30 @@ Related series:
   create: `create sandbox failed: runner control create` or
   `create sandbox failed: runner did not apply the requested volumes`. Check
   that `SANDBOX_API_VOLUME_BUILD` matches the runners.
+- `sandbox_code_sandbox_drains_started_total` — code sandboxes that a delete
+  with a grace period made draining, by
+  [group](API.md#delete-codesandbox-groupsgroup), by
+  [id](API.md#delete-codesandboxesid) or by
+  [name](API.md#delete-codesandboxesnamesname). A repeated request adds
+  nothing, and a request that fails adds nothing.
+- `sandbox_code_sandbox_drains_ended_total{result}` — draining code sandboxes
+  that the API deleted: `drained` (the code drainer, after the runner answered
+  that its removal stopped no task), `timeout` (the code drainer, after the
+  runner removed the sandbox at the end of the grace period, or the drain
+  timeout sweep) or `other` (a client delete with no grace period, a create by
+  name that deletes the sandbox as idle, or the idle sweeper). Each of these
+  deletes holds the sandbox lock, so a sandbox counts one time. The result is
+  what the API saw. The runner also answers that it stopped no task for a
+  sandbox that it no longer has, and the sweep counts `timeout` for a sandbox
+  whose tasks ended while no drain job ran, for example after an API restart.
+  A sandbox does not count when a task output or task `DELETE` request finds
+  that the runner no longer has it, and the API then removes its record.
+  It does not count either when a delete with a grace period makes it
+  draining while another delete of it is in progress: that delete read the
+  sandbox before, and counts nothing.
+- `sandbox_code_sandboxes_draining` — draining code sandboxes in the API
+  store now. Each API replica reports the number for all replicas, so read it
+  with `max`, not `sum`.
 - `sandbox_container_operation_duration_seconds{operation}` — the totals the
   steps add up to, a recovery's under `operation="recover"` like its steps.
 - `sandbox_http_request_duration_seconds{role,route,method}` — end-to-end per
@@ -260,7 +285,7 @@ To follow a renewal through both processes:
   `server_cert_not_after`.
 
 `serial` is formatted like `openssl x509 -serial`, so it compares directly with
-the files. `sandbox_tls_certificate_expiry_timestamp_seconds{path}` (both
+the files. `sandbox_tls_certificate_expiry_timestamp_seconds{role,path}` (both
 binaries) is the expiry of the certificate the process presents on its next
 handshake. It picks up renewed files before every scrape, even while a
 long-lived connection still uses the older certificate; if they don't load, it

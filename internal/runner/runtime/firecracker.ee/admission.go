@@ -1,3 +1,7 @@
+// Prepare the Firecracker runtime for traffic. Pin the guest assets, build the
+// golden snapshot if needed and run a canary sandbox before marking the runtime
+// ready.
+
 package firecracker
 
 import (

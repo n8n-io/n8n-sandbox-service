@@ -25,7 +25,7 @@ func (s *State) Cordoned() bool {
 }
 
 // Set cordons or uncordons the runner and reports whether that changed the state.
-func (s *State) Set(cordoned bool) bool {
+func (s *State) Set(cordoned bool) bool { //nolint:revive // cordoned is the state to store, compared with the old one.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.cordoned == cordoned {

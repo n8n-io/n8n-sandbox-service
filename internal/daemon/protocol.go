@@ -1,3 +1,5 @@
+// Define the events of an exec stream and the JSON bodies of the file routes.
+
 package daemon
 
 import "time"

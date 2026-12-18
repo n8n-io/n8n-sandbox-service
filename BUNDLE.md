@@ -67,6 +67,8 @@ firecracker-golden-build/
 | `git_sha` | Commit the bundle was built from. This, not `version`, is the pin to correlate with the commit the container images were built from. |
 | `sandbox_image.ref` | Authoritative pin for the guest rootfs: a digest ref (`repository@sha256:…`) of the image the publishing run pushed, so `tag` is empty. Release bundles pin the Docker Hub repository, staging bundles the GHCR `-dev` one. |
 | `code_base_image.ref` | Pin for the code base rootfs, set as `sandbox_image.ref` is. |
+| `firecracker_version` | Firecracker release the bundle pins (`firecracker-release.sh`). A snapshot only restores under the release that took it. |
+| `firecracker_rootfs_size_mb` | Size of the guest rootfs in MiB, passed to `build-rootfs-template.sh` as `FIRECRACKER_ROOTFS_SIZE_MB`. |
 | `go_version` | Go release that built `bin/sandbox-daemon`, read back from the binary (e.g. `1.27.1`). |
 
 Staging bundles are the case to be careful with: nothing is published at `version`

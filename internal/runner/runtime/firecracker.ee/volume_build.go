@@ -1,3 +1,7 @@
+// Build a volume image on the runner. Boot a builder microVM without a network
+// that unpacks the tar into an ext4 image, and pass the image to a delivery
+// callback.
+
 package firecracker
 
 import (

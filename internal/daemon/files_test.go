@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,7 +26,7 @@ func TestHandleFileCopyRejectsNestedDestination(t *testing.T) {
 		t.Fatalf("write src file: %v", err)
 	}
 
-	err := HandleFileCopy(srcDir, filepath.Join(srcDir, "child"), true, false)
+	err := HandleFileCopy(srcDir, filepath.Join(srcDir, "child"), FileCopyOptions{Recursive: true})
 	if err == nil {
 		t.Fatal("expected error when copying directory into its own subtree")
 	}
@@ -48,7 +49,7 @@ func TestHandleFileMoveRejectsNestedDestination(t *testing.T) {
 		t.Fatalf("write src file: %v", err)
 	}
 
-	err := HandleFileMove(srcDir, filepath.Join(srcDir, "child"), false)
+	err := HandleFileMove(srcDir, filepath.Join(srcDir, "child"), FileMoveOptions{})
 	if err == nil {
 		t.Fatal("expected error when moving directory into its own subtree")
 	}
@@ -349,7 +350,7 @@ func TestHandleFileArchiveChecksGzipFooter(t *testing.T) {
 func TestHandleFileArchiveRefusesSparseFiles(t *testing.T) {
 	target := tempBaseDir(t)
 
-	_, err := HandleFileArchive(target, bytes.NewReader(sparseTar(t, "sparse.bin", 1<<30)))
+	_, err := HandleFileArchive(target, bytes.NewReader(sparseTar(t, "sparse.bin", 1<<30))) // 1 GiB
 	if err == nil || !strings.Contains(err.Error(), "sparse files are not allowed") {
 		t.Fatalf("expected the sparse file to be refused, got %v", err)
 	}
@@ -446,7 +447,7 @@ func TestFileOpStatusCode(t *testing.T) {
 	_, pathEscapes := HandleFileArchive(dir, bytes.NewReader(buildTar(t, tarFile("link/a.txt", "x"))))
 	const recursive = false
 	const overwrite = true
-	_, notDirectory := HandleFileList(file, recursive, "")
+	_, notDirectory := HandleFileList(file, FileListOptions{Recursive: recursive})
 	_, notFound := HandleFileStat(filepath.Join(base, "missing"))
 	_, invalidArgument := HandleFileStat("a\x00b")
 	_, notFoundUnderAlreadyExists := HandleFileStat(filepath.Join(base, "already exists", "missing"))
@@ -462,18 +463,18 @@ func TestFileOpStatusCode(t *testing.T) {
 	}{
 		{"invalid archive", invalidArchive, http.StatusBadRequest},
 		{"path escapes from parent", pathEscapes, http.StatusBadRequest},
-		{"write: file already exists", HandleFileWrite(file, nil, 0, false), http.StatusConflict},
-		{"copy: destination already exists", HandleFileCopy(file, file, false, false), http.StatusConflict},
-		{"move: destination already exists", HandleFileMove(file, file, false), http.StatusConflict},
+		{"write: file already exists", HandleFileWrite(file, nil, 0, FileWriteOptions{}), http.StatusConflict},
+		{"copy: destination already exists", HandleFileCopy(file, file, FileCopyOptions{}), http.StatusConflict},
+		{"move: destination already exists", HandleFileMove(file, file, FileMoveOptions{}), http.StatusConflict},
 		{"not found", notFound, http.StatusNotFound},
-		{"copy: source is a directory", HandleFileCopy(dir, filepath.Join(base, "copy"), false, false), http.StatusBadRequest},
-		{"copy: destination inside source", HandleFileCopy(dir, filepath.Join(dir, "child"), true, false), http.StatusBadRequest},
-		{"move: destination inside source", HandleFileMove(dir, filepath.Join(dir, "child"), false), http.StatusBadRequest},
+		{"copy: source is a directory", HandleFileCopy(dir, filepath.Join(base, "copy"), FileCopyOptions{}), http.StatusBadRequest},
+		{"copy: destination inside source", HandleFileCopy(dir, filepath.Join(dir, "child"), FileCopyOptions{Recursive: true}), http.StatusBadRequest},
+		{"move: destination inside source", HandleFileMove(dir, filepath.Join(dir, "child"), FileMoveOptions{}), http.StatusBadRequest},
 		{"invalid argument", invalidArgument, http.StatusBadRequest},
-		{"directory not empty", HandleFileDelete(dir, false, false), http.StatusBadRequest},
-		{"write: target is a directory", HandleFileWrite(dir, nil, 0, overwrite), http.StatusBadRequest},
+		{"directory not empty", HandleFileDelete(dir, FileDeleteOptions{}), http.StatusBadRequest},
+		{"write: target is a directory", HandleFileWrite(dir, nil, 0, FileWriteOptions{Overwrite: overwrite}), http.StatusBadRequest},
 		{"list: target is a file", notDirectory, http.StatusBadRequest},
-		{"mkdir of an existing directory", HandleFileMkdir(dir, false), http.StatusInternalServerError},
+		{"mkdir of an existing directory", HandleFileMkdir(dir, FileMkdirOptions{}), http.StatusInternalServerError},
 		{"permission error under a path containing not found", permission, http.StatusInternalServerError},
 		{"not found under a path containing already exists", notFoundUnderAlreadyExists, http.StatusNotFound},
 	}
@@ -520,7 +521,7 @@ func TestHandleFileListResolvesSymlinks(t *testing.T) {
 		}
 	}
 
-	entries, err := HandleFileList(workspaceDirectory /* recursive= */, false, "")
+	entries, err := HandleFileList(workspaceDirectory, FileListOptions{})
 	if err != nil {
 		t.Fatalf("non-recursive list: %v", err)
 	}
@@ -542,7 +543,7 @@ func TestHandleFileListResolvesSymlinks(t *testing.T) {
 	}
 
 	// Extension filtering keeps symlinked directories just like real directories.
-	filtered, err := HandleFileList(workspaceDirectory /* recursive= */, false, ".md")
+	filtered, err := HandleFileList(workspaceDirectory, FileListOptions{Extension: ".md"})
 	if err != nil {
 		t.Fatalf("filtered list: %v", err)
 	}
@@ -565,7 +566,7 @@ func TestHandleFileListResolvesSymlinks(t *testing.T) {
 
 	// Recursive list skips descending into nested symlinked directories (up -> workspace),
 	// avoiding cycles while still reporting their target type.
-	recursiveEntries, err := HandleFileList(workspaceDirectory /* recursive= */, true, "")
+	recursiveEntries, err := HandleFileList(workspaceDirectory, FileListOptions{Recursive: true})
 	if err != nil {
 		t.Fatalf("recursive list: %v", err)
 	}
@@ -581,7 +582,7 @@ func TestHandleFileListResolvesSymlinks(t *testing.T) {
 	}
 
 	// Recursive list rooted at a symlinked directory walks its children.
-	walkedLink, err := HandleFileList(directoryLink /* recursive= */, true, ".md")
+	walkedLink, err := HandleFileList(directoryLink, FileListOptions{Recursive: true, Extension: ".md"})
 	if err != nil {
 		t.Fatalf("recursive list on symlinked root: %v", err)
 	}
@@ -594,7 +595,7 @@ func TestHandleFileListResolvesSymlinks(t *testing.T) {
 	}
 
 	// Recursive filtering drops a matching broken symlink too.
-	recursiveFiltered, err := HandleFileList(workspaceDirectory /* recursive= */, true, ".md")
+	recursiveFiltered, err := HandleFileList(workspaceDirectory, FileListOptions{Recursive: true, Extension: ".md"})
 	if err != nil {
 		t.Fatalf("recursive filtered list: %v", err)
 	}
@@ -602,6 +603,77 @@ func TestHandleFileListResolvesSymlinks(t *testing.T) {
 		if entry.Name == "broken.md" {
 			t.Fatalf("recursive filtered list kept matching broken symlink: %+v", recursiveFiltered)
 		}
+	}
+}
+
+// Each flag of the file endpoints is tested with both of its values, through
+// the HTTP handler that reads it.
+func TestFileEndpointsHonorTheirFlags(t *testing.T) {
+	handler := NewHandler(DefaultExecConfig())
+	for _, tc := range []struct {
+		name       string
+		files      []string // "name=content" is a file, "name/" a directory, under the base
+		method     string
+		target     string // {base} is the base directory
+		body       string
+		want       int
+		wantExists []string
+		wantGone   []string
+	}{
+		{name: "write without overwrite keeps the file", files: []string{"f=old"}, method: http.MethodPut, target: "/files?path={base}/f&overwrite=false", body: "new", want: http.StatusConflict, wantExists: []string{"f=old"}},
+		{name: "write overwrites by default", files: []string{"f=old"}, method: http.MethodPut, target: "/files?path={base}/f", body: "new", want: http.StatusOK, wantExists: []string{"f=new"}},
+		{name: "write overwrites when asked", files: []string{"f=old"}, method: http.MethodPut, target: "/files?path={base}/f&overwrite=true", body: "new", want: http.StatusOK, wantExists: []string{"f=new"}},
+		{name: "delete of a directory without recursive", files: []string{"d/", "d/a=x"}, method: http.MethodDelete, target: "/files?path={base}/d", want: http.StatusBadRequest, wantExists: []string{"d/a=x"}},
+		{name: "delete of a directory with recursive", files: []string{"d/", "d/a=x"}, method: http.MethodDelete, target: "/files?path={base}/d&recursive=true", want: http.StatusNoContent, wantGone: []string{"d"}},
+		{name: "delete of a missing path without force", method: http.MethodDelete, target: "/files?path={base}/missing", want: http.StatusNotFound},
+		{name: "delete of a missing path with force", method: http.MethodDelete, target: "/files?path={base}/missing&force=true", want: http.StatusNoContent},
+		{name: "copy onto a file without overwrite", files: []string{"a=1", "b=2"}, method: http.MethodPost, target: "/files/copy", body: `{"src":"{base}/a","dest":"{base}/b"}`, want: http.StatusConflict, wantExists: []string{"b=2"}},
+		{name: "copy onto a file with overwrite", files: []string{"a=1", "b=2"}, method: http.MethodPost, target: "/files/copy", body: `{"src":"{base}/a","dest":"{base}/b","overwrite":true}`, want: http.StatusOK, wantExists: []string{"b=1"}},
+		{name: "copy of a directory without recursive", files: []string{"d/", "d/a=1"}, method: http.MethodPost, target: "/files/copy", body: `{"src":"{base}/d","dest":"{base}/e"}`, want: http.StatusBadRequest, wantGone: []string{"e"}},
+		{name: "copy of a directory with recursive", files: []string{"d/", "d/a=1"}, method: http.MethodPost, target: "/files/copy", body: `{"src":"{base}/d","dest":"{base}/e","recursive":true}`, want: http.StatusOK, wantExists: []string{"e/a=1"}},
+		{name: "move onto a file without overwrite", files: []string{"a=1", "b=2"}, method: http.MethodPost, target: "/files/move", body: `{"src":"{base}/a","dest":"{base}/b"}`, want: http.StatusConflict, wantExists: []string{"a=1", "b=2"}},
+		{name: "move onto a file with overwrite", files: []string{"a=1", "b=2"}, method: http.MethodPost, target: "/files/move", body: `{"src":"{base}/a","dest":"{base}/b","overwrite":true}`, want: http.StatusOK, wantExists: []string{"b=1"}, wantGone: []string{"a"}},
+		{name: "mkdir below a missing directory without recursive", method: http.MethodPost, target: "/mkdir?path={base}/x/y", want: http.StatusNotFound, wantGone: []string{"x"}},
+		{name: "mkdir below a missing directory with recursive", method: http.MethodPost, target: "/mkdir?path={base}/x/y&recursive=true", want: http.StatusCreated, wantExists: []string{"x/y/"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := tempBaseDir(t)
+			for _, entry := range tc.files {
+				name, content, isFile := strings.Cut(entry, "=")
+				var err error
+				if isFile {
+					err = os.WriteFile(filepath.Join(base, name), []byte(content), 0o644)
+				} else {
+					err = os.Mkdir(filepath.Join(base, name), 0o755)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			request := httptest.NewRequest(tc.method, strings.ReplaceAll(tc.target, "{base}", base), strings.NewReader(strings.ReplaceAll(tc.body, "{base}", base)))
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != tc.want {
+				t.Fatalf("status = %d, want %d: %s", recorder.Code, tc.want, recorder.Body.String())
+			}
+			for _, entry := range tc.wantExists {
+				name, content, isFile := strings.Cut(entry, "=")
+				data, err := os.ReadFile(filepath.Join(base, name))
+				if strings.HasSuffix(name, "/") {
+					_, err = os.Stat(filepath.Join(base, name))
+				} else if isFile && string(data) != content {
+					t.Errorf("%s = %q, want %q", name, data, content)
+				}
+				if err != nil {
+					t.Errorf("%s: %v", name, err)
+				}
+			}
+			for _, name := range tc.wantGone {
+				if _, err := os.Lstat(filepath.Join(base, name)); !os.IsNotExist(err) {
+					t.Errorf("%s still exists", name)
+				}
+			}
+		})
 	}
 }
 

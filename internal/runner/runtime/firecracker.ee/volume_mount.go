@@ -1,3 +1,6 @@
+// Ask the daemon in the guest to mount the volume drives and read which ones it
+// could not mount.
+
 package firecracker
 
 import (
@@ -80,7 +83,7 @@ func mountVolumeDrives(ctx context.Context, baseURL string, drives []volumedrive
 		}
 		return failed, nil
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10)) // 4 KiB
 	var answer struct {
 		Reason string `json:"reason"`
 	}

@@ -1,5 +1,7 @@
 //go:build linux
 
+// Implement the system calls of the volume drive mounter on Linux.
+
 package volumedrives
 
 import (

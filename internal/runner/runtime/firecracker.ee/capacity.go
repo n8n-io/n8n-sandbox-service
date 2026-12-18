@@ -1,3 +1,9 @@
+// Build a missing golden snapshot at startup and set the number of sandbox
+// slots. Use SANDBOX_RUNNER_CAPACITY_TOTAL when it is set, and fail if it is
+// more than the host memory, the proxy port range or the uplink addressing
+// allow. Otherwise derive the number from the host memory and the guest size,
+// capped by the proxy port range and the uplink addressing.
+
 package firecracker
 
 import (
@@ -227,7 +233,7 @@ func memorySlotCount(budget, memSizeMiB int64, ratio float64) (int64, error) {
 	if memSizeMiB <= 0 || memSizeMiB > (math.MaxInt64-perVMOverhead)>>20 {
 		return 0, fmt.Errorf("mem_size_mib %d is not a guest size host memory can budget", memSizeMiB)
 	}
-	perSlot := memSizeMiB<<20 + perVMOverhead
+	perSlot := memSizeMiB<<20 + perVMOverhead // MiB to bytes
 	slots := math.Floor(float64(budget-fixedReserve) * ratio / float64(perSlot))
 	if slots < 1 {
 		return 0, fmt.Errorf("host memory budget %d MiB leaves no room for one %d MiB guest plus %d MiB overhead after the %d MiB reserve",
