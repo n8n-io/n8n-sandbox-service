@@ -341,7 +341,7 @@ func TestRecoveryReplaysTheBootParametersTheSandboxWasCreatedFrom(t *testing.T) 
 	}
 	exits.fire(t, 0)
 
-	// The golden snapshot is rebuilt with a different flavor while the sandbox is
+	// The golden snapshot is rebuilt for a different guest while the sandbox is
 	// crashed, which is exactly when recovery goes looking for boot parameters.
 	rebuilt := testBootParams(rt.config)
 	rebuilt.MemSizeMiB = 4096
