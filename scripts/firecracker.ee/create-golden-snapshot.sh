@@ -139,6 +139,10 @@ trap cleanup EXIT
 echo "==> Installing sandbox daemon into Firecracker rootfs..."
 ROOTFS_MOUNT="$(mktemp -d)"
 mount -o loop "$ROOTFS" "$ROOTFS_MOUNT"
+if [[ ! -x "${ROOTFS_MOUNT}/usr/bin/tini" ]]; then
+	echo "ERROR: /usr/bin/tini is missing or not executable in ${ROOTFS}; the guest boots it as init" >&2
+	exit 1
+fi
 install -m 0755 "$DAEMON_BIN" "${ROOTFS_MOUNT}/sandbox-daemon"
 sync
 umount "$ROOTFS_MOUNT"
@@ -205,7 +209,10 @@ fi
 # clocksource=kvm-clock: the runner's clock_realtime restore only advances
 # kvm-clock. Where the guest sees an invariant TSC, the kernel would otherwise
 # switch to tsc, which resumes at snapshot time.
-boot_args="console=ttyS0 reboot=k panic=1 pci=off ipv6.disable=1 sysctl.user.max_user_namespaces=0 clocksource=kvm-clock init=/sandbox-daemon ip=${GUEST_IP}::${HOST_TAP_IP}:255.255.255.0::eth0:off"
+# init=/usr/bin/tini starts the daemon and reaps orphaned processes. The kernel
+# gives words after "--" to init as arguments, not environment, so it stays last:
+# the volume builder puts its build parameters in front of these.
+boot_args="console=ttyS0 reboot=k panic=1 pci=off ipv6.disable=1 sysctl.user.max_user_namespaces=0 clocksource=kvm-clock init=/usr/bin/tini ip=${GUEST_IP}::${HOST_TAP_IP}:255.255.255.0::eth0:off -- /sandbox-daemon"
 
 echo "==> Configuring and booting Firecracker snapshot VM..."
 api_put "/machine-config" "{\"vcpu_count\":${VCPUS},\"mem_size_mib\":${MEM_MIB},\"smt\":false}"
