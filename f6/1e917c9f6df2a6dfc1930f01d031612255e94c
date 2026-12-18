@@ -1,0 +1,30 @@
+contract-tests/README.md
+  h_8fb27e0cdf6d1e 1-25
+contract-tests/package.json
+  h_8fb27e0cdf6d1e 1-32
+contract-tests/pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 1-1283
+contract-tests/pnpm-workspace.yaml
+  h_8fb27e0cdf6d1e 1-2
+contract-tests/src/v1.ts
+  h_8fb27e0cdf6d1e 1-177
+contract-tests/test/http.test.ts
+  h_8fb27e0cdf6d1e 1-87
+contract-tests/tsconfig.json
+  h_8fb27e0cdf6d1e 1-13
+contract-tests/tsconfig.test.json
+  h_8fb27e0cdf6d1e 1-5
+docs/development.md
+  h_8fb27e0cdf6d1e 94-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f61e917c9f6df2a6dfc1930f01d031612255e94c",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
