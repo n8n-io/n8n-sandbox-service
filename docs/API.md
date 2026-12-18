@@ -434,6 +434,10 @@ The image carries a C and C++ compiler, `make` and the Python headers, so a
 source build works too. It carries no other library's development headers, and a
 sandbox cannot add them.
 
+The image also carries `jq`, `zip`, `unzip`, `file`, `tree` and `poppler-utils`,
+and the Python packages `openpyxl`, `python-docx`, `python-pptx`, `pypdf` and
+`pillow` in the virtual environment.
+
 `exec_id`, when provided, sets the execution identifier. If an execution with that ID
 already exists, the response follows it instead of starting a new command. This lets the
 client define the ID upfront and resume even if the initial connection drops before any
