@@ -36,21 +36,27 @@ type Runner struct {
 	LastSeen        time.Time
 }
 
+// CordonClaimant is who claims or releases a runner's cordon.
+type CordonClaimant struct {
+	Name        string
+	MayTakeOver bool
+}
+
 // RunnerRegistry tracks runners and supports load-aware placement.
 type RunnerRegistry interface {
 	// Upsert records a heartbeat. It never sets the cordon's owner, and
 	// clears it when the heartbeat says uncordoned (see cordonOwnerSettle).
 	Upsert(id, httpBaseURL, controlGRPCAddr string, healthy, cordoned bool, capTotal, capUsed, capStopped int32)
-	// ClaimCordon records owner as who cordons the runner. With takeOver it
-	// replaces any owner. Without, it records only when owner already holds
-	// the cordon, or when the runner has neither a cordon nor an owner. It
-	// reports whether it recorded owner. CordonedAt stays when owner already
-	// held the cordon.
-	ClaimCordon(id, owner string, takeOver bool) (bool, error)
-	// ReleaseCordon forgets who cordoned the runner. Without takeOver it
-	// keeps an owner other than owner, and reports false. It reports true for
-	// an unknown runner.
-	ReleaseCordon(id, owner string, takeOver bool) (bool, error)
+	// ClaimCordon records the claimant as who cordons the runner. With
+	// MayTakeOver it replaces any owner. Without, it records only when the
+	// claimant already holds the cordon, or when the runner has neither a
+	// cordon nor an owner. It reports whether it recorded the claimant.
+	// CordonedAt stays when the claimant already held the cordon.
+	ClaimCordon(id string, claimant CordonClaimant) (bool, error)
+	// ReleaseCordon forgets who cordoned the runner. Without MayTakeOver it
+	// keeps an owner other than the claimant, and reports false. It reports
+	// true for an unknown runner.
+	ReleaseCordon(id string, claimant CordonClaimant) (bool, error)
 	Remove(id string)
 	Get(id string) (*Runner, bool)
 	GoneLongEnough(runnerID string, buffer time.Duration, now time.Time) bool

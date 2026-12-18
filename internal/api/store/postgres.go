@@ -1,3 +1,5 @@
+// Open and migrate the Postgres store and coordinate idle sweeps across API pods.
+
 package store
 
 import (
@@ -11,8 +13,6 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib" // register the "pgx" driver
 	"github.com/n8n-io/sandbox-service/internal/api/config"
 )
-
-const defaultLockPoolSize = 5
 
 // pgUniqueViolation is the SQLSTATE of a unique constraint violation.
 const pgUniqueViolation = "23505"
@@ -71,6 +71,14 @@ func NewPostgres(cfg config.PostgresConfig) (*PostgresStore, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: sandboxes code name index: %w", err)
 	}
+	if _, err := db.Exec(postgresSandboxGroupIndex); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: sandboxes group index: %w", err)
+	}
+	if _, err := db.Exec(postgresSandboxDrainDeadlineIndex); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: sandboxes drain deadline index: %w", err)
+	}
 	if _, err := db.Exec(postgresSandboxTenantIndex); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: sandboxes tenant index: %w", err)
@@ -101,7 +109,7 @@ func NewPostgres(cfg config.PostgresConfig) (*PostgresStore, error) {
 	}
 	lockPoolSize := cfg.LockPoolSize
 	if lockPoolSize <= 0 {
-		lockPoolSize = defaultLockPoolSize
+		lockPoolSize = config.SandboxLockPoolSize(0)
 	}
 	lockDB.SetMaxOpenConns(lockPoolSize)
 	lockDB.SetMaxIdleConns(1)
@@ -123,13 +131,19 @@ func (s *PostgresStore) Backend() Backend { return BackendPostgres }
 
 func (s *PostgresStore) Close() error { return errors.Join(s.db.Close(), s.lockDB.Close()) }
 
-// idleSweepLockKey is the Postgres advisory lock key for the idle sandbox sweeper.
-const idleSweepLockKey int64 = 8675309
+// SweepLockKey identifies a Postgres advisory lock for one idle sweep.
+type SweepLockKey int64
+
+const (
+	// Keep the original key so older API pods still exclude general sweeps.
+	GeneralIdleSweepLock SweepLockKey = 8675309
+	CodeIdleSweepLock    SweepLockKey = 8675310
+)
 
 // TryRun acquires a session advisory lock on a dedicated connection, runs fn if the
 // lock is granted, then releases the lock. Returns (false, nil) when another holder
 // has the lock.
-func TryRun(ctx context.Context, db *sql.DB, fn func() error) (ran bool, err error) {
+func TryRun(ctx context.Context, db *sql.DB, key SweepLockKey, fn func() error) (ran bool, err error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return false, fmt.Errorf("store: acquire conn for advisory lock: %w", err)
@@ -137,7 +151,7 @@ func TryRun(ctx context.Context, db *sql.DB, fn func() error) (ran bool, err err
 	defer conn.Close()
 
 	var locked bool
-	if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock($1)`, idleSweepLockKey).Scan(&locked); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock($1)`, key).Scan(&locked); err != nil {
 		return false, fmt.Errorf("store: try advisory lock: %w", err)
 	}
 	if !locked {
@@ -145,7 +159,7 @@ func TryRun(ctx context.Context, db *sql.DB, fn func() error) (ran bool, err err
 	}
 
 	defer func() {
-		_, _ = conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1)`, idleSweepLockKey)
+		_, _ = conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1)`, key)
 	}()
 
 	if err := fn(); err != nil {

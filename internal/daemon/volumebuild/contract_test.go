@@ -113,7 +113,7 @@ func TestDevicePathsFollowTheAttachOrder(t *testing.T) {
 
 func TestStatusRoundTrip(t *testing.T) {
 	for _, want := range []Status{
-		{Version: statusVersion, Result: ResultOK, Files: 3, Bytes: 1 << 40, UsedBytes: 1 << 41, FormatMs: 12, ExtractMs: 3456, SyncMs: 7, FsckMs: 89},
+		{Version: statusVersion, Result: ResultOK, Files: 3, Bytes: 1 << 40, UsedBytes: 1 << 41, FormatMs: 12, ExtractMs: 3456, SyncMs: 7, FsckMs: 89}, // Bytes 1 TiB, UsedBytes 2 TiB
 		{Version: statusVersion, Result: ResultFailed, Reason: ReasonNoSpace, Files: 1, ExtractMs: 5},
 	} {
 		record, err := want.encode()
@@ -219,13 +219,13 @@ func TestInodesCoverEachEntryTwice(t *testing.T) {
 			t.Errorf("Inodes(%d) = %d, fewer than %d", entries, got, need)
 		}
 	}
-	if Inodes(maxEntries) >= 1<<32 {
+	if Inodes(maxEntries) >= 1<<32 { // 2^32, the number of 32-bit inode numbers
 		t.Errorf("Inodes(%d) = %d does not fit ext4's 32-bit inode numbers", int64(maxEntries), Inodes(maxEntries))
 	}
 }
 
 func TestImageBytes(t *testing.T) {
-	const mib = 1 << 20
+	const mib = 1 << 20 // 1 MiB
 	tests := []struct {
 		name     string
 		params   Params
@@ -256,7 +256,7 @@ func TestImageBytes(t *testing.T) {
 func TestImageBytesNeverShrinksWithMoreToHold(t *testing.T) {
 	// Steps that cross block, inode table block and block group boundaries.
 	previous := int64(0)
-	for content := int64(0); content < 600<<20; content += 7<<20 + 123 {
+	for content := int64(0); content < 600<<20; content += 7<<20 + 123 { // 600 MiB limit, 7 MiB + 123 bytes step
 		got := ImageBytes(Params{TarBytes: 1, Entries: 10, ContentBytes: content})
 		if got < previous {
 			t.Fatalf("%d content bytes take %d, fewer than the step before (%d)", content, got, previous)
@@ -265,7 +265,7 @@ func TestImageBytesNeverShrinksWithMoreToHold(t *testing.T) {
 	}
 	previous = 0
 	for entries := int64(1); entries < 200000; entries += 997 {
-		got := ImageBytes(Params{TarBytes: 1, Entries: entries, ContentBytes: 1 << 20})
+		got := ImageBytes(Params{TarBytes: 1, Entries: entries, ContentBytes: 1 << 20}) // 1 MiB
 		if got < previous {
 			t.Fatalf("%d entries take %d, fewer than the step before (%d)", entries, got, previous)
 		}

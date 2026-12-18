@@ -1,3 +1,6 @@
+// Send PUT and PATCH requests with JSON bodies to the API socket of one
+// Firecracker process.
+
 package firecracker
 
 import (
@@ -12,7 +15,7 @@ import (
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
-const maxFirecrackerAPIResponseBodyBytes int64 = 64 << 10
+const maxFirecrackerAPIResponseBodyBytes int64 = 64 << 10 // 64 KiB
 
 // firecrackerAPIClient talks to one Firecracker VMM API socket.
 type firecrackerAPIClient struct {

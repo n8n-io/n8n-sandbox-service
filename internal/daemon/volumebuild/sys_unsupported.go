@@ -1,5 +1,9 @@
 //go:build !linux
 
+// Give the volume builder a system for platforms other than Linux. Answer the
+// process checks and fail the volume operations, so that the package builds
+// there.
+
 package volumebuild
 
 import (

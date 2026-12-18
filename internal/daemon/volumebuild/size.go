@@ -1,3 +1,6 @@
+// Calculate how many inodes and bytes an ext4 image needs for a tar, so that
+// the image has room for the whole tar.
+
 package volumebuild
 
 const (

@@ -1,3 +1,6 @@
+// Store volume objects through a store helper process, which holds the storage
+// credentials, over a gRPC call on a Unix socket.
+
 package volumestore
 
 import (
@@ -25,10 +28,10 @@ import (
 var remoteIdleTimeout = time.Minute
 
 const (
-	putPieceSize         = 1 << 20
-	remoteMaxMessageSize = 4 << 20
+	putPieceSize         = 1 << 20 // 1 MiB
+	remoteMaxMessageSize = 4 << 20 // 4 MiB
 	// Flow-control windows large enough for multi-GB streams.
-	remoteWindowSize = 8 << 20
+	remoteWindowSize = 8 << 20 // 8 MiB
 )
 
 var (
@@ -54,7 +57,7 @@ func NewRemote(socket string) (*Remote, error) {
 		grpc.WithNoProxy(),
 		grpc.WithInitialWindowSize(remoteWindowSize),
 		grpc.WithInitialConnWindowSize(remoteWindowSize),
-		grpc.WithMaxHeaderListSize(64<<10),
+		grpc.WithMaxHeaderListSize(64<<10), // 64 KiB
 		grpc.WithDefaultCallOptions(
 			grpc.MaxCallRecvMsgSize(remoteMaxMessageSize),
 			grpc.MaxCallSendMsgSize(remoteMaxMessageSize),

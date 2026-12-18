@@ -17,6 +17,11 @@ const uploadTimeout = 2 * time.Minute // Total time for reading the request body
 // handleTask runs one task through the pipeline. Each step either passes the
 // task on or answers the client and stops.
 func (d *Daemon) handleTask(writer http.ResponseWriter, request *http.Request) {
+	if !d.gate.enterUnlessDraining() {
+		rejectDraining(writer, request)
+		return
+	}
+	defer d.gate.leave()
 	rc := http.NewResponseController(writer)
 	// Multipart EOF does not imply HTTP body EOF. Keep the deadline in place
 	// for any unread body that net/http drains after the handler returns.

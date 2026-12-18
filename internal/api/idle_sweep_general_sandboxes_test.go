@@ -45,6 +45,9 @@ type fakeSandboxControl struct {
 	createHook func(ctx context.Context)
 	stopHook   func(ctx context.Context)
 	deleteHook func(ctx context.Context)
+	// Answers each delete RPC that has a grace period, when set. The fake
+	// does not record these RPCs.
+	drainHook func(ctx context.Context, req *pb.DeleteSandboxRequest) (*pb.DeleteSandboxResponse, error)
 	// Every SetCordon value, and the x-api-key and runner id it came with, in order.
 	cordonCalls []bool
 	cordonKeys  []string
@@ -123,6 +126,9 @@ func (f *fakeSandboxControl) StopSandbox(ctx context.Context, req *pb.StopSandbo
 }
 
 func (f *fakeSandboxControl) DeleteSandbox(ctx context.Context, req *pb.DeleteSandboxRequest) (*pb.DeleteSandboxResponse, error) {
+	if f.drainHook != nil && req.GetGracePeriodSeconds() > 0 {
+		return f.drainHook(ctx, req)
+	}
 	if f.deleteHook != nil {
 		f.deleteHook(ctx)
 	}
@@ -181,6 +187,8 @@ func startFakeRunnerControl(t *testing.T, fake *fakeSandboxControl) string {
 
 func idleSweepConfig() *config.APIConfig {
 	return withRunnerTLS(&config.APIConfig{
+		CodeIdleDeleteSafetyBuffer: 15 * time.Second,
+
 		RunnerAPIKey:           "runner-key",
 		IdleStopAfter:          time.Hour,
 		IdleDeleteAfter:        24 * time.Hour,
@@ -228,11 +236,13 @@ func mustGet(t *testing.T, sandboxStore store.SandboxStore, id string) *store.Sa
 	return rec
 }
 
-// runSweep runs one full sweep pass exactly as StartIdleSweeper would, so the
-// tests cover the config gating as well as each sweep's own logic.
+// runSweep runs both passes at the same time for tests.
 func runSweep(t *testing.T, sandboxStore store.SandboxStore, cfg *config.APIConfig, now time.Time) {
 	t.Helper()
-	if err := sweepIdleSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now); err != nil {
+	reg := registry.New(45 * time.Second)
+	workers := NewIdleSweepWorkers(cfg)
+	workers.sweepIdleCodeSandboxes(t.Context(), sandboxStore, reg, cfg, runnerControlTLS(cfg), nil, now)
+	if err := workers.sweepIdleGeneralSandboxes(t.Context(), sandboxStore, reg, cfg, runnerControlTLS(cfg), now); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
 }
@@ -385,6 +395,33 @@ func TestIdleSeconds(t *testing.T) {
 		if got := idleSeconds(tc.in); got != tc.want {
 			t.Errorf("idleSeconds(%s) = %d, want %d", tc.in, got, tc.want)
 		}
+	}
+}
+
+// The stop sweep counts an orphan as acted only when the store deleted its
+// record.
+func TestIdleStopSweepCountsNoOrphanWhoseRecordStays(t *testing.T) {
+	sandboxStore := newSweepStore(t)
+	cfg, reg := idleSweepConfig(), registry.New(45*time.Second)
+	reg.Remove("runner-gone")
+	const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	now := time.Now().Add(orphanReapBuffer(cfg))
+	stale := now.Add(-cfg.IdleStopAfter - activityLag(cfg) - time.Second).Unix()
+	if err := sandboxStore.Create(&store.SandboxRecord{
+		ID: id, Status: "running", CreatedAt: stale, LastActiveAt: stale,
+		RunnerID: "runner-gone", TenantID: store.AdminTenantID, Kind: store.KindGeneral,
+	}); err != nil {
+		t.Fatalf("seed sandbox: %v", err)
+	}
+
+	stats := NewIdleSweepWorkers(cfg).sweepIdleStopSandboxes(context.Background(), deleteFailingStore{sandboxStore}, reg, cfg, runnerControlTLS(cfg), now)
+	if stats.acted != 0 {
+		t.Fatalf("stats = %+v, want no sandbox acted while the record stays", stats)
+	}
+
+	stats = NewIdleSweepWorkers(cfg).sweepIdleStopSandboxes(context.Background(), sandboxStore, reg, cfg, runnerControlTLS(cfg), now)
+	if stats.acted != 1 || mustGet(t, sandboxStore, id) != nil {
+		t.Fatalf("stats = %+v, want the orphan acted and its record gone", stats)
 	}
 }
 
@@ -579,7 +616,7 @@ func TestIdleStopSweepBoundsConcurrency(t *testing.T) {
 
 	done := make(chan sweepStats, 1)
 	go func() {
-		done <- sweepIdleStopSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
+		done <- NewIdleSweepWorkers(cfg).sweepIdleStopSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
 	}()
 
 	waitFor(t, "the pool to fill", func() bool { return inFlight.Load() == limit })
@@ -643,7 +680,7 @@ func TestIdleStopSweepIsolatesHangingRunner(t *testing.T) {
 	}
 
 	start := time.Now()
-	stats := sweepIdleStopSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
+	stats := NewIdleSweepWorkers(cfg).sweepIdleStopSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
 	if elapsed := time.Since(start); elapsed > 10*runnerLifecycleBudget {
 		t.Fatalf("sweep took %s with a %s per-call budget: the hanging runner held the sweep", elapsed, runnerLifecycleBudget)
 	}
@@ -663,7 +700,7 @@ func TestIdleStopSweepIsolatesHangingRunner(t *testing.T) {
 
 	hang.Store(false)
 	releaseAll()
-	stats = sweepIdleStopSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now.Add(cfg.IdleSweepInterval))
+	stats = NewIdleSweepWorkers(cfg).sweepIdleStopSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now.Add(cfg.IdleSweepInterval))
 	if stats.acted != 2 || stats.failed != 0 {
 		t.Fatalf("retry stats = %+v, want the 2 abandoned stops to succeed", stats)
 	}
@@ -700,7 +737,7 @@ func TestIdleStopSweepSkipsUnreachableRunnerAfterFirstFailure(t *testing.T) {
 	healthyID := staleID(3)
 	seedRunningSandbox(t, sandboxStore, healthyID, healthyAddr, stale, false)
 
-	stats := sweepIdleStopSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
+	stats := NewIdleSweepWorkers(cfg).sweepIdleStopSandboxes(context.Background(), sandboxStore, registry.New(45*time.Second), cfg, runnerControlTLS(cfg), now)
 	if stats.failed != 1 || stats.skippedUnreachable != 2 || stats.acted != 1 {
 		t.Fatalf("stats = %+v, want 1 failed (the probe), 2 skipped, 1 acted", stats)
 	}

@@ -214,6 +214,18 @@ func TestActivityRecorderStopsCountingAResponseAfterMaxResponseActivity(t *testi
 	wantBatches(t, fakeStore)
 }
 
+func TestActivityRecorderLateHeadersDoNotRestartExpiredRequest(t *testing.T) {
+	activity, fakeStore, setClock := newTestActivityRecorder(t, &config.APIConfig{MaxResponseActivity: 20 * time.Millisecond})
+	confirm, end := activity.trackRequest(row("sb", "running", t0))
+	waitFor(t, "the upload to stop counting", func() bool { return activity.numActiveRequests("sb") == 0 })
+	setClock(t0 + 5)
+	confirm()
+	activity.write()
+	end()
+	activity.write()
+	wantBatches(t, fakeStore)
+}
+
 // A wake, or a request after a quiet spell, asks Run to write at once.
 func TestActivityRecorderAsksForAWriteOnWakeAndAfterQuiet(t *testing.T) {
 	activity, _, _ := newTestActivityRecorder(t, nil) // 5s interval: a 10s lag

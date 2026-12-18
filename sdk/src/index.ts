@@ -21,6 +21,7 @@ export type {
   CodeTaskOutput,
   CodeTaskSpec,
   CreateCodeSandboxOptions,
+  DeleteCodeSandboxOptions,
   RunCodeTaskOptions,
 } from "./code-tasks/types";
 export type {

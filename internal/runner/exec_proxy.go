@@ -1,3 +1,7 @@
+// Proxy the exec route of a sandbox to its daemon and stream the events back.
+// When the daemon connection drops before the exit or error event, resume the
+// stream from the last event seen.
+
 package runner
 
 import (
@@ -21,7 +25,7 @@ import (
 
 const (
 	execMaxRetries       = 3
-	execMaxJSONBodyBytes = 1 << 20
+	execMaxJSONBodyBytes = 1 << 20 // 1 MiB
 	execRetryBaseBackoff = 50 * time.Millisecond
 )
 
@@ -144,7 +148,7 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 		}
 
 		for attempt := range execMaxRetries {
-			backoff := execRetryBaseBackoff << attempt
+			backoff := execRetryBaseBackoff << attempt // 50ms, 100ms, 200ms for attempts 0 to 2
 			select {
 			case <-request.Context().Done():
 				return

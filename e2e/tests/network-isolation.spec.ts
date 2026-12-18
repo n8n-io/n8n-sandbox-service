@@ -514,7 +514,7 @@ test.describe('Egress none', () => {
 // A and B share a slot when both are created into one; sandbox_slots_unwired is
 // zero once the wirer has nothing left to build, A's slot included; and a create
 // that finds its slot built spends no measurable time in setup_network, where an
-// inline build takes 85–105 ms (docs/performance.md).
+// inline build takes 85–105 ms (measured).
 test.describe('Reused slot', FIRECRACKER_ONLY, () => {
   const ACTIVE = 'sandbox_containers_active';
   const UNWIRED = 'sandbox_slots_unwired';

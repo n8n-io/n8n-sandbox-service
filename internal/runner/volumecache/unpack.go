@@ -1,3 +1,7 @@
+// Unpack a tar volume into a directory tree in the cache. Enforce the counts
+// supplied by the API while extracting, then give the tree safe modes and
+// measure its disk use.
+
 package volumecache
 
 import (

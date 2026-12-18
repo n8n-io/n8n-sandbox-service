@@ -70,7 +70,7 @@ func main() {
 		}
 
 		dbPath := filepath.Join(cfg.DataDir, "api.db")
-		sqliteStore, err := store.NewSQLite(dbPath, cfg.SQLiteWAL)
+		sqliteStore, err := store.NewSQLite(dbPath, store.SQLiteOptions{WriteAheadLog: cfg.SQLiteWAL})
 		if err != nil {
 			slog.Error("open sqlite store", "error", err)
 			os.Exit(1)
@@ -100,6 +100,7 @@ func main() {
 			}
 			return float64(sandboxCount)
 		})
+		mrec.SetDrainingCodeSandboxes(api.CountDrainingCodeSandboxes(sandboxStore))
 		mrec.SetRunnersRegistered(func() float64 { return float64(runnerReg.Len()) })
 		mrec.SetTLSCertificateExpiry(grpctls.CertificateExpiryByCertPath)
 		slog.Info("metrics endpoint enabled",
@@ -111,11 +112,12 @@ func main() {
 			"addr", cfg.MetricsListenAddr)
 	}
 
-	api.LogIdleSweepConfig(cfg)
-
 	sweepCtx, sweepCancel := context.WithCancel(context.Background())
 	defer sweepCancel()
-	api.StartIdleSweeper(sweepCtx, sandboxStore, runnerReg, cfg, sweepLockDB)
+	idleWorkers := api.NewIdleSweepWorkers(cfg)
+	go idleWorkers.RunGeneralIdleSweeps(sweepCtx, sandboxStore, runnerReg, cfg, sweepLockDB)
+	go idleWorkers.RunCodeIdleSweeps(sweepCtx, sandboxStore, runnerReg, cfg, mrec, sweepLockDB)
+	go api.RunCodeDrainSweeps(sweepCtx, sandboxStore, runnerReg, cfg, mrec)
 
 	// Stopped after the HTTP server has drained, so open streams count until
 	// then; on stop it writes the activity it has collected once more.
@@ -141,7 +143,8 @@ func main() {
 		go sharedVolumeService.RunSweeps(publishCtx)
 	}
 
-	handler, err := api.NewGatewayRouter(sandboxStore, cfg, runnerReg, mrec, activity, api.WithSharedVolumes(sharedVolumeService))
+	codeDrainer := api.NewCodeDrainer(sweepCtx, sandboxStore, runnerReg, cfg, mrec)
+	handler, err := api.NewGatewayRouter(sandboxStore, cfg, runnerReg, mrec, activity, api.WithSharedVolumes(sharedVolumeService), api.WithCodeDrainer(codeDrainer))
 	if err != nil {
 		slog.Error("failed to create api router", "error", err)
 		os.Exit(1)

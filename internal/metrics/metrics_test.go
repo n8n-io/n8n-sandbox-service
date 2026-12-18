@@ -137,6 +137,55 @@ func TestAPIRecorderScrapeIncludesExpectedFamilies(t *testing.T) {
 	}
 }
 
+func TestAPIRecorderCountsCodeDrains(t *testing.T) {
+	recorder := NewAPIRecorder(true)
+	recorder.SetDrainingCodeSandboxes(func() float64 { return 4 })
+	recorder.ObserveCodeDrainsStarted(3)
+	recorder.ObserveCodeDrainsStarted(0)
+	recorder.ObserveCodeDrainEnded(CodeDrainResultDrained)
+	recorder.ObserveCodeDrainEnded(CodeDrainResultDrained)
+	recorder.ObserveCodeDrainEnded(CodeDrainResultTimeout)
+
+	if got := recorder.CodeDrainsStartedCount(); got != 3 {
+		t.Errorf("code_sandbox_drains_started_total = %v, want 3", got)
+	}
+	for result, want := range map[string]float64{
+		CodeDrainResultDrained: 2,
+		CodeDrainResultTimeout: 1,
+		CodeDrainResultOther:   0,
+	} {
+		if got := recorder.CodeDrainsEndedCount(result); got != want {
+			t.Errorf("code_sandbox_drains_ended_total{result=%q} = %v, want %v", result, got, want)
+		}
+	}
+	body := scrape(t, recorder.Registry())
+	for _, want := range []string{
+		`sandbox_code_sandbox_drains_started_total{role="api"} 3`,
+		`sandbox_code_sandbox_drains_ended_total{result="drained",role="api"} 2`,
+		`sandbox_code_sandbox_drains_ended_total{result="timeout",role="api"} 1`,
+		`sandbox_code_sandboxes_draining{role="api"} 4`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("scrape body missing %q", want)
+		}
+	}
+}
+
+// A nil recorder and a disabled recorder record no code drain.
+func TestAPIRecorderWithoutMetricsRecordsNoCodeDrain(t *testing.T) {
+	for name, recorder := range map[string]*APIRecorder{"nil": nil, "disabled": NewAPIRecorder(false)} {
+		recorder.ObserveCodeDrainsStarted(2)
+		recorder.ObserveCodeDrainEnded(CodeDrainResultOther)
+		recorder.SetDrainingCodeSandboxes(func() float64 { return 1 })
+		if got := recorder.CodeDrainsStartedCount(); got != 0 {
+			t.Errorf("%s recorder: drains started = %v, want 0", name, got)
+		}
+		if got := recorder.CodeDrainsEndedCount(CodeDrainResultOther); got != 0 {
+			t.Errorf("%s recorder: drains ended = %v, want 0", name, got)
+		}
+	}
+}
+
 func TestRunnerRecorderObservations(t *testing.T) {
 	runner := NewRunnerRecorder(true)
 

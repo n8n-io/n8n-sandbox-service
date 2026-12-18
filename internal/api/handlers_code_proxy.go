@@ -22,6 +22,8 @@ type codeProxyRoute struct {
 	withTaskID bool
 	// withOutputFile adds the {taskId} and {path} path values to runnerSuffix.
 	withOutputFile bool
+	// refusesDraining answers 410 when the sandbox is draining.
+	refusesDraining bool
 }
 
 // outputFileSuffix returns the path of a task output file after runnerSuffix.
@@ -75,6 +77,16 @@ func codeSandboxProxyHandler(sandboxStore codeSandboxStore, cfg *config.APIConfi
 			fields := obs.FieldsFrom(request.Context())
 			fields.Add("sandbox_id", id, "runner_id", rec.RunnerID)
 
+			if route.refusesDraining && rec.IsDraining() {
+				// The refusal reaches the client while the client is still
+				// uploading.
+				early := sandboxproxy.StartEarlyReply(writer, request)
+				early.Refuse()
+				writeError(writer, http.StatusGone, "sandbox is draining")
+				early.StopReading()
+				return
+			}
+
 			targetURL, ok := runnerTarget(writer, rec)
 			if !ok {
 				return
@@ -91,7 +103,25 @@ func codeSandboxProxyHandler(sandboxStore codeSandboxStore, cfg *config.APIConfi
 			runnerURL.RawPath = ""
 			out.URL = &runnerURL
 
-			proxy := newRunnerReverseProxy(targetURL, cfg.RunnerAPIKey, transport, runnerResponseHook(sandboxStore, activity, rec, fields))
+			var onResponse func(*http.Response)
+			if request.Method == http.MethodDelete {
+				onResponse = runnerResponseHook(sandboxStore, activity, rec, fields)
+			} else {
+				// Uploads and output reads can take longer than the idle window
+				// before the runner sends headers.
+				confirm, end := activity.trackRequest(rec)
+				defer end()
+				upstreamStart := time.Now()
+				onResponse = func(resp *http.Response) {
+					fields.Add("ttfb_ms", time.Since(upstreamStart).Milliseconds())
+					if reapSandboxIfRunnerGone(sandboxStore, id, resp) || resp.StatusCode >= http.StatusInternalServerError {
+						end()
+						return
+					}
+					confirm()
+				}
+			}
+			proxy := newRunnerReverseProxy(targetURL, cfg.RunnerAPIKey, transport, onResponse)
 			modifyResponse, errorHandler := proxy.ModifyResponse, proxy.ErrorHandler
 			proxy.ModifyResponse = func(resp *http.Response) error {
 				if resp.StatusCode >= 300 {

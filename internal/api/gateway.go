@@ -53,7 +53,7 @@ func NewGatewayRouter(sandboxStore store.SandboxStore, cfg *config.APIConfig, re
 	}
 
 	limitTenant := tenantLimit(limits.NewKeyedLimiter(cfg.MaxInflightPerTenant), rec)
-	// Execution DELETEs have a limit of their own, so a tenant can cancel work
+	// Execution and task DELETEs have a limit of their own, so a tenant can cancel work
 	// while its other requests fill theirs. Turning the tenant limit off turns
 	// this one off too.
 	maxDeletes := 0
@@ -79,8 +79,9 @@ func NewGatewayRouter(sandboxStore store.SandboxStore, cfg *config.APIConfig, re
 	}
 	if servesCode {
 		mux.HandleFunc("POST /code/sandboxes", limitTenant(handleCreateCodeSandbox(sandboxStore, sandboxStore, reg, cfg, rec, quota, &singleflight.Group{}, attacher)))
-		mux.HandleFunc("DELETE /code/sandboxes/{id}", handleDeleteCodeSandbox(sandboxStore, reg, cfg, rec))
-		mux.HandleFunc("DELETE /code/sandboxes/names/{name}", handleDeleteCodeSandboxByName(sandboxStore, reg, cfg, rec))
+		mux.HandleFunc("DELETE /code/sandboxes/{id}", handleDeleteCodeSandbox(sandboxStore, reg, cfg, rec, options.codeDrainer))
+		mux.HandleFunc("DELETE /code/sandboxes/names/{name}", handleDeleteCodeSandboxByName(sandboxStore, reg, cfg, rec, options.codeDrainer))
+		mux.HandleFunc("DELETE /code/sandbox-groups/{group}", handleDeleteCodeSandboxGroup(sandboxStore, reg, cfg, rec, options.codeDrainer))
 	}
 
 	mux.HandleFunc("GET /admin/tenants", handleListTenants(sandboxStore))
@@ -93,8 +94,8 @@ func NewGatewayRouter(sandboxStore store.SandboxStore, cfg *config.APIConfig, re
 	mux.HandleFunc("DELETE /admin/tenants/{id}/keys/{keyId}", handleRevokeTenantKey(sandboxStore, keyCache))
 	mux.HandleFunc("GET /admin/scaler", handleGetScaler(cfg))
 	mux.HandleFunc("GET /admin/runners", handleListRunners(reg))
-	mux.HandleFunc("PUT /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, true))
-	mux.HandleFunc("DELETE /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, false))
+	mux.HandleFunc("PUT /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, cordonRunner))
+	mux.HandleFunc("DELETE /admin/runners/{id}/cordon", handleSetRunnerCordon(reg, cfg, uncordonRunner))
 
 	registerSharedVolumeRoutes(mux, options.sharedVolumes)
 
@@ -120,7 +121,7 @@ func NewGatewayRouter(sandboxStore store.SandboxStore, cfg *config.APIConfig, re
 
 	if servesCode {
 		codeProxy := codeSandboxProxyHandler(sandboxStore, cfg, runnerTransport, activity)
-		mux.HandleFunc("POST /code/sandboxes/{id}/tasks", limitTenant(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", maxBody: codetask.MaxBodyBytes(cfg.MaxTaskInputBytes)})))
+		mux.HandleFunc("POST /code/sandboxes/{id}/tasks", limitTenant(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", maxBody: codetask.MaxBodyBytes(cfg.MaxTaskInputBytes), refusesDraining: true})))
 		mux.HandleFunc("DELETE /code/sandboxes/{id}/tasks/{taskId}", limitTenantDeletes(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", withTaskID: true})))
 		mux.HandleFunc("GET /code/sandboxes/{id}/tasks/{taskId}/outputs/{path...}", limitTenant(codeProxy(codeProxyRoute{runnerSuffix: "/tasks", withOutputFile: true})))
 	}

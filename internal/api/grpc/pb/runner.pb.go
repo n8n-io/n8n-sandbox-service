@@ -363,10 +363,13 @@ func (*StopSandboxResponse) Descriptor() ([]byte, []int) {
 }
 
 type DeleteSandboxRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SandboxId     string                 `protobuf:"bytes,1,opt,name=sandbox_id,json=sandboxId,proto3" json:"sandbox_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SandboxId string                 `protobuf:"bytes,1,opt,name=sandbox_id,json=sandboxId,proto3" json:"sandbox_id,omitempty"`
+	// Longest time the runner waits for the tasks of a code sandbox to end
+	// before it removes the sandbox. 0 removes the sandbox now.
+	GracePeriodSeconds uint32 `protobuf:"varint,2,opt,name=grace_period_seconds,json=gracePeriodSeconds,proto3" json:"grace_period_seconds,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *DeleteSandboxRequest) Reset() {
@@ -406,8 +409,18 @@ func (x *DeleteSandboxRequest) GetSandboxId() string {
 	return ""
 }
 
+func (x *DeleteSandboxRequest) GetGracePeriodSeconds() uint32 {
+	if x != nil {
+		return x.GracePeriodSeconds
+	}
+	return 0
+}
+
 type DeleteSandboxResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True when this call stopped no task: the tasks ended in the grace period,
+	// or the runner had no running sandbox with this id.
+	Drained       bool `protobuf:"varint,1,opt,name=drained,proto3" json:"drained,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -440,6 +453,13 @@ func (x *DeleteSandboxResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DeleteSandboxResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSandboxResponse) Descriptor() ([]byte, []int) {
 	return file_proto_runner_v1_runner_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *DeleteSandboxResponse) GetDrained() bool {
+	if x != nil {
+		return x.Drained
+	}
+	return false
 }
 
 type GetCordonRequest struct {
@@ -907,11 +927,13 @@ const file_proto_runner_v1_runner_proto_rawDesc = "" +
 	"\x12StopSandboxRequest\x12\x1d\n" +
 	"\n" +
 	"sandbox_id\x18\x01 \x01(\tR\tsandboxId\"\x15\n" +
-	"\x13StopSandboxResponse\"5\n" +
+	"\x13StopSandboxResponse\"g\n" +
 	"\x14DeleteSandboxRequest\x12\x1d\n" +
 	"\n" +
-	"sandbox_id\x18\x01 \x01(\tR\tsandboxId\"\x17\n" +
-	"\x15DeleteSandboxResponse\"\x12\n" +
+	"sandbox_id\x18\x01 \x01(\tR\tsandboxId\x120\n" +
+	"\x14grace_period_seconds\x18\x02 \x01(\rR\x12gracePeriodSeconds\"1\n" +
+	"\x15DeleteSandboxResponse\x12\x18\n" +
+	"\adrained\x18\x01 \x01(\bR\adrained\"\x12\n" +
 	"\x10GetCordonRequest\"/\n" +
 	"\x11GetCordonResponse\x12\x1a\n" +
 	"\bcordoned\x18\x01 \x01(\bR\bcordoned\"K\n" +

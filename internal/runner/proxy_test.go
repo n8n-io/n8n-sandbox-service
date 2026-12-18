@@ -31,7 +31,7 @@ var wakingHandlers = map[string]func(runnerruntime.Runtime, *config.Config, *met
 // proxies, which enforce them on every body they forward and would otherwise
 // reject this one as too large before proxying.
 func proxyTestConfig() *config.Config {
-	return &config.Config{MaxFileBytes: 1 << 20, MaxTaskInputBytes: 1 << 20}
+	return &config.Config{MaxFileBytes: 1 << 20, MaxTaskInputBytes: 1 << 20} // 1 MiB
 }
 
 func proxyTestRequest() *http.Request {

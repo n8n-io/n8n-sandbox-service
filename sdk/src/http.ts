@@ -18,6 +18,8 @@ export interface HttpRequestOptions extends RequestOptions {
   headers?: Record<string, string>;
   /** Default `idempotent`. */
   retry?: RetryMode;
+  /** Honour Retry-After on JSON 503 responses up to this delay. */
+  maxRetryAfterMs?: number;
   /** Sets no request timeout, such as for an upload whose duration depends on its size. */
   withoutRequestTimeout?: boolean;
 }
@@ -113,6 +115,7 @@ export class HttpClient {
       method,
       options.signal,
       options.retry,
+      options.maxRetryAfterMs,
     );
   }
 
@@ -281,6 +284,7 @@ export class HttpClient {
     method: Method,
     signal?: AbortSignal,
     mode: RetryMode = "idempotent",
+    maxRetryAfterMs?: number,
   ): Promise<T> {
     let attempt = 0;
     while (true) {
@@ -292,7 +296,12 @@ export class HttpClient {
           throw serviceError;
         }
 
-        const delayMs = this.retryDelayMs(attempt);
+        const delayMs =
+          serviceError.status === 503 &&
+          serviceError.retryAfterMs !== undefined &&
+          maxRetryAfterMs !== undefined
+            ? Math.min(serviceError.retryAfterMs, maxRetryAfterMs)
+            : this.retryDelayMs(attempt);
         await this.sleep(delayMs, signal);
         attempt += 1;
       }

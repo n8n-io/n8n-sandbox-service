@@ -24,7 +24,9 @@ Everything trusts the layer above it. Sandboxes trust nothing.
 The API is the only component that knows about tenants. Every other component
 trusts it to have made the decision correctly.
 
-Requests carry an `X-Api-Key` header. There are five key classes:
+Requests carry an `X-Api-Key` header, never a cookie. With `SANDBOX_API_ENABLE_CORS=true`
+the API answers CORS preflights and allows every origin (`Access-Control-Allow-Origin: *`),
+so a web origin can act only with a key it holds. There are five key classes:
 
 - Admin keys, listed in `SANDBOX_API_KEYS`: full access.
 - Provisioner keys, listed in `SANDBOX_API_PROVISIONER_KEYS`: tenant create,
@@ -80,7 +82,16 @@ Authorization runs on every sandbox request through `canAccessSandbox` in
   of another kind gets `409`.
 - Delete of code sandboxes by name looks up the name in the caller's tenant
   only. An admin key uses `__admin__`, so it cannot delete the sandboxes of a
-  tenant by name.
+  tenant by name. With a grace period, the store statement that makes the
+  sandbox draining selects it by the caller's tenant and the name.
+- Delete of code sandboxes by group selects the sandboxes by the caller's
+  tenant and the group in each store statement. An admin key uses `__admin__`,
+  so it cannot delete the sandboxes of a tenant by group. The answer is the
+  same whether the group has sandboxes or not.
+- Delete of a code sandbox by id with a grace period reads the record and
+  checks it with `canAccessSandbox`, as the delete with no grace period does.
+  Then it makes the sandbox draining with a store statement that selects the
+  sandbox by its id only.
 - List is scoped at the query level. It always filters by the route's kind.
   A tenant key lists only its own sandboxes; an admin key lists every tenant's
   unless it narrows the listing with the `tenant_id` query parameter. That
@@ -113,13 +124,17 @@ creates fleet-wide, and through that get stopped sandboxes deleted: the API
 deletes a stopped sandbox on a cordoned runner instead of waking it. Startup
 fails if a scaler key is also an admin or provisioner key.
 
+`GET /admin/scaler` (admin only) relays the caller's `Authorization` header, never
+`X-Api-Key`, to `SANDBOX_API_SCALER_URL`. It refuses redirects and answers `503` on
+any failure.
+
 ### Volume publisher keys
 
 The class is for the job that publishes [shared volumes](API.md#shared-volumes),
 so that job needs no admin key. A volume publisher key reaches only
 `/shared-volumes` and the paths below it. Every other path answers `403`, and
-so does a path with `.`, `..` or `//` in it. The probes `/healthz` and
-`/metrics` need no key. Admin keys reach the shared volume
+so does a path that is not in clean form (`.`, `..`, `//` or a trailing `/`).
+`GET` and `HEAD` on the probes `/healthz` and `/metrics` need no key. Admin keys reach the shared volume
 routes too. Tenant, provisioner and scaler keys get `403` on every shared
 volume route, reads included. Startup fails if a volume publisher key is also
 an admin, provisioner or scaler key.
@@ -573,7 +588,7 @@ Firecracker and a configured Sysbox runner need outbound DNS to their servers.
 On Sysbox, Docker's embedded DNS also answers the names of the other sandbox
 containers on the bridge, in both modes. A resolved address is reachable only
 outside the blocked ranges, so an internal service on a private address stays
-unreachable whatever the sandbox can resolve. Egress `none` has no DNS.
+unreachable whatever the sandbox can resolve. Egress `none` resolves no outside names.
 
 ## Build inputs
 
@@ -604,8 +619,9 @@ every sandbox built from it. What is verified today:
   workflow opens a PR when a newer kernel of the pinned line appears.
 - The Node.js tarball in the sandbox image is checked against the SHA-256
   values recorded in [Dockerfile.sandbox](../Dockerfile.sandbox).
-- pip and setuptools in the sandbox's virtual environment are installed as
-  wheels in hash-checking mode, from the versions and SHA-256 values in
+- The Python packages in the sandbox's virtual environment, pip and setuptools
+  among them, are installed as wheels in hash-checking mode, from the versions
+  and SHA-256 values in
   [sandbox-venv/requirements.txt](../sandbox-venv/requirements.txt).
 - Service images are published by version. The release workflow mirrors each
   version into the deployment registry by digest and refuses to replace a
@@ -715,8 +731,11 @@ The boundaries above are covered by tests rather than asserted on paper.
 | Boundary | Tests |
 | --- | --- |
 | Cross-tenant read, list, delete, exec, files | [internal/api/handlers_tenants_test.go](../internal/api/handlers_tenants_test.go), [internal/api/handlers_proxy_tenant_test.go](../internal/api/handlers_proxy_tenant_test.go), [e2e/tests/sandbox-api.spec.ts](../e2e/tests/sandbox-api.spec.ts) |
+| Code sandbox deletes by group: only the sandboxes of the caller's tenant | [internal/api/handlers_code_delete_group_test.go](../internal/api/handlers_code_delete_group_test.go), [internal/api/store/sandboxes_test.go](../internal/api/store/sandboxes_test.go), [internal/api/store/postgres_integration_test.go](../internal/api/store/postgres_integration_test.go) |
+| Code sandbox deletes by id with a grace period: only a sandbox that the caller can access | [internal/api/handlers_code_delete_grace_period_test.go](../internal/api/handlers_code_delete_grace_period_test.go) |
+| Code sandbox deletes by name with a grace period: only the sandboxes of the caller's tenant | [internal/api/handlers_code_delete_grace_period_test.go](../internal/api/handlers_code_delete_grace_period_test.go), [internal/api/store/sandboxes_test.go](../internal/api/store/sandboxes_test.go), [internal/api/store/postgres_integration_test.go](../internal/api/store/postgres_integration_test.go) |
 | Client-supplied ID conflicts | [internal/api/handlers_create_sandbox_test.go](../internal/api/handlers_create_sandbox_test.go) |
-| Tenant quota under concurrent creates, on one API pod and on two | [internal/api/handlers_create_sandbox_test.go](../internal/api/handlers_create_sandbox_test.go), [internal/api/tenant_quota_test.go](../internal/api/tenant_quota_test.go), [internal/api/store/store_test.go](../internal/api/store/store_test.go), [internal/api/store/postgres_integration_test.go](../internal/api/store/postgres_integration_test.go), [e2e/tests/sandbox-api.spec.ts](../e2e/tests/sandbox-api.spec.ts), [e2e/tests/multi-pod-api.spec.ts](../e2e/tests/multi-pod-api.spec.ts) |
+| Tenant quota under concurrent creates, on one API pod and on two | [internal/api/handlers_create_sandbox_test.go](../internal/api/handlers_create_sandbox_test.go), [internal/api/tenant_quota_test.go](../internal/api/tenant_quota_test.go), [internal/api/store/tenants_test.go](../internal/api/store/tenants_test.go), [internal/api/store/postgres_integration_test.go](../internal/api/store/postgres_integration_test.go), [e2e/tests/sandbox-api.spec.ts](../e2e/tests/sandbox-api.spec.ts), [e2e/tests/multi-pod-api.spec.ts](../e2e/tests/multi-pod-api.spec.ts) |
 | Admin route gating and key revocation | [internal/api/handlers_tenants_test.go](../internal/api/handlers_tenants_test.go) |
 | Provisioner keys: the three allowed routes, `403` on every other route, quota bounds, no fall-through to the admin pseudo-tenant | [internal/api/handlers_provisioner_test.go](../internal/api/handlers_provisioner_test.go), [internal/api/config/config_test.go](../internal/api/config/config_test.go), [e2e/tests/provisioner-key.spec.ts](../e2e/tests/provisioner-key.spec.ts) |
 | Scaler keys: `GET /admin/runners` and runner cordon only, `403` on every other path, no overlap with the other key sets, no change to a cordon the key didn't set | [internal/api/handlers_runners_test.go](../internal/api/handlers_runners_test.go), [internal/api/config/config_test.go](../internal/api/config/config_test.go), [e2e/tests/admin-runners.spec.ts](../e2e/tests/admin-runners.spec.ts), [e2e/tests/runner-cordon.spec.ts](../e2e/tests/runner-cordon.spec.ts) |

@@ -174,7 +174,7 @@ func TestFileContentEndpoint(t *testing.T) {
 		return resp.StatusCode, body
 	}
 
-	content := bytes.Repeat([]byte("\x00\xffa\n"), 1<<16)
+	content := bytes.Repeat([]byte("\x00\xffa\n"), 1<<16) // 65536 repeats of 4 bytes, 256 KiB
 	file := filepath.Join(dir, "data.bin")
 	if err := os.WriteFile(file, content, 0o600); err != nil {
 		t.Fatalf("write fixture: %v", err)
@@ -276,12 +276,12 @@ func (fw *failingWriter) Write(data []byte) (int, error) {
 func TestFileContentEndpointCutsAFailedDownload(t *testing.T) {
 	handler := NewHandler(DefaultExecConfig())
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		handler.ServeHTTP(&failingWriter{ResponseWriter: writer, limit: 1 << 16}, request)
+		handler.ServeHTTP(&failingWriter{ResponseWriter: writer, limit: 1 << 16}, request) // 64 KiB
 	}))
 	t.Cleanup(server.Close)
 
 	file := filepath.Join(tempBaseDir(t), "data.bin")
-	if err := os.WriteFile(file, make([]byte, 1<<20), 0o600); err != nil {
+	if err := os.WriteFile(file, make([]byte, 1<<20), 0o600); err != nil { // 1 MiB
 		t.Fatalf("write fixture: %v", err)
 	}
 
