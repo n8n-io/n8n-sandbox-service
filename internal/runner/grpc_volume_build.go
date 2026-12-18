@@ -38,7 +38,7 @@ const (
 )
 
 // volumeImageChunkBytes is far below gRPC's 4 MiB message limit.
-const volumeImageChunkBytes = 1 << 20
+const volumeImageChunkBytes = 1 << 20 // 1 MiB
 
 type volumeBuildStream = grpc.BidiStreamingServer[pb.BuildVolumeRequest, pb.BuildVolumeResponse]
 

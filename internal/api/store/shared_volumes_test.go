@@ -39,7 +39,7 @@ func publishingRow(sha, name string) *SharedVolume {
 }
 
 const (
-	testMaxLive = 1 << 30
+	testMaxLive = 1 << 30 // 1 GiB
 	testLease   = time.Minute
 	// lapsedLease starts a publish whose lease has already ended.
 	lapsedLease = -time.Minute

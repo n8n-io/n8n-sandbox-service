@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	maxJSONBodyBytes = 1 << 20
+	maxJSONBodyBytes = 1 << 20 // 1 MiB
 )
 
 // DefaultExecTimeout is the timeout an execution gets when its request leaves

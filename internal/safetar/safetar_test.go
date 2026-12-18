@@ -356,7 +356,7 @@ func TestRefusals(t *testing.T) {
 		},
 		{
 			name:  "sparse file",
-			body:  func(t *testing.T, _ string) []byte { return sparseTar(t, "outside.txt", 1<<30) },
+			body:  func(t *testing.T, _ string) []byte { return sparseTar(t, "outside.txt", 1<<30) }, // 1 GiB
 			want:  ErrInvalid,
 			entry: "outside.txt",
 		},
@@ -512,8 +512,8 @@ func TestRefusals(t *testing.T) {
 		{
 			// Reading the missing content would fail with ErrInvalid instead.
 			name:   "size past MaxBytes, content missing",
-			policy: Policy{MaxBytes: 1 << 20},
-			body:   func(t *testing.T, _ string) []byte { return claimTar(t, 1<<40) },
+			policy: Policy{MaxBytes: 1 << 20},                                         // 1 MiB
+			body:   func(t *testing.T, _ string) []byte { return claimTar(t, 1<<40) }, // 1 TiB
 			want:   ErrTooLarge,
 			entry:  "outside.txt",
 		},
@@ -782,14 +782,14 @@ func TestMaxDecompressedBytes(t *testing.T) {
 		t.Fatalf("data after the end: counted %d bytes, %v; want %d", stats.DecompressedBytes, err, size+4096)
 	}
 
-	big := strings.Repeat("x", 512<<10)
+	big := strings.Repeat("x", 512<<10) // 512 KiB
 	for name, body := range map[string][]byte{
-		"data after the end": gzipped(t, append(bytes.Clone(plain), make([]byte, 16<<20)...)),
+		"data after the end": gzipped(t, append(bytes.Clone(plain), make([]byte, 16<<20)...)), // 16 MiB
 		"pax header":         gzipped(t, buildTar(t, tarEntry{hdr: tar.Header{Name: "a.txt", Typeflag: tar.TypeReg, PAXRecords: map[string]string{"comment": big}}})),
 		"file content":       gzipped(t, buildTar(t, tarFile("a.txt", big))),
 	} {
 		_, target := newTarget(t)
-		_, err := unpackBoth(t, target, body, Policy{MaxEntries: 1, MaxDecompressedBytes: 64 << 10})
+		_, err := unpackBoth(t, target, body, Policy{MaxEntries: 1, MaxDecompressedBytes: 64 << 10}) // 64 KiB
 		if !errors.Is(err, ErrTooLarge) || errors.Is(err, ErrInvalid) {
 			t.Fatalf("%s: expected %v, got %v", name, ErrTooLarge, err)
 		}
@@ -938,13 +938,13 @@ func TestPolicyChecks(t *testing.T) {
 }
 
 func TestMaxBytesRefusesExpandingGzip(t *testing.T) {
-	body := gzipped(t, buildTar(t, tarFile("a.txt", "abc"), tarFile("bomb", strings.Repeat("\x00", 16<<20))))
-	if len(body) > 64<<10 {
+	body := gzipped(t, buildTar(t, tarFile("a.txt", "abc"), tarFile("bomb", strings.Repeat("\x00", 16<<20)))) // 16 MiB
+	if len(body) > 64<<10 {                                                                                   // 64 KiB
 		t.Fatalf("test archive should be small, got %d bytes", len(body))
 	}
 	_, target := newTarget(t)
 
-	stats, err := unpackBoth(t, target, body, Policy{MaxBytes: 1 << 20})
+	stats, err := unpackBoth(t, target, body, Policy{MaxBytes: 1 << 20}) // 1 MiB
 	var entryErr *EntryError
 	if !errors.Is(err, ErrTooLarge) || !errors.As(err, &entryErr) || entryErr.Name != "bomb" {
 		t.Fatalf("expected the expanding entry to be refused, got %v", err)
