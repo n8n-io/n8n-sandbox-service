@@ -24,6 +24,9 @@ const (
 type StopKeeps int32
 
 const (
+	// Not a valid answer. The runner does not use an adapter that reports it in
+	// GetInfoResponse.stop_keeps, and fails a start that reports it in
+	// StartSandboxResponse.kept.
 	StopKeeps_STOP_KEEPS_UNSPECIFIED StopKeeps = 0
 	StopKeeps_STOP_KEEPS_NOTHING     StopKeeps = 1
 	// The files, but not the processes.
@@ -180,6 +183,8 @@ func (Egress) EnumDescriptor() ([]byte, []int) {
 type SandboxState int32
 
 const (
+	// Not a valid answer. The runner fails a request to a stopped sandbox when
+	// GetSandbox reports it.
 	SandboxState_SANDBOX_STATE_UNSPECIFIED SandboxState = 0
 	SandboxState_SANDBOX_STATE_RUNNING     SandboxState = 1
 	SandboxState_SANDBOX_STATE_STOPPED     SandboxState = 2
@@ -986,7 +991,9 @@ func (x *StartSandboxRequest) GetSandboxId() string {
 type StartSandboxResponse struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	DaemonEndpoint *DaemonEndpoint        `protobuf:"bytes,1,opt,name=daemon_endpoint,json=daemonEndpoint,proto3" json:"daemon_endpoint,omitempty"`
-	// What survived. At most stop_keeps; MEMORY for a sandbox that was running.
+	// What survived. A stopped sandbox keeps at most stop_keeps. A sandbox that
+	// was running and not stopped reports MEMORY. A repeat of a start, with no
+	// stop in between, reports the same value as the first start.
 	Kept          StopKeeps `protobuf:"varint,2,opt,name=kept,proto3,enum=remoteruntime.v1.StopKeeps" json:"kept,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

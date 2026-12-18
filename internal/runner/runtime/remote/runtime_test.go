@@ -18,7 +18,7 @@ import (
 )
 
 func TestCreateSandboxSendsTheContractAndChecksTheDaemon(t *testing.T) {
-	daemon, daemonRequests := startFakeDaemon(t, http.StatusOK)
+	daemon, daemonRequests, daemonPaths := startFakeDaemon(t, http.StatusOK)
 	adapter := newFakeAdapter(daemon.URL + "/gateway/")
 	adapter.daemonHeaders = map[string]string{"X-Gateway-Key": "gateway-key", "Authorization": "Bearer gateway-token"}
 	runtime := prepareTestRuntime(t, adapter)
@@ -44,6 +44,9 @@ func TestCreateSandboxSendsTheContractAndChecksTheDaemon(t *testing.T) {
 	}
 	if health := daemonRequests(); len(health) == 0 || health[0].Get("Authorization") != "Bearer gateway-token" || health[0].Get("X-Gateway-Key") != "gateway-key" {
 		t.Errorf("health check headers = %v", health)
+	}
+	if paths := daemonPaths(); len(paths) == 0 || paths[0] != "/gateway/healthz" {
+		t.Errorf("health check paths = %v, want /gateway/healthz first", paths)
 	}
 
 	// With stop_keeps NOTHING, a stop deletes, and the sandbox is gone for the next request.
@@ -74,7 +77,7 @@ func TestCreateSandboxFailures(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			daemon, _ := startFakeDaemon(t, testCase.healthStatus)
+			daemon, _, _ := startFakeDaemon(t, testCase.healthStatus)
 			adapter := newFakeAdapter(daemon.URL)
 			runtime := prepareTestRuntime(t, adapter)
 			adapter.createErrors = testCase.createErrors
@@ -107,7 +110,7 @@ func TestCreateSandboxFailures(t *testing.T) {
 }
 
 func TestCreateSandboxRefusesWhatIsNotSupportedYet(t *testing.T) {
-	daemon, _ := startFakeDaemon(t, http.StatusOK)
+	daemon, _, _ := startFakeDaemon(t, http.StatusOK)
 	adapter := newFakeAdapter(daemon.URL)
 	runtime := prepareTestRuntime(t, adapter)
 
@@ -208,7 +211,7 @@ func TestGetSandboxInfoForgetsASandboxTheAdapterLost(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			daemon, _ := startFakeDaemon(t, http.StatusOK)
+			daemon, _, _ := startFakeDaemon(t, http.StatusOK)
 			adapter := newFakeAdapter(daemon.URL)
 			runtime := prepareTestRuntime(t, adapter)
 			if _, err := runtime.CreateSandbox(context.Background(), testSandboxID, nil); err != nil {
