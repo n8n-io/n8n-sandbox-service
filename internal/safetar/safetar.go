@@ -166,7 +166,7 @@ func unpack(reader io.Reader, policy Policy, entrySink sink) (Stats, error) {
 			if stats.Entries+missing >= policy.MaxEntries {
 				return stats, fmt.Errorf("%w: more than %d entries", ErrTooLarge, policy.MaxEntries)
 			}
-			dirs.add(cleaned, hdr.Typeflag == tar.TypeDir)
+			dirs.add(cleaned, hdr.Typeflag)
 			stats.Entries += missing
 		}
 		switch hdr.Typeflag {
@@ -330,10 +330,10 @@ func (d directories) missingParents(name string) int {
 }
 
 // add records the parent directories of the cleaned path name, and name
-// itself if it is a directory.
-func (d directories) add(name string, isDir bool) {
+// itself if typeflag says it is a directory.
+func (d directories) add(name string, typeflag byte) {
 	own := d.walk(name, func(hash uint64) { d.hashes[hash] = struct{}{} })
-	if isDir {
+	if typeflag == tar.TypeDir {
 		d.hashes[own] = struct{}{}
 	}
 }

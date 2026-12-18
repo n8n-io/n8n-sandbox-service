@@ -1,3 +1,6 @@
+// Define the JSON error body and the helpers that write error and JSON
+// responses. Remove internal sandbox paths from error responses.
+
 package api
 
 import (

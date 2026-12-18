@@ -1,3 +1,6 @@
+// Implement the file operations of the daemon: list, write, append, delete,
+// copy, move, mkdir, archive and stat.
+
 package daemon
 
 import (
@@ -49,13 +52,19 @@ func matchesExtensionFilter(name string, entryInfo os.FileInfo, extension string
 	return entryInfo.Mode()&os.ModeSymlink == 0 && strings.HasSuffix(name, extension)
 }
 
+// FileListOptions are the settings of HandleFileList.
+type FileListOptions struct {
+	Recursive bool
+	Extension string
+}
+
 // HandleFileList returns directory entries for the directory at path.
-// If recursive is true, it walks the tree. If extension is non-empty, only files
-// matching that extension are returned.
-func HandleFileList(path string, recursive bool, extension string) ([]FileInfo, error) {
+// If options.Recursive is true, it walks the tree. If options.Extension is
+// non-empty, only files matching that extension are returned.
+func HandleFileList(path string, options FileListOptions) ([]FileInfo, error) {
 	resolved := resolvePath(path)
 
-	if !recursive {
+	if !options.Recursive {
 		entries, err := os.ReadDir(resolved)
 		if err != nil {
 			return nil, fmt.Errorf("file_list readdir %s: %w", resolved, err)
@@ -67,7 +76,7 @@ func HandleFileList(path string, recursive bool, extension string) ([]FileInfo, 
 			if err != nil {
 				continue
 			}
-			if !matchesExtensionFilter(entry.Name(), entryInfo, extension) {
+			if !matchesExtensionFilter(entry.Name(), entryInfo, options.Extension) {
 				continue
 			}
 			infos = append(infos, fileInfoFrom(entry.Name(), entryInfo))
@@ -94,7 +103,7 @@ func HandleFileList(path string, recursive bool, extension string) ([]FileInfo, 
 		if err != nil {
 			return nil
 		}
-		if !matchesExtensionFilter(entry.Name(), entryInfo, extension) {
+		if !matchesExtensionFilter(entry.Name(), entryInfo, options.Extension) {
 			return nil
 		}
 		relativePath, _ := filepath.Rel(walkRoot, walkPath)
@@ -110,11 +119,16 @@ func HandleFileList(path string, recursive bool, extension string) ([]FileInfo, 
 	return infos, nil
 }
 
+// FileWriteOptions are the settings of HandleFileWrite.
+type FileWriteOptions struct {
+	Overwrite bool
+}
+
 // HandleFileWrite writes data to path, creating intermediate
 // directories as needed. If maxBytes is > 0, the write is rejected when
-// len(data) exceeds maxBytes. If overwrite is false and the file already exists,
-// an error is returned.
-func HandleFileWrite(path string, data []byte, maxBytes int64, overwrite bool) error {
+// len(data) exceeds maxBytes. If options.Overwrite is false and the file
+// already exists, an error is returned.
+func HandleFileWrite(path string, data []byte, maxBytes int64, options FileWriteOptions) error {
 	if maxBytes > 0 && int64(len(data)) > maxBytes {
 		return fmt.Errorf("%w: size %d, limit %d", errFileTooLarge, len(data), maxBytes)
 	}
@@ -127,7 +141,7 @@ func HandleFileWrite(path string, data []byte, maxBytes int64, overwrite bool) e
 		return fmt.Errorf("file_write mkdir %s: %w", dir, err)
 	}
 
-	if overwrite {
+	if options.Overwrite {
 		if err := os.WriteFile(resolved, data, 0o644); err != nil { //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path; the other write paths use 0o644 too.
 			return fmt.Errorf("file_write write %s: %w", resolved, err)
 		}
@@ -174,21 +188,27 @@ func HandleFileAppend(path string, data []byte) error {
 	return nil
 }
 
+// FileDeleteOptions are the settings of HandleFileDelete.
+type FileDeleteOptions struct {
+	Recursive bool
+	Force     bool
+}
+
 // HandleFileDelete removes the file or directory at path.
-// If recursive is true, it removes non-empty directories. If force is true,
-// "not found" errors are ignored.
-func HandleFileDelete(path string, recursive, force bool) error {
+// If options.Recursive is true, it removes non-empty directories. If
+// options.Force is true, "not found" errors are ignored.
+func HandleFileDelete(path string, options FileDeleteOptions) error {
 	resolved := resolvePath(path)
 
 	var removeErr error
-	if recursive {
+	if options.Recursive {
 		removeErr = os.RemoveAll(resolved)
 	} else {
 		removeErr = os.Remove(resolved)
 	}
 
 	if removeErr != nil {
-		if force && os.IsNotExist(removeErr) {
+		if options.Force && os.IsNotExist(removeErr) {
 			return nil
 		}
 		return fmt.Errorf("file_delete remove %s: %w", resolved, removeErr)
@@ -196,10 +216,16 @@ func HandleFileDelete(path string, recursive, force bool) error {
 	return nil
 }
 
+// FileCopyOptions are the settings of HandleFileCopy.
+type FileCopyOptions struct {
+	Recursive bool
+	Overwrite bool
+}
+
 // HandleFileCopy copies a file or directory from srcPath to destPath.
-// If recursive is true, directories are copied recursively. If overwrite is false
-// and the destination exists, an error is returned.
-func HandleFileCopy(srcPath, destPath string, recursive, overwrite bool) error {
+// If options.Recursive is true, directories are copied recursively. If
+// options.Overwrite is false and the destination exists, an error is returned.
+func HandleFileCopy(srcPath, destPath string, options FileCopyOptions) error {
 	resolvedSrc := resolvePath(srcPath)
 	resolvedDest := resolvePath(destPath)
 
@@ -208,14 +234,14 @@ func HandleFileCopy(srcPath, destPath string, recursive, overwrite bool) error {
 		return fmt.Errorf("file_copy stat src %s: %w", resolvedSrc, err)
 	}
 
-	if !overwrite {
+	if !options.Overwrite {
 		if _, err := os.Stat(resolvedDest); err == nil {
 			return &fileOpError{http.StatusConflict, fmt.Sprintf("file_copy: destination already exists: %s", destPath)}
 		}
 	}
 
 	if srcInfo.IsDir() {
-		if !recursive {
+		if !options.Recursive {
 			return &fileOpError{http.StatusBadRequest, "file_copy: source is a directory, use recursive option"}
 		}
 		if isSameOrSubpath(resolvedSrc, resolvedDest) {
@@ -227,13 +253,19 @@ func HandleFileCopy(srcPath, destPath string, recursive, overwrite bool) error {
 	return copyFile(resolvedSrc, resolvedDest)
 }
 
+// FileMoveOptions are the settings of HandleFileMove.
+type FileMoveOptions struct {
+	Overwrite bool
+}
+
 // HandleFileMove moves a file or directory from srcPath to destPath.
-// If overwrite is false and the destination exists, an error is returned.
-func HandleFileMove(srcPath, destPath string, overwrite bool) error {
+// If options.Overwrite is false and the destination exists, an error is
+// returned.
+func HandleFileMove(srcPath, destPath string, options FileMoveOptions) error {
 	resolvedSrc := resolvePath(srcPath)
 	resolvedDest := resolvePath(destPath)
 
-	if !overwrite {
+	if !options.Overwrite {
 		if _, err := os.Stat(resolvedDest); err == nil {
 			return &fileOpError{http.StatusConflict, fmt.Sprintf("file_move: destination already exists: %s", destPath)}
 		}
@@ -275,12 +307,17 @@ func HandleFileMove(srcPath, destPath string, overwrite bool) error {
 	return nil
 }
 
-// HandleFileMkdir creates a directory at path. If recursive is true,
+// FileMkdirOptions are the settings of HandleFileMkdir.
+type FileMkdirOptions struct {
+	Recursive bool
+}
+
+// HandleFileMkdir creates a directory at path. If options.Recursive is true,
 // intermediate directories are created as needed.
-func HandleFileMkdir(path string, recursive bool) error {
+func HandleFileMkdir(path string, options FileMkdirOptions) error {
 	resolved := resolvePath(path)
 
-	if recursive {
+	if options.Recursive {
 		if err := os.MkdirAll(resolved, 0o755); err != nil { //nolint:gosec // The daemon runs as the sandbox user and the client chooses the path; 0o755 is the usual mode of a directory.
 			return fmt.Errorf("file_mkdir mkdirall %s: %w", resolved, err)
 		}

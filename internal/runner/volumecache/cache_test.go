@@ -32,7 +32,7 @@ import (
 const token = "sig=secret-token"
 
 func testConfig(dir, dataDir string) Config {
-	return Config{Dir: dir, DataDir: dataDir, MaxBytes: 1 << 30, FetchTimeout: 10 * time.Second}
+	return Config{Dir: dir, DataDir: dataDir, MaxBytes: 1 << 30, FetchTimeout: 10 * time.Second} // 1 GiB
 }
 
 // newCache builds a cache with its own metrics on a disk with room to spare,
@@ -77,7 +77,7 @@ func newTestCache(t *testing.T, maxBytes int64) (*Cache, *metrics.RunnerRecorder
 
 // roomyDisk stands in for the disk under test, so tests do not depend on how
 // full the machine's disk is.
-func roomyDisk(string) (diskSpace, error) { return diskSpace{free: 1 << 40, total: 2 << 40}, nil }
+func roomyDisk(string) (diskSpace, error) { return diskSpace{free: 1 << 40, total: 2 << 40}, nil } // 1 TiB free, 2 TiB total
 
 func (c *Cache) setDisk(free, total int64) {
 	c.mu.Lock()
@@ -99,8 +99,8 @@ func keyFor(data []byte) Key {
 	return Key{Scope: "11111111-2222-4333-8444-555555555555", SHA256: hex.EncodeToString(sum[:]), Kind: volume.KindExt4}
 }
 
-// server serves data with a Content-Length, counting requests. With a gate,
-// each request waits for it to close.
+// server serves data with a Content-Length, counting requests. With a gate
+// (serveGated), each request waits for it to close.
 type server struct {
 	*httptest.Server
 	data []byte
@@ -108,12 +108,19 @@ type server struct {
 	gate chan struct{}
 }
 
-func serve(t *testing.T, data []byte, gated bool) *server {
+func serve(t *testing.T, data []byte) *server {
 	t.Helper()
-	srv := &server{data: data}
-	if gated {
-		srv.gate = make(chan struct{})
-	}
+	return startServer(t, &server{data: data})
+}
+
+func serveGated(t *testing.T, data []byte) *server {
+	t.Helper()
+	return startServer(t, &server{data: data, gate: make(chan struct{})})
+}
+
+func startServer(t *testing.T, srv *server) *server {
+	t.Helper()
+	data := srv.data
 	srv.Server = serveTLS(t, func(writer http.ResponseWriter, req *http.Request) {
 		srv.hits.Add(1)
 		if srv.gate != nil {
@@ -254,8 +261,8 @@ func dirNames(t *testing.T, dir string) []string {
 }
 
 func TestAcquireDownloadsVerifiesAndPins(t *testing.T) {
-	cache, rec := newTestCache(t, 1<<30)
-	srv := serve(t, randomBytes(t, 3*copyBuffer+123), false)
+	cache, rec := newTestCache(t, 1<<30) // 1 GiB
+	srv := serve(t, randomBytes(t, 3*copyBuffer+123))
 
 	path := srv.acquire(t, cache, "sandbox-a")
 	got, err := os.ReadFile(path)
@@ -292,8 +299,8 @@ func TestAcquireDownloadsVerifiesAndPins(t *testing.T) {
 
 // The same digest in another scope is another object, downloaded on its own.
 func TestAcquireKeepsScopesApart(t *testing.T) {
-	cache, _ := newTestCache(t, 1<<30)
-	srv := serve(t, randomBytes(t, 4096), false)
+	cache, _ := newTestCache(t, 1<<30) // 1 GiB
+	srv := serve(t, randomBytes(t, 4096))
 	shared := Key{Scope: volume.SharedScope, SHA256: keyFor(srv.data).SHA256, Kind: volume.KindExt4}
 
 	tenantPath := srv.acquire(t, cache, "sandbox-a")
@@ -307,8 +314,8 @@ func TestAcquireKeepsScopesApart(t *testing.T) {
 }
 
 func TestAcquireRejectsDigestMismatch(t *testing.T) {
-	cache, rec := newTestCache(t, 1<<30)
-	srv := serve(t, randomBytes(t, 8192), false)
+	cache, rec := newTestCache(t, 1<<30) // 1 GiB
+	srv := serve(t, randomBytes(t, 8192))
 
 	_, err := cache.Acquire(context.Background(), keyFor([]byte("something else")), srv.source(), "sandbox-a")
 	if err == nil || !strings.Contains(err.Error(), "sha256") {
@@ -353,7 +360,7 @@ func TestAcquireRejectsWrongSize(t *testing.T) {
 		{"body cut off", cutShort, len(data), "shorter"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cache, rec := newTestCache(t, 1<<30)
+			cache, rec := newTestCache(t, 1<<30) // 1 GiB
 			srv := serveTLS(t, tc.handler)
 
 			_, err := cache.Acquire(context.Background(), keyFor(data), Source{URL: srv.URL, Size: int64(tc.size)}, "sandbox-a")
@@ -387,7 +394,7 @@ func TestFailuresKeepSourceSecrets(t *testing.T) {
 	}
 	closed := httptest.NewTLSServer(http.NotFoundHandler())
 	closed.Close()
-	target := serve(t, []byte("x"), false)
+	target := serve(t, []byte("x"))
 
 	for _, tc := range []struct{ name, base, want string }{
 		{"forbidden", respond(func(writer http.ResponseWriter, _ *http.Request) {
@@ -399,7 +406,7 @@ func TestFailuresKeepSourceSecrets(t *testing.T) {
 		{"unparsable redirect", redirectTo("/elsewhere/%zz?" + token), "status 302"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cache, rec := newTestCache(t, 1<<30)
+			cache, rec := newTestCache(t, 1<<30) // 1 GiB
 			logs.Reset()
 			_, err := cache.Acquire(context.Background(), keyFor(target.data), Source{URL: tc.base + "/a?" + token, Size: 1}, "sandbox-a")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -420,8 +427,8 @@ func TestFailuresKeepSourceSecrets(t *testing.T) {
 }
 
 func TestAcquireRefusesSourceAndKey(t *testing.T) {
-	cache, rec := newTestCache(t, 1<<30)
-	srv := serve(t, randomBytes(t, 4096), false)
+	cache, rec := newTestCache(t, 1<<30) // 1 GiB
+	srv := serve(t, randomBytes(t, 4096))
 	good := keyFor(srv.data)
 	_, port, err := net.SplitHostPort(srv.Listener.Addr().String())
 	if err != nil {
@@ -494,7 +501,7 @@ func TestDownloadTimesOut(t *testing.T) {
 	cfg := testConfig(filepath.Join(root, "cache"), filepath.Join(root, "data"))
 	cfg.FetchTimeout = 100 * time.Millisecond
 	cache, rec := openCache(t, cfg)
-	srv := serve(t, []byte("x"), true)
+	srv := serveGated(t, []byte("x"))
 	defer srv.open()
 
 	if _, err := srv.fetch(cache, "sandbox-a"); err == nil {
@@ -507,8 +514,8 @@ func TestDownloadTimesOut(t *testing.T) {
 }
 
 func TestConcurrentAcquireDownloadsOnce(t *testing.T) {
-	cache, rec := newTestCache(t, 1<<30)
-	srv := serve(t, randomBytes(t, 64<<10), true)
+	cache, rec := newTestCache(t, 1<<30)         // 1 GiB
+	srv := serveGated(t, randomBytes(t, 64<<10)) // 64 KiB
 	key := keyFor(srv.data)
 
 	const acquirers = 8
@@ -539,8 +546,8 @@ func TestConcurrentAcquireDownloadsOnce(t *testing.T) {
 // The caller that started a download gives up; the download, and the caller
 // still waiting for it, carry on.
 func TestWaiterCancelDoesNotAbortDownload(t *testing.T) {
-	cache, rec := newTestCache(t, 1<<30)
-	srv := serve(t, randomBytes(t, 64<<10), true)
+	cache, rec := newTestCache(t, 1<<30)         // 1 GiB
+	srv := serveGated(t, randomBytes(t, 64<<10)) // 64 KiB
 	key := keyFor(srv.data)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -571,11 +578,11 @@ func TestWaiterCancelDoesNotAbortDownload(t *testing.T) {
 // never go, and when only they are left the fetch is refused like a full
 // runner.
 func TestBudgetEvictsLeastRecentlyUsed(t *testing.T) {
-	cache, rec := newTestCache(t, 1<<30)
+	cache, rec := newTestCache(t, 1<<30) // 1 GiB
 	servers := make([]*server, 4)
 	paths := make([]string, 3)
 	for index := range servers {
-		servers[index] = serve(t, randomBytes(t, 64<<10), false)
+		servers[index] = serve(t, randomBytes(t, 64<<10)) // 64 KiB
 	}
 	for index := range paths {
 		paths[index] = servers[index].acquire(t, cache, "sandbox-"+strconv.Itoa(index))
@@ -616,15 +623,15 @@ func TestBudgetEvictsLeastRecentlyUsed(t *testing.T) {
 // Room a download in progress has yet to fill is not offered again, in the
 // budget or on the disk. A download that exactly fits goes ahead.
 func TestDownloadsInProgressHoldTheirRoom(t *testing.T) {
-	const size, total = 64 << 10, 100 << 20
+	const size, total = 64 << 10, 100 << 20 // 64 KiB, 100 MiB
 	for name, limit := range map[string]func(*Cache){
 		"budget": func(cache *Cache) { cache.setMaxBytes(size) },
 		"disk":   func(cache *Cache) { cache.setDisk(total*runnerruntime.DiskFloorPercent/100+size, total) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			cache, rec := newTestCache(t, 1<<30)
+			cache, rec := newTestCache(t, 1<<30) // 1 GiB
 			limit(cache)
-			first, second := serve(t, randomBytes(t, size), true), serve(t, randomBytes(t, size), false)
+			first, second := serveGated(t, randomBytes(t, size)), serve(t, randomBytes(t, size))
 			done := first.fetchAsync(cache, "sandbox-a")
 			waitFor(t, "the first download to start", func() bool { return first.hits.Load() == 1 })
 			if used := cache.usedBytes(); used != size {
@@ -647,9 +654,9 @@ func TestDownloadsInProgressHoldTheirRoom(t *testing.T) {
 // unused objects, least recently used first and only as many as it needs, and
 // is refused like a full runner when that is not enough.
 func TestDownloadKeepsTheDiskFloor(t *testing.T) {
-	const size, total = 64 << 10, 100 << 20
-	cache, rec := newTestCache(t, 1<<30)
-	older, newer, fresh := serve(t, randomBytes(t, size), false), serve(t, randomBytes(t, size), false), serve(t, randomBytes(t, size), false)
+	const size, total = 64 << 10, 100 << 20 // 64 KiB, 100 MiB
+	cache, rec := newTestCache(t, 1<<30)    // 1 GiB
+	older, newer, fresh := serve(t, randomBytes(t, size)), serve(t, randomBytes(t, size)), serve(t, randomBytes(t, size))
 	olderPath := older.acquire(t, cache, "sandbox-a")
 	newerPath := newer.acquire(t, cache, "sandbox-b")
 	cache.setDisk(total*runnerruntime.DiskFloorPercent/100+size-1, total)
@@ -682,20 +689,20 @@ func TestDownloadKeepsTheDiskFloor(t *testing.T) {
 	if used := cache.usedBytes(); used != left {
 		t.Errorf("budget counts %d bytes, want the %d of the objects left", used, left)
 	}
-	if got := cache.DataDirReservation(); got != 1<<30-left {
+	if got := cache.DataDirReservation(); got != 1<<30-left { // 1 GiB minus left
 		t.Errorf("reservation = %d, want the budget less the %d bytes left", got, left)
 	}
 }
 
 // Creates leave free whatever of the budget the cache has not written yet.
 func TestDataDirReservation(t *testing.T) {
-	cache, _ := newTestCache(t, 1<<30)
-	if got := cache.DataDirReservation(); got != 1<<30 {
+	cache, _ := newTestCache(t, 1<<30)                   // 1 GiB
+	if got := cache.DataDirReservation(); got != 1<<30 { // 1 GiB
 		t.Fatalf("reservation of an empty cache = %d, want the whole 1 GiB budget", got)
 	}
-	serve(t, randomBytes(t, 64<<10), false).acquire(t, cache, "sandbox-a")
+	serve(t, randomBytes(t, 64<<10)).acquire(t, cache, "sandbox-a") // 64 KiB
 	cache.mu.Lock()
-	want := 1<<30 - cache.allocatedBytes
+	want := 1<<30 - cache.allocatedBytes // 1 GiB minus allocatedBytes
 	cache.mu.Unlock()
 	if got := cache.DataDirReservation(); got != want {
 		t.Errorf("reservation = %d, want the budget less what is on disk, %d", got, want)
@@ -703,7 +710,7 @@ func TestDataDirReservation(t *testing.T) {
 
 	// A download in progress has written little yet, so its share stays set
 	// aside.
-	gated := serve(t, randomBytes(t, 64<<10), true)
+	gated := serveGated(t, randomBytes(t, 64<<10)) // 64 KiB
 	done := gated.fetchAsync(cache, "sandbox-b")
 	waitFor(t, "the download to start", func() bool { return gated.hits.Load() == 1 })
 	if got := cache.DataDirReservation(); got != want {
@@ -752,7 +759,7 @@ func TestStatDiskReadsTheFilesystem(t *testing.T) {
 
 func TestAcquireRefusesObjectLargerThanTheCache(t *testing.T) {
 	cache, rec := newTestCache(t, 1024)
-	_, err := serve(t, randomBytes(t, 2048), false).fetch(cache, "sandbox-a")
+	_, err := serve(t, randomBytes(t, 2048)).fetch(cache, "sandbox-a")
 	if err == nil || errors.Is(err, runnerruntime.ErrCapacityExhausted) {
 		t.Fatalf("Acquire() error = %v, want a refusal no other runner would lift", err)
 	}
@@ -760,19 +767,19 @@ func TestAcquireRefusesObjectLargerThanTheCache(t *testing.T) {
 }
 
 func TestSparseWrite(t *testing.T) {
-	const size = 8 << 20
+	const size = 8 << 20 // 8 MiB
 	data := make([]byte, size)
 	copy(data, "header")
-	data[3<<20+5] = 1
-	for offset := 5 << 20; offset < 5<<20+3*sparseBlock; offset++ {
+	data[3<<20+5] = 1                                               // 3 MiB + 5 bytes
+	for offset := 5 << 20; offset < 5<<20+3*sparseBlock; offset++ { // 5 MiB up to 5 MiB + 3 sparse blocks
 		data[offset] = byte(offset)
 	}
 	// The last 2 MiB stay zero, so the file ends in a hole that only the
 	// final truncate creates.
 
-	cache, _ := newTestCache(t, 1<<30)
+	cache, _ := newTestCache(t, 1<<30) // 1 GiB
 	skipWithoutHoles(t, cache.config.Dir)
-	path := serve(t, data, false).acquire(t, cache, "sandbox-a")
+	path := serve(t, data).acquire(t, cache, "sandbox-a")
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -805,7 +812,7 @@ func skipWithoutHoles(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	defer os.Remove(probe.Name())
-	if _, err := probe.WriteAt([]byte{1}, 8<<20); err != nil {
+	if _, err := probe.WriteAt([]byte{1}, 8<<20); err != nil { // 8 MiB
 		t.Fatal(err)
 	}
 	if err := probe.Close(); err != nil {
@@ -815,14 +822,14 @@ func skipWithoutHoles(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if int64(info.Sys().(*syscall.Stat_t).Blocks)*512 >= 8<<20 {
+	if int64(info.Sys().(*syscall.Stat_t).Blocks)*512 >= 8<<20 { // 8 MiB
 		t.Skip("filesystem does not keep holes")
 	}
 }
 
 func TestReleaseIsIdempotent(t *testing.T) {
-	cache, _ := newTestCache(t, 1<<30)
-	srv := serve(t, randomBytes(t, 4096), false)
+	cache, _ := newTestCache(t, 1<<30) // 1 GiB
+	srv := serve(t, randomBytes(t, 4096))
 	key := keyFor(srv.data)
 
 	srv.acquire(t, cache, "sandbox-a")
@@ -954,7 +961,7 @@ func TestCacheDirWaitsForItsParent(t *testing.T) {
 	if _, err := os.Stat(parent); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("New() created the missing parent: %v", err)
 	}
-	srv := serve(t, randomBytes(t, 4096), false)
+	srv := serve(t, randomBytes(t, 4096))
 
 	if _, err := srv.fetch(cache, "sandbox-a"); err == nil {
 		t.Fatal("Acquire() without the parent succeeded")

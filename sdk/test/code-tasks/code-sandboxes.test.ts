@@ -11,6 +11,7 @@ import {
   createCodeSandbox,
   deleteCodeSandbox,
   deleteCodeSandboxByName,
+  deleteCodeSandboxGroup,
   deleteCodeTaskOutputs,
   downloadCodeTaskOutput,
   runCodeTask,
@@ -37,10 +38,10 @@ const sandbox = {
   name: "scope-1",
   created: true,
   state: "ready",
-  limits: { maxConcurrency: 1, memoryMb: 1024, idleTimeoutMs: 3600000 },
+  limits: { maxConcurrency: 1, memoryMb: 1024, idleTimeoutMs: 30000 },
 };
 
-type Answer = { status: number; body: unknown };
+type Answer = { status: number; body: unknown; headers?: Record<string, string> };
 
 /** A server that counts its requests and never answers them. */
 async function startSilentServer(): Promise<TestServer & { hits: () => number }> {
@@ -75,8 +76,8 @@ describe("createCodeSandbox", () => {
       req.on("data", (chunk) => (raw += chunk));
       req.on("end", () => {
         requests.push({ method: req.method, url: req.url, body: JSON.parse(raw) });
-        const { status, body } = answer(requests.length);
-        res.writeHead(status, { "Content-Type": "application/json" });
+        const { status, body, headers } = answer(requests.length);
+        res.writeHead(status, { "Content-Type": "application/json", ...headers });
         res.end(JSON.stringify(body));
       });
     });
@@ -88,6 +89,15 @@ describe("createCodeSandbox", () => {
 
     await expect(createCodeSandbox(http, options)).resolves.toEqual(sandbox);
     expect(requests).toEqual([{ method: "POST", url: "/code/sandboxes", body: options }]);
+  });
+
+  it("sends the group", async () => {
+    const http = await client(() => ({ status: 201, body: sandbox }));
+
+    await createCodeSandbox(http, { ...options, group: "abc:e:42" });
+    expect(requests).toEqual([
+      { method: "POST", url: "/code/sandboxes", body: { ...options, group: "abc:e:42" } },
+    ]);
   });
 
   it("repeats the create on a 503, since it is idempotent on the name", async () => {
@@ -115,6 +125,37 @@ describe("createCodeSandbox", () => {
       status: 409,
       reason: "sandbox_settings_mismatch",
     });
+    expect(requests).toHaveLength(1);
+  });
+
+  it("waits for Retry-After before retrying an idle sandbox create", async () => {
+    const http = await client((n) =>
+      n === 1
+        ? { status: 503, headers: { "Retry-After": "1" }, body: { error: "pending activity" } }
+        : { status: 201, body: sandbox },
+    );
+    const start = performance.now();
+    await expect(createCodeSandbox(http, options)).resolves.toEqual(sandbox);
+    expect(performance.now() - start).toBeGreaterThanOrEqual(990);
+    expect(requests).toHaveLength(2);
+  });
+
+  it("can abort the full Retry-After wait before another create", async () => {
+    const http = await client(() => ({
+      status: 503,
+      headers: { "Retry-After": "25" },
+      body: { error: "pending activity" },
+    }));
+    const controller = new AbortController();
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    const create = createCodeSandbox(http, { ...options, signal: controller.signal });
+    try {
+      await vi.waitFor(() => expect(timer).toHaveBeenCalledWith(expect.any(Function), 25_000));
+    } finally {
+      timer.mockRestore();
+      controller.abort();
+      await expect(create).rejects.toMatchObject({ status: 0 });
+    }
     expect(requests).toHaveLength(1);
   });
 
@@ -176,8 +217,8 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
   async function client(status: number): Promise<HttpClient> {
     server = await startTestServer((req, res) => {
       requests.push({ method: req.method, url: req.url });
-      if (status === 204) {
-        res.writeHead(204);
+      if (status === 204 || status === 202) {
+        res.writeHead(status);
         res.end();
         return;
       }
@@ -194,11 +235,33 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
     expect(requests).toEqual([{ method: "DELETE", url: `/code/sandboxes/${sandbox.id}` }]);
   });
 
+  it.each([0, 300])("deletes by id with a grace period of %d seconds", async (seconds) => {
+    const http = await client(seconds === 0 ? 204 : 202);
+
+    await expect(
+      deleteCodeSandbox(http, sandbox.id, { gracePeriodSeconds: seconds }),
+    ).resolves.toBeUndefined();
+    expect(requests).toEqual([
+      { method: "DELETE", url: `/code/sandboxes/${sandbox.id}?gracePeriodSeconds=${seconds}` },
+    ]);
+  });
+
   it("deletes by name and encodes the name", async () => {
     const http = await client(204);
 
     await expect(deleteCodeSandboxByName(http, "wf:1")).resolves.toBeUndefined();
     expect(requests).toEqual([{ method: "DELETE", url: "/code/sandboxes/names/wf%3A1" }]);
+  });
+
+  it.each([0, 300])("deletes by name with a grace period of %d seconds", async (seconds) => {
+    const http = await client(seconds === 0 ? 204 : 202);
+
+    await expect(
+      deleteCodeSandboxByName(http, "wf:1", { gracePeriodSeconds: seconds }),
+    ).resolves.toBeUndefined();
+    expect(requests).toEqual([
+      { method: "DELETE", url: `/code/sandboxes/names/wf%3A1?gracePeriodSeconds=${seconds}` },
+    ]);
   });
 
   it("sends an uppercase sandbox ID in lowercase", async () => {
@@ -221,14 +284,26 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
     const http = await client(404);
 
     await expect(deleteCodeSandbox(http, sandbox.id)).resolves.toBeUndefined();
+    await expect(
+      deleteCodeSandbox(http, sandbox.id, { gracePeriodSeconds: 300 }),
+    ).resolves.toBeUndefined();
     await expect(deleteCodeSandboxByName(http, "scope-1")).resolves.toBeUndefined();
+    await expect(
+      deleteCodeSandboxByName(http, "scope-1", { gracePeriodSeconds: 300 }),
+    ).resolves.toBeUndefined();
   });
 
   it("throws on other errors", async () => {
     const http = await client(502);
 
     await expect(deleteCodeSandbox(http, sandbox.id)).rejects.toMatchObject({ status: 502 });
+    await expect(
+      deleteCodeSandbox(http, sandbox.id, { gracePeriodSeconds: 300 }),
+    ).rejects.toMatchObject({ status: 502 });
     await expect(deleteCodeSandboxByName(http, "scope-1")).rejects.toMatchObject({ status: 502 });
+    await expect(
+      deleteCodeSandboxByName(http, "scope-1", { gracePeriodSeconds: 300 }),
+    ).rejects.toMatchObject({ status: 502 });
   });
 
   it.each([
@@ -244,6 +319,93 @@ describe("deleteCodeSandbox and deleteCodeSandboxByName", () => {
 
     await expect(del(http)).rejects.toBeInstanceOf(RequestTimeoutError);
     expect(silent.hits()).toBe(1);
+  });
+});
+
+describe("deleteCodeSandboxGroup", () => {
+  let server: TestServer | undefined;
+  let requests: { method?: string; url?: string }[] = [];
+
+  afterEach(async () => {
+    await server?.close();
+    server = undefined;
+    requests = [];
+  });
+
+  /** Answers each attempt (1-based) with the status `statusOf(attempt)`. */
+  async function client(statusOf: (attempt: number) => number): Promise<HttpClient> {
+    server = await startTestServer((request, response) => {
+      requests.push({ method: request.method, url: request.url });
+      const status = statusOf(requests.length);
+      if (status === 204 || status === 202) {
+        response.writeHead(status);
+        response.end();
+        return;
+      }
+      response.writeHead(status, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: "failed", code: status }));
+    });
+    return new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
+  }
+
+  it("deletes the group with no query when it has no grace period", async () => {
+    const http = await client(() => 204);
+
+    await expect(deleteCodeSandboxGroup(http, "abc:e:42")).resolves.toBeUndefined();
+    expect(requests).toEqual([{ method: "DELETE", url: "/code/sandbox-groups/abc%3Ae%3A42" }]);
+  });
+
+  it.each([0, 300, 1800])("sends a grace period of %d seconds", async (gracePeriodSeconds) => {
+    const http = await client(() => (gracePeriodSeconds === 0 ? 204 : 202));
+
+    await expect(
+      deleteCodeSandboxGroup(http, "abc:e:42", { gracePeriodSeconds }),
+    ).resolves.toBeUndefined();
+    expect(requests).toEqual([
+      {
+        method: "DELETE",
+        url: `/code/sandbox-groups/abc%3Ae%3A42?gracePeriodSeconds=${gracePeriodSeconds}`,
+      },
+    ]);
+  });
+
+  it("repeats the delete on a 503, since a repeated delete is safe", async () => {
+    const http = await client((attempt) => (attempt === 1 ? 503 : 202));
+
+    await expect(
+      deleteCodeSandboxGroup(http, "abc:e:42", { gracePeriodSeconds: 300 }),
+    ).resolves.toBeUndefined();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("sends the grace period as it is and throws the error of the service that refuses it", async () => {
+    const http = await client(() => 400);
+
+    const error: unknown = await deleteCodeSandboxGroup(http, "abc:e:42", {
+      gracePeriodSeconds: 1.5,
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SandboxServiceError);
+    expect(error).toMatchObject({ status: 400, message: "failed" });
+    expect(requests).toEqual([
+      { method: "DELETE", url: "/code/sandbox-groups/abc%3Ae%3A42?gracePeriodSeconds=1.5" },
+    ]);
+  });
+
+  it("throws on a 404, which only a service without the route answers", async () => {
+    const http = await client(() => 404);
+
+    await expect(deleteCodeSandboxGroup(http, "abc:e:42")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("fails after the request timeout when the service does not answer", async () => {
+    const silent = await startSilentServer();
+    server = silent;
+    const http = new HttpClient(silent.baseUrl, "key", { attempts: 1, baseDelayMs: 0 }, 30);
+
+    await expect(deleteCodeSandboxGroup(http, "abc:e:42")).rejects.toBeInstanceOf(
+      RequestTimeoutError,
+    );
+    expect(silent.hits()).toBe(2);
   });
 });
 

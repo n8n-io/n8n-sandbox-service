@@ -1,3 +1,6 @@
+// Define the status record that the builder leaves on the status drive, and
+// parse it.
+
 package volumebuild
 
 import (

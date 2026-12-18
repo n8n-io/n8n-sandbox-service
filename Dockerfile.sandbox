@@ -36,6 +36,9 @@ ARG NODE_ARM64_SHA256=99064162db575e6a4cf77a6c34ea278b41d535808078766ec6ebd83391
 # e2fsprogs is in the base image already. It is listed because the daemon's
 # volume build mode runs /sbin/mke2fs and /sbin/e2fsck.
 #
+# jq, zip, unzip, file, tree and poppler-utils (pdftotext) are here because the
+# n8n Assistant uses them on tool results and binary files.
+#
 # tini is the init of the image (PID 1). It reaps orphaned processes, which
 # would otherwise stay as zombies and use up the pids limit.
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -46,10 +49,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     e2fsprogs \
+    file \
+    jq \
+    poppler-utils \
     ripgrep \
     tini \
+    tree \
+    unzip \
     wget \
     xz-utils \
+    zip \
     && arch="${TARGETARCH}" \
     && if [ -z "$arch" ]; then \
          case "$(uname -m)" in \
@@ -92,7 +101,8 @@ WORKDIR /home/user
 #
 # ensurepip seeds pip 23.0.1, which builds an sdist the legacy setup.py way,
 # and an outdated setuptools 66.1.1. The venv gets both at the versions pinned
-# and hashed in sandbox-venv/requirements.txt instead.
+# and hashed in sandbox-venv/requirements.txt instead. That file also pins the
+# Python libraries the Assistant uses on Office, PDF and image files.
 # --only-binary refuses the sdist, which would run code to build.
 COPY --chown=1000:1000 sandbox-venv/requirements.txt /tmp/pip-requirements.txt
 RUN python3 -m venv venv \

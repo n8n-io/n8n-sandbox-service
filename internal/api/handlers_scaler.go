@@ -1,3 +1,6 @@
+// Serve the admin route that forwards a request for the scaler policy to the
+// scaler service.
+
 package api
 
 import (
@@ -15,7 +18,7 @@ import (
 const scalerForwardTimeout = 5 * time.Second
 
 // scalerMaxBodyBytes caps the relayed policy body. The real one is well under 1 KiB.
-const scalerMaxBodyBytes = 1 << 20
+const scalerMaxBodyBytes = 1 << 20 // 1 MiB
 
 // handleGetScaler forwards to cfg.ScalerURL + "/policy". On a 200 it relays the
 // body and Content-Type; any other outcome is reported as 503.

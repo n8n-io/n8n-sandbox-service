@@ -60,7 +60,7 @@ dataPlane:
 runner:
   isolation: sysbox
   config:
-    # Required: sandboxes per runner. See the chart README "Runner Capacity".
+    # Set this yourself: sandboxes per runner (the chart default of 1000 is a placeholder). See the chart README "Runner Capacity".
     capacityTotal: "50"
   sysbox:
     runtime:
@@ -103,7 +103,7 @@ Setting a default selector key to `null` removes it from the rendered pod select
 Check that the API is healthy:
 
 ```bash
-kubectl port-forward deploy/sandbox-n8n-sandbox-service-api 8080:8080
+kubectl port-forward deploy/<release>-n8n-sandbox-service-api 8080:8080
 curl http://localhost:8080/healthz
 ```
 

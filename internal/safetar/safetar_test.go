@@ -177,15 +177,16 @@ func readString(t *testing.T, path string) string {
 	return string(data)
 }
 
-// umasked is perm less this process's umask.
-func umasked(t *testing.T, perm os.FileMode, dir bool) os.FileMode {
+// umasked is the permissions of mode less this process's umask. A mode with
+// os.ModeDir is a directory.
+func umasked(t *testing.T, mode os.FileMode) os.FileMode {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "reference")
 	var err error
-	if dir {
-		err = os.Mkdir(path, perm)
+	if mode.IsDir() {
+		err = os.Mkdir(path, mode.Perm())
 	} else {
-		err = os.WriteFile(path, nil, perm)
+		err = os.WriteFile(path, nil, mode.Perm())
 	}
 	if err != nil {
 		t.Fatalf("create reference: %v", err)
@@ -252,7 +253,7 @@ func TestExtractWritesFiles(t *testing.T) {
 			if err != nil || !fi.IsDir() {
 				t.Fatalf("empty directory not created: %v", err)
 			}
-			if want := umasked(t, 0o755, true); fi.Mode().Perm() != want {
+			if want := umasked(t, 0o755|os.ModeDir); fi.Mode().Perm() != want {
 				t.Fatalf("archive directory mode was applied: got %v, want %v", fi.Mode().Perm(), want)
 			}
 		})
@@ -355,7 +356,7 @@ func TestRefusals(t *testing.T) {
 		},
 		{
 			name:  "sparse file",
-			body:  func(t *testing.T, _ string) []byte { return sparseTar(t, "outside.txt", 1<<30) },
+			body:  func(t *testing.T, _ string) []byte { return sparseTar(t, "outside.txt", 1<<30) }, // 1 GiB
 			want:  ErrInvalid,
 			entry: "outside.txt",
 		},
@@ -511,8 +512,8 @@ func TestRefusals(t *testing.T) {
 		{
 			// Reading the missing content would fail with ErrInvalid instead.
 			name:   "size past MaxBytes, content missing",
-			policy: Policy{MaxBytes: 1 << 20},
-			body:   func(t *testing.T, _ string) []byte { return claimTar(t, 1<<40) },
+			policy: Policy{MaxBytes: 1 << 20},                                         // 1 MiB
+			body:   func(t *testing.T, _ string) []byte { return claimTar(t, 1<<40) }, // 1 TiB
 			want:   ErrTooLarge,
 			entry:  "outside.txt",
 		},
@@ -658,9 +659,9 @@ func TestExecBit(t *testing.T) {
 			}
 
 			for name, mode := range modes {
-				want := umasked(t, 0o644, false)
+				want := umasked(t, 0o644)
 				if keep && mode&0o111 != 0 {
-					want = umasked(t, 0o755, false)
+					want = umasked(t, 0o755)
 				}
 				fi, err := os.Stat(filepath.Join(target, name))
 				if err != nil {
@@ -781,14 +782,14 @@ func TestMaxDecompressedBytes(t *testing.T) {
 		t.Fatalf("data after the end: counted %d bytes, %v; want %d", stats.DecompressedBytes, err, size+4096)
 	}
 
-	big := strings.Repeat("x", 512<<10)
+	big := strings.Repeat("x", 512<<10) // 512 KiB
 	for name, body := range map[string][]byte{
-		"data after the end": gzipped(t, append(bytes.Clone(plain), make([]byte, 16<<20)...)),
+		"data after the end": gzipped(t, append(bytes.Clone(plain), make([]byte, 16<<20)...)), // 16 MiB
 		"pax header":         gzipped(t, buildTar(t, tarEntry{hdr: tar.Header{Name: "a.txt", Typeflag: tar.TypeReg, PAXRecords: map[string]string{"comment": big}}})),
 		"file content":       gzipped(t, buildTar(t, tarFile("a.txt", big))),
 	} {
 		_, target := newTarget(t)
-		_, err := unpackBoth(t, target, body, Policy{MaxEntries: 1, MaxDecompressedBytes: 64 << 10})
+		_, err := unpackBoth(t, target, body, Policy{MaxEntries: 1, MaxDecompressedBytes: 64 << 10}) // 64 KiB
 		if !errors.Is(err, ErrTooLarge) || errors.Is(err, ErrInvalid) {
 			t.Fatalf("%s: expected %v, got %v", name, ErrTooLarge, err)
 		}
@@ -937,13 +938,13 @@ func TestPolicyChecks(t *testing.T) {
 }
 
 func TestMaxBytesRefusesExpandingGzip(t *testing.T) {
-	body := gzipped(t, buildTar(t, tarFile("a.txt", "abc"), tarFile("bomb", strings.Repeat("\x00", 16<<20))))
-	if len(body) > 64<<10 {
+	body := gzipped(t, buildTar(t, tarFile("a.txt", "abc"), tarFile("bomb", strings.Repeat("\x00", 16<<20)))) // 16 MiB
+	if len(body) > 64<<10 {                                                                                   // 64 KiB
 		t.Fatalf("test archive should be small, got %d bytes", len(body))
 	}
 	_, target := newTarget(t)
 
-	stats, err := unpackBoth(t, target, body, Policy{MaxBytes: 1 << 20})
+	stats, err := unpackBoth(t, target, body, Policy{MaxBytes: 1 << 20}) // 1 MiB
 	var entryErr *EntryError
 	if !errors.Is(err, ErrTooLarge) || !errors.As(err, &entryErr) || entryErr.Name != "bomb" {
 		t.Fatalf("expected the expanding entry to be refused, got %v", err)

@@ -1,3 +1,6 @@
+// Hold the SQL that creates and upgrades the SQLite tables of sandboxes,
+// tenants and tenant API keys.
+
 package store
 
 const sqliteSchema = `
@@ -44,12 +47,27 @@ const sqliteAddMaxAgeMsCol = `ALTER TABLE sandboxes ADD COLUMN max_age_ms INTEGE
 
 const sqliteAddDrainingSinceCol = `ALTER TABLE sandboxes ADD COLUMN draining_since INTEGER NOT NULL DEFAULT 0`
 
+const sqliteAddDrainDeadlineCol = `ALTER TABLE sandboxes ADD COLUMN drain_deadline INTEGER NOT NULL DEFAULT 0`
+
 const sqliteAddVolumesCol = `ALTER TABLE sandboxes ADD COLUMN volumes TEXT NOT NULL DEFAULT '' CHECK (volumes = '' OR (json_valid(volumes) AND json_type(volumes) = 'array'))`
+
+// GROUP is a reserved word in SQL, so the column is group_key.
+const sqliteAddGroupKeyCol = `ALTER TABLE sandboxes ADD COLUMN group_key TEXT NOT NULL DEFAULT '' CHECK (length(group_key) <= 128)`
 
 // A name points to at most one code sandbox per tenant that is not draining.
 // Runs after the column migrations: an existing table gains the columns there.
 const sqliteSandboxCodeNameIndex = `CREATE UNIQUE INDEX IF NOT EXISTS ` + codeNameIndex + `
 	ON sandboxes (tenant_id, name) WHERE kind = 'code' AND draining_since = 0`
+
+// General sandboxes have no group, so the index leaves them out. Runs after
+// the column migrations, where an existing table gains the columns.
+const sqliteSandboxGroupIndex = `CREATE INDEX IF NOT EXISTS sandboxes_group_idx
+	ON sandboxes (tenant_id, group_key) WHERE kind = 'code'`
+
+// Few sandboxes are draining, so the index leaves the others out. Runs after
+// the column migrations, where an existing table gains the column.
+const sqliteSandboxDrainDeadlineIndex = `CREATE INDEX IF NOT EXISTS sandboxes_drain_deadline_idx
+	ON sandboxes (drain_deadline) WHERE drain_deadline <> 0`
 
 // Backfill legacy empty tenant_id to the admin sentinel.
 const sqliteBackfillAdminTenantID = `UPDATE sandboxes SET tenant_id = '__admin__' WHERE tenant_id = ''`

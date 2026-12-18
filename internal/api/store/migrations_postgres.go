@@ -1,3 +1,6 @@
+// Hold the SQL that creates and upgrades the Postgres tables of sandboxes,
+// runners, tenants and tenant API keys.
+
 package store
 
 const postgresSchema = `
@@ -18,10 +21,12 @@ CREATE TABLE IF NOT EXISTS sandboxes (
 	egress                    TEXT NOT NULL DEFAULT 'public',
 	kind                      VARCHAR(32) NOT NULL DEFAULT 'general' CONSTRAINT sandboxes_kind_check CHECK (kind IN ('general', 'code')),
 	name                      VARCHAR(128) NOT NULL DEFAULT '',
+	group_key                 VARCHAR(128) NOT NULL DEFAULT '',
 	options_hash              VARCHAR(512) NOT NULL DEFAULT '',
 	idle_timeout_ms           BIGINT NOT NULL DEFAULT 0,
 	max_age_ms                BIGINT NOT NULL DEFAULT 0,
 	draining_since            BIGINT NOT NULL DEFAULT 0,
+	drain_deadline            BIGINT NOT NULL DEFAULT 0,
 	volumes                   JSONB NOT NULL DEFAULT '[]'::jsonb CONSTRAINT sandboxes_volumes_array_check CHECK (jsonb_typeof(volumes) = 'array')
 );
 CREATE INDEX IF NOT EXISTS sandboxes_idle_reap_idx
@@ -77,26 +82,38 @@ const postgresAddEgressCol = `ALTER TABLE sandboxes ADD COLUMN IF NOT EXISTS egr
 const postgresAddCodeSandboxCols = `ALTER TABLE sandboxes
 	ADD COLUMN IF NOT EXISTS kind VARCHAR(32) NOT NULL DEFAULT 'general' CONSTRAINT sandboxes_kind_check CHECK (kind IN ('general', 'code')),
 	ADD COLUMN IF NOT EXISTS name VARCHAR(128) NOT NULL DEFAULT '',
+	ADD COLUMN IF NOT EXISTS group_key VARCHAR(128) NOT NULL DEFAULT '',
 	ADD COLUMN IF NOT EXISTS options_hash VARCHAR(512) NOT NULL DEFAULT '',
 	ADD COLUMN IF NOT EXISTS idle_timeout_ms BIGINT NOT NULL DEFAULT 0,
 	ADD COLUMN IF NOT EXISTS max_age_ms BIGINT NOT NULL DEFAULT 0,
 	ADD COLUMN IF NOT EXISTS draining_since BIGINT NOT NULL DEFAULT 0,
+	ADD COLUMN IF NOT EXISTS drain_deadline BIGINT NOT NULL DEFAULT 0,
 	ADD COLUMN IF NOT EXISTS volumes JSONB NOT NULL DEFAULT '[]'::jsonb CONSTRAINT sandboxes_volumes_array_check CHECK (jsonb_typeof(volumes) = 'array')`
 
 // Runs after postgresAddCodeSandboxCols, so existing tables get the comments too.
 const postgresCommentCodeSandboxCols = `
 COMMENT ON COLUMN sandboxes.kind IS 'Sandbox kind: general or code';
 COMMENT ON COLUMN sandboxes.name IS 'Code sandboxes: name chosen by the client. Unique per tenant among code sandboxes that are not draining';
+COMMENT ON COLUMN sandboxes.group_key IS 'Code sandboxes: group chosen by the client. Empty for none';
 COMMENT ON COLUMN sandboxes.options_hash IS 'Code sandboxes: hash of the options the sandbox was created with';
 COMMENT ON COLUMN sandboxes.idle_timeout_ms IS 'Code sandboxes: delete after this many milliseconds without activity. 0 = not set';
 COMMENT ON COLUMN sandboxes.max_age_ms IS 'Code sandboxes: drain this many milliseconds after creation. 0 = not set';
 COMMENT ON COLUMN sandboxes.draining_since IS 'Unix seconds when the sandbox started draining. 0 = not draining';
+COMMENT ON COLUMN sandboxes.drain_deadline IS 'Unix seconds from which the service deletes the draining sandbox. 0 = not draining';
 COMMENT ON COLUMN sandboxes.volumes IS 'JSON array of the volumes the create asked for and whether the sandbox has each. [] for none';
 `
 
 // A name points to at most one code sandbox per tenant that is not draining.
 const postgresSandboxCodeNameIndex = `CREATE UNIQUE INDEX IF NOT EXISTS ` + codeNameIndex + `
 	ON sandboxes (tenant_id, name) WHERE kind = 'code' AND draining_since = 0`
+
+// General sandboxes have no group, so the index leaves them out.
+const postgresSandboxGroupIndex = `CREATE INDEX IF NOT EXISTS sandboxes_group_idx
+	ON sandboxes (tenant_id, group_key) WHERE kind = 'code'`
+
+// Few sandboxes are draining, so the index leaves the others out.
+const postgresSandboxDrainDeadlineIndex = `CREATE INDEX IF NOT EXISTS sandboxes_drain_deadline_idx
+	ON sandboxes (drain_deadline) WHERE drain_deadline <> 0`
 
 // One statement, so the ACCESS EXCLUSIVE lock is taken once per startup.
 // cordoned_by and cordoned_at: who cordoned the runner through the API (admin

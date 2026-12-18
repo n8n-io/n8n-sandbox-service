@@ -108,7 +108,8 @@ func startWorker(cfg Config, startupTimeout time.Duration) (*worker, error) {
 	return runtimeWorker, nil
 }
 
-// kill releases pending result waiters and signals the runtime's process group once.
+// kill stops the worker once: it kills the runtime's process group and bounds the
+// drain of the control socket. releaseExecutions releases the result waiters after exit.
 func (w *worker) kill() {
 	w.stopOnce.Do(func() {
 		w.mu.Lock()

@@ -1,3 +1,6 @@
+// Limit how many requests each sandbox can have in progress at the same time,
+// on the routes it wraps. Execution and task deletes have a cap of their own.
+
 package runner
 
 import (

@@ -301,7 +301,7 @@ func TestBuildVolumeHoldsTheCallerToTheProtocol(t *testing.T) {
 		"a header without tar bytes":   {[]*pb.BuildVolumeRequest{buildHeader(0, 1, 0)}, 0},
 		"a header without entries":     {[]*pb.BuildVolumeRequest{buildHeader(5, 0, 5), tarChunk("hello")}, 0},
 		"a negative content size":      {[]*pb.BuildVolumeRequest{buildHeader(5, 1, -1), tarChunk("hello")}, 0},
-		"a header beyond the bounds":   {[]*pb.BuildVolumeRequest{buildHeader(1<<40+1, 1, 0)}, 0},
+		"a header beyond the bounds":   {[]*pb.BuildVolumeRequest{buildHeader(1<<40+1, 1, 0)}, 0}, // 1 TiB + 1 byte
 		"no decompressed length":       {[]*pb.BuildVolumeRequest{headerOf(&pb.BuildVolumeHeader{TarBytes: 5, Entries: 1, ContentBytes: 5}), tarChunk("hello")}, 0},
 		"a second header":              {[]*pb.BuildVolumeRequest{buildHeader(5, 1, 5), tarChunk("he"), buildHeader(5, 1, 5)}, 1},
 		"an empty message in the tar":  {[]*pb.BuildVolumeRequest{buildHeader(5, 1, 5), tarChunk("he"), {}}, 1},

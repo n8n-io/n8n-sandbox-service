@@ -1,3 +1,7 @@
+// Drop the daemon from root to the sandbox user when it runs as root. Also run
+// each command the daemon starts in its own process group, and as the sandbox
+// user when the daemon is root.
+
 package daemon
 
 import (

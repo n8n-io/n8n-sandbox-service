@@ -1,3 +1,7 @@
+// Turn a panic in a handler into a 500 response when the response has not
+// started yet. Abort the connection when the response has started, and pass on
+// http.ErrAbortHandler.
+
 package api
 
 import (

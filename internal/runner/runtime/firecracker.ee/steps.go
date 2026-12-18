@@ -1,3 +1,7 @@
+// Time the steps of a runtime operation such as a create or a wake. Report the
+// durations to the step metric when the operation has a recorder, and to the
+// log event of the operation.
+
 package firecracker
 
 import (

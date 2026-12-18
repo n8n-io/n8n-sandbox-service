@@ -9,6 +9,7 @@ import type {
   CodeTaskEvent,
   CodeTaskEventType,
   CreateCodeSandboxOptions,
+  DeleteCodeSandboxOptions,
   RunCodeTaskOptions,
 } from "./types";
 
@@ -33,34 +34,45 @@ export async function createCodeSandbox(
     signal,
     // Idempotent on the name: a repeated create returns the same sandbox.
     retry: "always",
+    // Allow two minutes of activity lag plus the deletion buffer, but bound bad headers.
+    maxRetryAfterMs: 180_000,
   });
 }
 
 /**
- * Deletes a code sandbox and stops all its tasks. Treats 404 as success so retries
- * after a dropped 204 stay idempotent.
+ * Deletes a code sandbox and stops all its tasks, at once or after a grace
+ * period. Treats 404 as success so retries after a dropped answer stay
+ * idempotent.
  */
 export async function deleteCodeSandbox(
   http: HttpClient,
   id: string,
-  options: RequestOptions = {},
+  options: DeleteCodeSandboxOptions = {},
 ): Promise<void> {
-  await deleteIgnoringNotFound(http, codeSandboxPath(id), options.signal);
+  await deleteIgnoringNotFound(
+    http,
+    codeSandboxPath(id),
+    options.signal,
+    gracePeriodParams(options.gracePeriodSeconds),
+  );
 }
 
 /**
- * Deletes all code sandboxes of `name`, draining ones too, and stops all their tasks.
- * Treats 404 as success so retries after a dropped 204 stay idempotent.
+ * Deletes all code sandboxes of `name`, draining ones too, and stops all their
+ * tasks. With a grace period above 0, makes the sandbox that holds the name
+ * draining. Treats 404 as success so retries after a dropped answer stay
+ * idempotent.
  */
 export async function deleteCodeSandboxByName(
   http: HttpClient,
   name: string,
-  options: RequestOptions = {},
+  options: DeleteCodeSandboxOptions = {},
 ): Promise<void> {
   await deleteIgnoringNotFound(
     http,
     `/code/sandboxes/names/${encodeURIComponent(name)}`,
     options.signal,
+    gracePeriodParams(options.gracePeriodSeconds),
   );
 }
 
@@ -68,13 +80,34 @@ async function deleteIgnoringNotFound(
   http: HttpClient,
   path: string,
   signal: AbortSignal | undefined,
+  params: Record<string, string> = {},
 ): Promise<void> {
   try {
-    await http.requestVoid("DELETE", path, { signal });
+    await http.requestVoid("DELETE", path, { params, signal });
   } catch (err) {
     if (err instanceof SandboxServiceError && err.status === 404) return;
     throw err;
   }
+}
+
+/**
+ * Deletes all code sandboxes of `group`. Resolves when the service deleted them
+ * or, with a grace period above 0, when it accepted the delete.
+ */
+export async function deleteCodeSandboxGroup(
+  http: HttpClient,
+  group: string,
+  options: DeleteCodeSandboxOptions = {},
+): Promise<void> {
+  await http.requestVoid("DELETE", `/code/sandbox-groups/${encodeURIComponent(group)}`, {
+    params: gracePeriodParams(options.gracePeriodSeconds),
+    signal: options.signal,
+  });
+}
+
+/** Returns the query parameters of a delete. No grace period gives no parameter. */
+function gracePeriodParams(gracePeriodSeconds: number | undefined): Record<string, string> {
+  return gracePeriodSeconds === undefined ? {} : { gracePeriodSeconds: String(gracePeriodSeconds) };
 }
 
 /**

@@ -667,7 +667,7 @@ func TestLocalConcurrentPutsFromTwoStoresCommitOnce(t *testing.T) {
 	}
 	ctx := context.Background()
 	const writers = 8
-	const size = 1 << 20
+	const size = 1 << 20 // 1 MiB
 	payloads := make([][]byte, writers)
 	for index := range payloads {
 		payloads[index] = bytes.Repeat([]byte{byte('a' + index)}, size)

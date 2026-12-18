@@ -1,3 +1,7 @@
+// Hold the create route of code sandboxes. Validate the request, make
+// concurrent creates of the same tenant and name on one pod run one at a time,
+// get the runtime volume and place the sandbox on a runner.
+
 package api
 
 import (
@@ -69,6 +73,7 @@ var (
 
 type createCodeSandboxRequest struct {
 	Name           string `json:"name"`
+	Group          string `json:"group"`
 	Runtime        string `json:"runtime"`
 	RuntimeVersion string `json:"runtimeVersion"`
 	MaxConcurrency int    `json:"maxConcurrency"`
@@ -83,10 +88,23 @@ func isValidCodeName(name string) bool {
 	return codeNameRegex.MatchString(name) && strings.Trim(name, ".") != ""
 }
 
+// isValidCodeGroup reports whether group can group code sandboxes. A group
+// follows the rule of a name.
+func isValidCodeGroup(group string) bool {
+	return isValidCodeName(group)
+}
+
+// hasGroup reports whether req puts the sandbox in a group.
+func (req *createCodeSandboxRequest) hasGroup() bool {
+	return req.Group != ""
+}
+
 func (req *createCodeSandboxRequest) validate() error {
 	switch {
 	case !isValidCodeName(req.Name):
 		return errors.New("invalid name: 1 to 128 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-', not only dots")
+	case req.hasGroup() && !isValidCodeGroup(req.Group):
+		return errors.New("invalid group: 1 to 128 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-', not only dots")
 	case req.Runtime != codeRuntimeJS && req.Runtime != codeRuntimePython:
 		return fmt.Errorf("invalid runtime: must be %q or %q", codeRuntimeJS, codeRuntimePython)
 	case !codeRuntimeVersionRegex.MatchString(req.RuntimeVersion):
@@ -118,8 +136,9 @@ func (req *createCodeSandboxRequest) checkMaximums(cfg *config.APIConfig) error 
 }
 
 // codeSandboxSettings are the request fields a code sandbox is created with,
-// all but the name. Creates of one name get the current sandbox only when
-// these are equal.
+// all but the name and the group. Creates of one name get the current sandbox
+// only when these are equal. The group is left out so that a client that
+// starts to send groups still gets the sandboxes it created without one.
 type codeSandboxSettings struct {
 	Runtime        string `json:"runtime"`
 	RuntimeVersion string `json:"runtimeVersion"`
@@ -161,13 +180,12 @@ type codeSandboxLimits struct {
 }
 
 // appliedLimits returns the limits a sandbox with req's settings runs with.
-// The service does not apply maxConcurrency and idleTimeoutMs yet: the daemon
-// keeps its default lanes, and the idle window is the one of cfg.
+// The daemon still uses its default lanes.
 func (req *createCodeSandboxRequest) appliedLimits(cfg *config.APIConfig) codeSandboxLimits {
 	return codeSandboxLimits{
 		MaxConcurrency: codetask.DefaultSandboxConcurrency,
 		MemoryMb:       req.MemoryMb,
-		IdleTimeoutMs:  ephemeralIdleWindow(cfg).Milliseconds(),
+		IdleTimeoutMs:  codeIdleWindow(cfg, req.IdleTimeoutMs).Milliseconds(),
 	}
 }
 
@@ -397,8 +415,12 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 	if existing != nil {
 		// Past its idle window the sandbox is as good as gone, and its name
 		// would keep pointing to it until the sweeper ran.
-		if err := deleteIdleCodeSandbox(ctx, sandboxStore, reg, cfg, existing); err != nil {
+		refreshed, err := deleteIdleCodeSandbox(ctx, sandboxStore, reg, cfg, mrec, existing)
+		if err != nil {
 			return nil, err
+		}
+		if refreshed != nil {
+			return &codeCreateResult{rec: refreshed}, nil
 		}
 	}
 
@@ -494,6 +516,7 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 		Kind:                  store.KindCode,
 		Volumes:               string(volumesJSON),
 		Name:                  req.Name,
+		Group:                 req.Group,
 		OptionsHash:           hash,
 		IdleTimeoutMs:         req.IdleTimeoutMs,
 		MaxAgeMs:              req.MaxAgeMs,
@@ -550,18 +573,35 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 	return &codeCreateResult{rec: record, created: true}, nil
 }
 
-// deleteIdleCodeSandbox deletes found, a code sandbox past its idle window,
-// unless it has been deleted or become active since.
-func deleteIdleCodeSandbox(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, found *store.SandboxRecord) error {
+// deleteIdleCodeSandbox returns the sandbox if it became active while waiting
+// for the lock. Otherwise it deletes it once pending writes have had time to land.
+func deleteIdleCodeSandbox(ctx context.Context, sandboxStore codeSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, found *store.SandboxRecord) (*store.SandboxRecord, error) {
 	ctx, cancel := context.WithTimeout(ctx, runnerCreateBudget)
 	defer cancel()
-	_, err := deleteCodeSandbox(ctx, sandboxStore, reg, cfg, found.ID, func(rec *store.SandboxRecord) bool {
-		return rec.TenantID == found.TenantID && rec.Name == found.Name &&
-			isPastIdleDeleteWindow(rec, cfg, time.Now().Unix())
+	var refreshed *store.SandboxRecord
+	var retryAfter int64
+	deleted, err := deleteCodeSandbox(ctx, sandboxStore, reg, cfg, found.ID, func(rec *store.SandboxRecord) bool {
+		if rec.TenantID != found.TenantID || rec.Name != found.Name {
+			return false
+		}
+		now := time.Now()
+		if !isPastIdleDeleteWindow(rec, cfg, now.Unix()) {
+			if rec.DrainingSince == 0 {
+				refreshed = rec
+			}
+			return false
+		}
+		window := codeIdleWindow(cfg, rec.IdleTimeoutMs)
+		retryAfter = rec.LastActiveAt + idleSeconds(window) - codeDeleteCutoff(cfg, now)
+		return retryAfter <= 0
 	})
+	observeDrainEndedByOtherDelete(mrec, deleted)
+	if retryAfter > 0 {
+		return nil, &codeCreateError{code: http.StatusServiceUnavailable, msg: "waiting for pending sandbox activity writes, retry", retryAfter: fmt.Sprint(retryAfter)}
+	}
 	var runnerErr *codeRunnerDeleteError
 	if errors.As(err, &runnerErr) {
-		return &codeCreateError{code: http.StatusBadGateway, msg: "failed to delete idle sandbox: " + runnerErr.err.Error()}
+		return nil, &codeCreateError{code: http.StatusBadGateway, msg: "failed to delete idle sandbox: " + runnerErr.err.Error()}
 	}
-	return err
+	return refreshed, err
 }

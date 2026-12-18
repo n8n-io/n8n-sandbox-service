@@ -86,6 +86,8 @@ var accessByRoute = map[string]routeAccess{
 	"GET /sandboxes":       {class: accessScopedByKey, target: "/sandboxes"},
 	"POST /sandboxes":      {class: accessScopedByKey, target: "/sandboxes", body: `{}`},
 	"POST /code/sandboxes": {class: accessScopedByKey, target: "/code/sandboxes", body: `{}`},
+	// Each key deletes the sandboxes that its own tenant has in the group.
+	"DELETE /code/sandbox-groups/{group}": {class: accessScopedByKey, target: "/code/sandbox-groups/owner-group"},
 
 	"GET /sandboxes/{id}":                                       {class: accessOwnedByTenant, target: "/sandboxes/{sandbox}"},
 	"DELETE /sandboxes/{id}":                                    {class: accessOwnedByTenant, target: "/sandboxes/{sandbox}"},

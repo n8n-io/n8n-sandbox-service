@@ -241,6 +241,35 @@ func TestDeleteCodeSandboxByNameCancelledIsNotSuccess(t *testing.T) {
 	}
 }
 
+func TestRequireCodeSandboxTenant(t *testing.T) {
+	for name, tc := range map[string]struct {
+		identity   *authIdentity
+		wantTenant string
+		wantStatus int
+	}{
+		"a tenant key":      {&authIdentity{Role: roleTenant, TenantID: "tenant-1"}, "tenant-1", http.StatusOK},
+		"an admin key":      {&authIdentity{Role: roleAdmin}, store.AdminTenantID, http.StatusOK},
+		"a provisioner key": {&authIdentity{Role: roleProvisioner}, "", http.StatusForbidden},
+		"a scaler key":      {&authIdentity{Role: roleScaler, TenantID: "tenant-1"}, "", http.StatusForbidden},
+		"a publisher key":   {&authIdentity{Role: roleVolumePublisher}, "", http.StatusForbidden},
+		"no identity":       {nil, "", http.StatusUnauthorized},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodDelete, "/code/sandboxes/names/scope-1", nil)
+			if tc.identity != nil {
+				req = req.WithContext(withAuthIdentity(req.Context(), *tc.identity))
+			}
+			rr := httptest.NewRecorder()
+
+			tenantID, ok := requireCodeSandboxTenant(rr, req)
+
+			if tenantID != tc.wantTenant || ok != (tc.wantStatus == http.StatusOK) || rr.Code != tc.wantStatus {
+				t.Fatalf("got tenant %q, ok %t and status %d, want tenant %q and status %d", tenantID, ok, rr.Code, tc.wantTenant, tc.wantStatus)
+			}
+		})
+	}
+}
+
 func TestDeleteCodeSandboxByNameRefusals(t *testing.T) {
 	fake := &fakeSandboxControl{}
 	router, _, _ := newIdleTestGateway(t, "admin-key", fake)

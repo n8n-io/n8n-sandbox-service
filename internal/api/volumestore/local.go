@@ -1,3 +1,6 @@
+// Store volume objects as files in a directory and serve them to runners
+// through signed URLs.
+
 package volumestore
 
 import (

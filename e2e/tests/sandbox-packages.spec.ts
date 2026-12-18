@@ -121,4 +121,28 @@ test.describe('sandbox package installation', () => {
       await deleteSandbox(id);
     }
   });
+
+  // The n8n assistant runs these on tool results and binary files, and a
+  // sandbox cannot add them later.
+  test('ships tools and Python libraries for binary and structured data', async () => {
+    const id = await createSandbox();
+    try {
+      // No pipes: the shell has no pipefail, so a pipe hides a missing tool.
+      const commands = [
+        'jq --version',
+        'zip -v >/dev/null',
+        'unzip -v >/dev/null',
+        'file --version >/dev/null',
+        'tree --version >/dev/null',
+        'pdftotext -v >/dev/null 2>&1',
+        `python3 -c "import openpyxl, docx, pptx, pypdf, PIL; print('ok')"`,
+      ];
+      const tools = await execWithTransientRetry(id, commands.join(' && '));
+      expect(tools).toHaveSucceeded();
+      expect(tools.stdout).toContain('jq-');
+      expect(tools.stdout.trim().endsWith('ok')).toBe(true);
+    } finally {
+      await deleteSandbox(id);
+    }
+  });
 });
