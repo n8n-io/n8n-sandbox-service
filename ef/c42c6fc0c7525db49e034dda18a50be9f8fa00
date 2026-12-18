@@ -1,0 +1,126 @@
+cmd/api/main.go
+  h_8fb27e0cdf6d1e 29,97
+cmd/runner-firecracker.ee/main.go
+  h_8fb27e0cdf6d1e 11,22
+cmd/runner-firecracker.ee/main_test.go
+  h_8fb27e0cdf6d1e 9,13-15,34
+internal/api/activity_test.go
+  h_8fb27e0cdf6d1e 14,93,135-136
+internal/api/code_drain.go
+  h_8fb27e0cdf6d1e 20,63
+internal/api/code_drain_metrics_test.go
+  h_8fb27e0cdf6d1e 20,30
+internal/api/code_drain_sweep_test.go
+  h_8fb27e0cdf6d1e 18,49,65
+internal/api/code_drain_test.go
+  h_8fb27e0cdf6d1e 26,69,634
+internal/api/config/config.go
+  h_8fb27e0cdf6d1e 23,43,183,299,301,312,314
+internal/api/config/config_test.go
+  h_8fb27e0cdf6d1e 13,988,991-992
+internal/api/gateway.go
+  h_8fb27e0cdf6d1e 18,64-65
+internal/api/gateway_test.go
+  h_8fb27e0cdf6d1e 18,67,98,266,300,304-305
+internal/api/handlers.go
+  h_8fb27e0cdf6d1e 33,292,345,440,574,583
+internal/api/handlers_code.go
+  h_8fb27e0cdf6d1e 34,461,517
+internal/api/handlers_code_delete_group_test.go
+  h_8fb27e0cdf6d1e 23,102,720,724
+internal/api/handlers_code_delete_test.go
+  h_8fb27e0cdf6d1e 15,42
+internal/api/handlers_code_proxy_test.go
+  h_8fb27e0cdf6d1e 20,53,86,122,159,194,228,283,343,358,382,439-442,490,535,592,616,631,651
+internal/api/handlers_code_runtime_volume_test.go
+  h_8fb27e0cdf6d1e 14,20
+internal/api/handlers_code_test.go
+  h_8fb27e0cdf6d1e 25,97,254,310,329,358,422,618
+internal/api/handlers_cordon_test.go
+  h_8fb27e0cdf6d1e 21,70
+internal/api/handlers_create_sandbox_test.go
+  h_8fb27e0cdf6d1e 24,95,123,143,170,189,314,365,385,715,720,735,782,819
+internal/api/handlers_kind_test.go
+  h_8fb27e0cdf6d1e 12,28-29
+internal/api/handlers_list_test.go
+  h_8fb27e0cdf6d1e 11,26,105,110,125
+internal/api/handlers_provisioner_test.go
+  h_8fb27e0cdf6d1e 17,104,284,319
+internal/api/handlers_proxy_activity_test.go
+  h_8fb27e0cdf6d1e 15,73,141,181,224,253,292,359
+internal/api/handlers_proxy_redirect_test.go
+  h_8fb27e0cdf6d1e 20,46
+internal/api/handlers_proxy_tenant_test.go
+  h_8fb27e0cdf6d1e 9,31
+internal/api/handlers_reap_test.go
+  h_8fb27e0cdf6d1e 19,45,119,181,250
+internal/api/handlers_tenants_test.go
+  h_8fb27e0cdf6d1e 17,158,340,386
+internal/api/idle_sweep_code_sandboxes.go
+  h_8fb27e0cdf6d1e 16,26,61
+internal/api/idle_sweep_code_sandboxes_test.go
+  h_8fb27e0cdf6d1e 11,156,194
+internal/api/idle_sweep_general_sandboxes.go
+  h_8fb27e0cdf6d1e 15,138
+internal/api/idle_sweep_general_sandboxes_test.go
+  h_8fb27e0cdf6d1e 27,225,413,492,550
+internal/api/middleware_limits_test.go
+  h_8fb27e0cdf6d1e 19,108
+internal/api/placement_test.go
+  h_8fb27e0cdf6d1e 19,78
+internal/api/route_access_test.go
+  h_8fb27e0cdf6d1e 20,203-204,206
+internal/api/store/postgres_integration_test.go
+  h_8fb27e0cdf6d1e 19,112,133,211,277,326,408,501,587,597,608
+internal/api/store/postgres_sandboxes.go
+  h_8fb27e0cdf6d1e 14,113,117,121,126
+internal/api/store/sandboxes_test.go
+  h_8fb27e0cdf6d1e 12-13,23-30,39,42,78-79,108,138,140,142,144,146-148,186,203,281,321,326,353,356,449-452,503-508,557-560,564-566,615,640,710-714,836-840,891,943,946-950,959,1009,1014,1019,1024,1078,1084-1092,1098,1148
+internal/api/store/sqlite_sandboxes.go
+  h_8fb27e0cdf6d1e 14,127,131,135,140
+internal/api/store/sqlite_test.go
+  h_8fb27e0cdf6d1e 7-8,95
+internal/api/store/store.go
+  h_8fb27e0cdf6d1e 12-13,61-62,71,79,115-116,156-169
+internal/api/store/tenants_test.go
+  h_8fb27e0cdf6d1e 9-10,37,42,46,85,106,137,145,214,233,258,291,300,327
+internal/api/tenant_quota.go
+  h_8fb27e0cdf6d1e 11,21
+internal/compose/compose_test.go
+  h_8fb27e0cdf6d1e 12,53,62
+internal/runner/config/config.go
+  h_8fb27e0cdf6d1e 21,39,138,199,201,213
+internal/runner/config/config_test.go
+  h_8fb27e0cdf6d1e 11,407
+internal/runner/grpc_control.go
+  h_8fb27e0cdf6d1e 30,166
+internal/runner/grpc_control_test.go
+  h_8fb27e0cdf6d1e 17,237,250-251,254
+internal/runner/runtime/docker/code_test.go
+  h_8fb27e0cdf6d1e 17,21-23,26,56,87,95,123,158,168,180,182-185,231
+internal/runner/runtime/docker/docker_client.go
+  h_8fb27e0cdf6d1e 21,41,201,246-247
+internal/runner/runtime/docker/runtime.go
+  h_8fb27e0cdf6d1e 21,210-211,214,223,226,381,410-411,784-786,788,792-793
+internal/runner/runtime/docker/runtime_test.go
+  h_8fb27e0cdf6d1e 20,37,180,227,237,309
+internal/runner/runtime/docker/volumes_test.go
+  h_8fb27e0cdf6d1e 21,186
+internal/runner/runtime/sandbox_kind.go
+  h_8fb27e0cdf6d1e 1,7-8,16,18,20
+internal/sandboxkind/sandboxkind.go
+  h_8fb27e0cdf6d1e 1-66
+internal/sandboxkind/sandboxkind_test.go
+  h_8fb27e0cdf6d1e 1-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "efc42c6fc0c7525db49e034dda18a50be9f8fa00",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
