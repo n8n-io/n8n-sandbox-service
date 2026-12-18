@@ -722,9 +722,9 @@ The macOS development setup runs runners privileged and is not an isolation
 boundary at all.
 
 **Sandboxes do not survive their runner.** If a runner is lost, its sandboxes
-are lost with it. A restart counts: both runtimes remove every sandbox they find
-at startup and rebuild nothing, so a runner upgrade or crash ends every sandbox
-it hosted.
+are lost with it. A restart counts: every runtime removes the sandboxes of the
+runner that it finds at startup and rebuilds nothing, so a runner upgrade or
+crash ends every sandbox it hosted.
 
 ## Verification
 
