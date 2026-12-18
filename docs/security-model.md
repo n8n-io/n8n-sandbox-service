@@ -485,7 +485,9 @@ operations resolve every path against the sandbox's root filesystem, so the
 containment is the sandbox itself and the daemon's uid, not a workspace
 directory: whatever uid 1000 can read or write in the guest is reachable
 through the file API. The daemon authenticates nobody, so reachability is the
-whole boundary in front of its exec and file APIs, on both runtimes.
+whole boundary in front of its exec and file APIs, on every runtime. On Docker
+and Firecracker the runner's network rules provide it. On the remote runtime the
+adapter must: only the runner may reach port 8081 of a sandbox.
 
 The runner treats the daemon as part of the guest. Of a proxied request's
 headers it passes on only `Content-Type`, so the fleet `X-Api-Key` and every
@@ -720,9 +722,9 @@ The macOS development setup runs runners privileged and is not an isolation
 boundary at all.
 
 **Sandboxes do not survive their runner.** If a runner is lost, its sandboxes
-are lost with it. A restart counts: both runtimes remove every sandbox they find
-at startup and rebuild nothing, so a runner upgrade or crash ends every sandbox
-it hosted.
+are lost with it. A restart counts: every runtime removes the sandboxes of the
+runner that it finds at startup and rebuilds nothing, so a runner upgrade or
+crash ends every sandbox it hosted.
 
 ## Verification
 

@@ -1,0 +1,33 @@
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS builder
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+
+RUN CGO_ENABLED=0 GOOS=linux go build -o /out/runner-remote ./cmd/runner-remote
+
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+
+# Fixed ids, as in Dockerfile.api, so a platform can check that the user is not
+# root. busybox adds an unused klogd user on the first free ids, so remove it.
+RUN (deluser klogd 2>/dev/null || true) \
+    && addgroup -S -g 101 sandbox-runner \
+    && adduser -S -u 100 -G sandbox-runner sandbox-runner
+
+RUN apk upgrade --no-cache \
+    && apk add --no-cache tini ca-certificates
+
+COPY --from=builder /out/runner-remote /usr/local/bin/runner-remote
+
+# The runner's volume cache lives here.
+RUN mkdir -p /var/sandboxes && chown sandbox-runner:sandbox-runner /var/sandboxes
+
+ENV SANDBOX_RUNNER_DATA_DIR=/var/sandboxes
+ENV SANDBOX_RUNNER_LISTEN_ADDR=:8080
+
+EXPOSE 8080 9091
+
+USER 100:101
+
+ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/runner-remote"]

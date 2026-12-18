@@ -12,7 +12,7 @@
 
 ## Building from source
 
-Build all four service binaries (compiled for Linux):
+Build all the service binaries (compiled for Linux):
 
 ```bash
 make all
@@ -23,7 +23,8 @@ Or build individually:
 ```bash
 make api                 # Public API gateway
 make runner-docker       # Docker/sysbox runner
-make runner-firecracker  # Firecracker runner (make runner builds both)
+make runner-firecracker  # Firecracker runner
+make runner-remote       # Remote runtime runner (make runner builds all three)
 make daemon              # In-container HTTP daemon (static, CGO_ENABLED=0)
 ```
 
@@ -44,8 +45,8 @@ make docker-local
 Cross-compile for a specific architecture:
 
 ```bash
-make docker-amd64    # API + runners + sandbox + code base for linux/amd64
-make docker-arm64    # API + runner + sandbox + code base for linux/arm64
+make docker-amd64    # API + runners (Docker, Firecracker, remote) + sandbox + code base for linux/amd64
+make docker-arm64    # API + runners (Docker, remote) + sandbox + code base for linux/arm64
 ```
 
 Individual image targets are also available (e.g. `make docker-api-amd64`, `make docker-runner-arm64`, `make docker-sandbox-amd64`, `make docker-code-base-amd64`). The Firecracker runner is amd64-only and can be built with `make docker-firecracker-runner-amd64`.
