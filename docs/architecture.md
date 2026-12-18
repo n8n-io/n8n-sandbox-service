@@ -117,7 +117,7 @@ Each runner hosts sandboxes through the shared `runtime.Runtime` contract. The D
 | Runtime contract | `internal/runner/runtime/` | Shared runner backend interface for the Docker, Firecracker and remote implementations |
 | Docker runtime | `internal/runner/runtime/docker/` | Create, stop, delete containers; reconcile on startup; manage Docker network |
 | Firecracker runtime | `internal/runner/runtime/firecracker.ee/` | Create, stop, delete microVM sandboxes; manage jailer, snapshot restore, and host networking |
-| Remote runtime | `internal/runner/runtime/remote/` | Create and delete sandboxes through a customer's gRPC runtime adapter; see [Remote runtime](remote-runtime.md) |
+| Remote runtime | `internal/runner/runtime/remote/` | Create, stop, start and delete sandboxes through a customer's gRPC runtime adapter; see [Remote runtime](remote-runtime.md) |
 | Docker client | `internal/runner/runtime/docker/docker_client.go` | Thin wrapper around the `docker` CLI |
 | Registration client | `internal/runner/register/` | gRPC heartbeat stream to API; sends capacity, health and cordon state every 10s, and at once when cordon changes |
 | gRPC control server | `internal/runner/grpc_control.go` | `SandboxControl` service — accepts create/stop/delete, cordon (`GetCordon`, `SetCordon`) and `BuildVolume` RPCs from the API |
@@ -211,7 +211,7 @@ File read, write, list, stat, copy, move, and delete follow the same two-hop rev
 
 ### Recovering a Crashed Guest
 
-A sandbox can lose its guest (daemon exit, kernel panic, OOM) without losing its files. Both backends bring it back on the next request and answer that request with `409 sandbox_restarted` instead of proxying it, because memory — running processes, execution history — is gone; the retry succeeds ([API.md](API.md#http-409-sandbox_restarted--the-sandbox-came-back-without-its-memory)). Each recovery increments `sandbox_recoveries_total`.
+A sandbox can lose its guest (daemon exit, kernel panic, OOM) without losing its files. Docker and Firecracker bring it back on the next request, and the remote runtime does too when `StartSandbox` reports less than `stop_keeps` ([Remote runtime](remote-runtime.md)). Each answers that request with `409 sandbox_restarted` instead of proxying it, because memory — running processes, execution history — is gone; the retry succeeds ([API.md](API.md#http-409-sandbox_restarted--the-sandbox-came-back-without-its-memory)). Each recovery increments `sandbox_recoveries_total`.
 
 **Firecracker.** The guest daemon is PID 1 with `panic=1 reboot=k`, and jailer execs Firecracker in place, so the process the runner waits on exits when the guest dies. A generation counter bumped before every deliberate kill tells that apart from a runner-initiated stop. The dead sandbox is torn down and releases its slot immediately (stopped, files intact, no usable snapshot), so an untouched crashed sandbox costs only disk. The next request wakes it by cold booting its own rootfs with the boot parameters recorded at create. Its stale snapshot is never restored: a memory image whose cached filesystem metadata predates later disk writes would corrupt the rootfs silently. A sandbox is pinned to cold boot from the moment its snapshot is restored, and only a clean stop (pause, then snapshot) lifts the pin. Cold boot keeps the files and skips the rootfs/snapshot clones that dominate a create.
 
