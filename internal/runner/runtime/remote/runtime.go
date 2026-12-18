@@ -87,8 +87,8 @@ type Runtime struct {
 }
 
 var (
-	_ runnerruntime.Runtime              = (*Runtime)(nil)
-	_ runnerruntime.DaemonHeaderProvider = (*Runtime)(nil)
+	_ runnerruntime.Runtime                = (*Runtime)(nil)
+	_ runnerruntime.EndpointHeaderProvider = (*Runtime)(nil)
 )
 
 // New connects to the adapter. It does not call it: Prepare does.
@@ -260,10 +260,10 @@ func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *run
 	if r.info.Load() == nil {
 		return nil, errNotPrepared
 	}
-	if !r.reserve(sandboxID) {
+	if !r.tryStartCreating(sandboxID) {
 		return nil, fmt.Errorf("sandbox %s already exists on this runner", sandboxID)
 	}
-	defer r.release(sandboxID)
+	defer r.finishCreating(sandboxID)
 	var volumesLeftOut map[int]string
 	if opts != nil {
 		for index, volume := range opts.Volumes {
@@ -364,7 +364,7 @@ func (r *Runtime) waitForDaemon(ctx context.Context, endpoint *daemonEndpoint) e
 }
 
 func (r *Runtime) probeDaemon(ctx context.Context, endpoint *daemonEndpoint) (int, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.baseURL+"/healthz", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.healthURL(), nil)
 	if err != nil {
 		return 0, err
 	}
@@ -460,7 +460,7 @@ func (r *Runtime) Shutdown(ctx context.Context) {
 	}
 }
 
-func (r *Runtime) FindDaemonHeaders(sandboxID string) map[string]string {
+func (r *Runtime) FindEndpointHeaders(sandboxID string) map[string]string {
 	current, found := r.lookup(sandboxID)
 	if !found {
 		return nil
@@ -468,9 +468,10 @@ func (r *Runtime) FindDaemonHeaders(sandboxID string) map[string]string {
 	return current.endpoint.headers
 }
 
-// reserve fails for an ID that exists or is being created: a second create would
-// reach a sandbox that already exists.
-func (r *Runtime) reserve(sandboxID string) bool {
+// tryStartCreating marks the create of sandboxID as in flight. It fails for an
+// ID that exists or is being created: a second create would reach a sandbox
+// that already exists.
+func (r *Runtime) tryStartCreating(sandboxID string) bool {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	_, exists := r.sandboxesByID[sandboxID]
@@ -482,7 +483,8 @@ func (r *Runtime) reserve(sandboxID string) bool {
 	return true
 }
 
-func (r *Runtime) release(sandboxID string) {
+// finishCreating ends the in-flight create of sandboxID, whatever its result.
+func (r *Runtime) finishCreating(sandboxID string) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	delete(r.creatingIDs, sandboxID)

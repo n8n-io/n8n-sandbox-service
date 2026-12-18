@@ -60,3 +60,8 @@ func parseEndpoint(endpoint *pb.DaemonEndpoint) (*daemonEndpoint, error) {
 	}
 	return &daemonEndpoint{baseURL: strings.TrimRight(baseURL.String(), "/"), headers: endpoint.GetHeaders()}, nil
 }
+
+// healthURL is the daemon's health check URL.
+func (endpoint *daemonEndpoint) healthURL() string {
+	return endpoint.baseURL + "/healthz"
+}
