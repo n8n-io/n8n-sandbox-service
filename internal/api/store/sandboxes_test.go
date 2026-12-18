@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -464,6 +465,62 @@ func testCodeSandboxNames(t *testing.T, sandboxStore SandboxStore, tenantA, tena
 	}
 	if _, err := create(code(tenantA, "n1")); err != nil {
 		t.Fatalf("create after delete: %v", err)
+	}
+}
+
+func TestCodeSandboxCounts(t *testing.T) {
+	sqlite, err := New(":memory:")
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlite.Close() })
+	testCodeSandboxCounts(t, sqlite)
+}
+
+func testCodeSandboxCounts(t *testing.T, sandboxStore SandboxStore) {
+	t.Helper()
+	wantByGroup, err := sandboxStore.CodeSandboxCounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, sample := range []struct {
+		group     string
+		scopeType string
+		state     string
+	}{
+		{"e:one", "execution", "ready"},
+		{"e:two", "execution", "ready"},
+		{"e:one", "execution", "draining"},
+		{"w:one", "workflow", "ready"},
+		{"p:two", "project", "draining"},
+		{"r:", "single_use", "ready"},
+		{"", "unknown", "ready"},
+		{"E:one", "unknown", "ready"},
+		{"w", "unknown", "ready"},
+		{"project:one", "unknown", "draining"},
+	} {
+		if got := CodeScopeType(sample.group); got != sample.scopeType {
+			t.Errorf("CodeScopeType(%q) = %q, want %q", sample.group, got, sample.scopeType)
+		}
+		id := fmt.Sprintf("code-count-%d", index)
+		record := SandboxRecord{ID: id, TenantID: AdminTenantID, Kind: KindCode, Name: id, Group: sample.group, OptionsHash: "h"}
+		if sample.state == "draining" {
+			record.DrainingSince, record.DrainDeadline = 1, 2
+		}
+		if err := sandboxStore.Create(&record); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = sandboxStore.Delete(id) })
+		wantByGroup[CodeSandboxGroup{ScopeType: sample.scopeType, State: sample.state}]++
+	}
+	general := SandboxRecord{ID: "code-count-general", TenantID: AdminTenantID, Kind: KindGeneral, Group: "e:one"}
+	if err := sandboxStore.Create(&general); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sandboxStore.Delete(general.ID) })
+	got, err := sandboxStore.CodeSandboxCounts()
+	if err != nil || !maps.Equal(got, wantByGroup) {
+		t.Fatalf("CodeSandboxCounts() = %v err=%v, want %v", got, err, wantByGroup)
 	}
 }
 
