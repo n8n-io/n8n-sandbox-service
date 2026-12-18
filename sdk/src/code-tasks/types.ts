@@ -12,6 +12,12 @@ export interface CreateCodeSandboxOptions extends RequestOptions {
    * settings are equal; other settings fail with `409`.
    */
   name: string;
+  /**
+   * Group of the sandbox for `deleteCodeSandboxGroup`, under the same rule as
+   * `name`. It is not a setting, so the current sandbox of a name keeps the
+   * group that it has.
+   */
+  group?: string;
   runtime: CodeRuntime;
   /**
    * Version of the runtime. Should match the n8n version. 1 to 64 characters
@@ -28,15 +34,22 @@ export interface CreateCodeSandboxOptions extends RequestOptions {
   maxConcurrency: number;
   /** Total sandbox memory in MB. At least 64. More than the service maximum fails with `400`. */
   memoryMb: number;
-  /** Not applied yet. More than the service maximum fails with `400`. */
+  /** Idle time before deletion. Zero or omitted uses the service's ephemeral window. */
   idleTimeoutMs?: number;
   maxAgeMs?: number;
 }
 
-/**
- * Limits a code sandbox runs with. Only `memoryMb` is the value of the create.
- * The service sets the other two: it does not apply their create values yet.
- */
+/** Options for a delete of code sandboxes. */
+export interface DeleteCodeSandboxOptions extends RequestOptions {
+  /**
+   * Time in seconds that the running tasks get to finish before the service
+   * deletes their sandbox. A whole number from 0 to 1800. Default 0, which
+   * deletes at once. Another value fails with `400`.
+   */
+  gracePeriodSeconds?: number;
+}
+
+/** Effective limits. The daemon uses its default number of lanes. */
 export interface CodeSandboxLimits {
   maxConcurrency: number;
   memoryMb: number;

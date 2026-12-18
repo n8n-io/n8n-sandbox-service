@@ -1,3 +1,6 @@
+// Keep the executions of the daemon by ID, start them, and remove them on
+// delete or, once completed, after the retain period.
+
 package daemon
 
 import (

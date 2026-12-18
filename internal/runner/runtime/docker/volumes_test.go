@@ -409,15 +409,15 @@ func TestCreateWithVolumesHoldsTheSandboxLock(t *testing.T) {
 // A delete gives up waiting for the lock when its context ends.
 func TestDeleteWaitsForTheLockOnlyUntilItsDeadline(t *testing.T) {
 	runtime := newVolumeRuntime(t)
-	unlock, err := runtime.lockSandbox(context.Background(), volumeSandbox, false)
+	unlock, err := runtime.tryLockSandbox(volumeSandbox)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := runtime.lockSandbox(ctx, volumeSandbox, true); !errors.Is(err, context.Canceled) {
-		t.Fatalf("lockSandbox() = %v, want %v", err, context.Canceled)
+	if _, err := runtime.waitForSandboxLock(ctx, volumeSandbox); !errors.Is(err, context.Canceled) {
+		t.Fatalf("waitForSandboxLock() = %v, want %v", err, context.Canceled)
 	}
 }
 

@@ -1,3 +1,5 @@
+// Add the trace ID to each log record whose context carries one.
+
 package obs
 
 import (

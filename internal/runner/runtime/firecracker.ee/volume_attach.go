@@ -1,3 +1,6 @@
+// Get the volumes of a sandbox from the volume cache and bind them into the
+// jail as read-only drives. Report the optional volumes that were left out.
+
 package firecracker
 
 import (
@@ -266,7 +269,8 @@ func (r *Runtime) patchVolumeDrives(ctx context.Context, state *sandboxState, vo
 // create did not get is left out: its image stays bound and pinned, as the
 // drive's size is in the guest and a wake restores it from the same path. The
 // create reports it once it has succeeded (reportVolumes).
-func (r *Runtime) mountGuestVolumes(ctx context.Context, state *sandboxState, creating bool, timer *stepTimer) error {
+func (r *Runtime) mountGuestVolumes(ctx context.Context, state *sandboxState, transition sandboxTransition, timer *stepTimer) error {
+	creating := transition == transitionCreating
 	volumes := r.volumesOf(state)
 	var drives []volumedrives.Volume
 	var mounting []attachedVolume

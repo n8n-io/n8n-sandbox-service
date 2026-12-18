@@ -6,9 +6,11 @@
 # file write/read → bulk upload → delete with that tenant key (not the admin
 # key). It then creates one sandbox with egress "public" (same guest checks) and
 # one with egress "none" (direct IP, DNS and HTTPS must all be blocked while exec
-# still works). Last, it publishes a one-file shared volume with the admin key,
+# still works). Then it publishes a one-file shared volume with the admin key,
 # attaches it to a sandbox with the tenant key (the file reads, a write is
 # refused) and deletes both. A service without shared volumes skips that part.
+# Last, it creates a second sandbox and repeats the guest checks (on Firecracker,
+# this goes through the snapshot restore path).
 #
 # Environment:
 #   SANDBOX_API_BASE       — API base URL (required unless set in env file or

@@ -1,3 +1,6 @@
+// Give the paths of the per-sandbox data directory, copy the template rootfs
+// and golden snapshot files into it, and remove it.
+
 package firecracker
 
 import (

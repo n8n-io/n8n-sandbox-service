@@ -1,3 +1,5 @@
+// Implement the tenant queries on Postgres.
+
 package store
 
 import (

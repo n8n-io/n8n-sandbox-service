@@ -1,3 +1,7 @@
+// Define the volumes a sandbox gets at create, check them, and define the
+// reasons an optional volume can be left out and how the applied options are
+// reported.
+
 package runtime
 
 import (

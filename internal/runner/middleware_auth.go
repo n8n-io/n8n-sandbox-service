@@ -1,3 +1,6 @@
+// Require a client certificate and a valid API key on each request to the
+// runner, except for the health and metrics probes.
+
 package runner
 
 import (

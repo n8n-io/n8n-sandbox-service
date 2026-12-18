@@ -39,9 +39,12 @@ log events. See [observability.md](observability.md).
 ```json
 {
   "error": "string",
-  "code": 400
+  "code": 400,
+  "reason": "string"
 }
 ```
+
+`reason` is a stable machine-readable string and is present on some errors only. A body that the runner writes and the API passes on, such as a [per-sandbox `429`](#http-429--too-many-requests-in-progress), has `error` and `reason` but no `code`.
 
 ### HTTP 503 (transient) vs 502 (not retryable)
 
@@ -97,6 +100,8 @@ An ordinary wake from an idle stop stays transparent: no `409`, no header. On th
 ---
 
 ## Endpoints
+
+The `/sandboxes` routes answer `404` unless `SANDBOX_API_SANDBOX_KINDS` includes `general` (the default).
 
 ### GET /healthz
 
@@ -428,6 +433,10 @@ unprivileged instead. Each command below writes only under `/home/user`:
 The image carries a C and C++ compiler, `make` and the Python headers, so a
 source build works too. It carries no other library's development headers, and a
 sandbox cannot add them.
+
+The image also carries `jq`, `zip`, `unzip`, `file`, `tree` and `poppler-utils`,
+and the Python packages `openpyxl`, `python-docx`, `python-pptx`, `pypdf` and
+`pillow` in the virtual environment.
 
 `exec_id`, when provided, sets the execution identifier. If an execution with that ID
 already exists, the response follows it instead of starting a new command. This lets the
@@ -894,6 +903,7 @@ Return the current code sandbox of a name, or create one. The client picks the n
 ```json
 {
   "name": "550e8400-e29b-41d4-a716-446655440000",
+  "group": "abc:e:42",
   "runtime": "n8n-js",
   "runtimeVersion": "2.42.0",
   "maxConcurrency": 2,
@@ -906,22 +916,23 @@ Return the current code sandbox of a name, or create one. The client picks the n
 **Request body fields:**
 
 - `name` (required) — 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and `-`, not only dots. A name points to at most one current sandbox per tenant. Other tenants can use the same name.
+- `group` (optional) — follows the rule of `name`. Left out or empty means no group. [`DELETE /code/sandbox-groups/{group}`](#delete-codesandbox-groupsgroup) deletes the sandboxes of a group.
 - `runtime` (required) — `n8n-js` or `n8n-python`.
 - `runtimeVersion` (required) — up to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `+` and `-`. The last character is a letter or a digit.
 - `maxConcurrency` (required) — number of lanes, greater than `0` and at most `SANDBOX_API_CODE_MAX_CONCURRENCY`. A lane runs one task at a time.
 - `memoryMb` (required) — at least `64` and at most `SANDBOX_API_CODE_MAX_MEMORY_MB`. The memory limit of the sandbox. A value over the maximum of the runner (`SANDBOX_RUNNER_CODE_MAX_MEMORY_MB`) fails with `502`.
-- `idleTimeoutMs` (optional) — `0` or more and at most `SANDBOX_API_CODE_MAX_IDLE_TIMEOUT`; `0` or left out means not set.
+- `idleTimeoutMs` (optional) — `0` or more and at most `SANDBOX_API_CODE_MAX_IDLE_TIMEOUT`; `0` or left out uses the service's ephemeral idle window. A positive timeout overrides that window even when idle stop and delete are disabled. Tasks and output downloads count as [activity](architecture.md#sandbox-activity).
 - `maxAgeMs` (optional) — `0` or more; `0` or left out means not set.
 
 The maximums are in [limits](limits.md#sizes). The service refuses a value over a maximum with `400`. It does not lower the value. A maximum applies when a sandbox is created: a create that returns the current sandbox of the name does not check it.
 
 The service attaches the [runtime volume](code-runtime-volume.md) of `runtime` and `runtimeVersion` to the sandbox. If no such volume is published, the create fails with `422` and nothing is created.
 
-Unknown fields return `400`. The service applies `runtime`, `runtimeVersion` and `memoryMb`. It checks and stores `maxConcurrency`, `idleTimeoutMs` and `maxAgeMs`, but does not apply them yet. The CPU limit comes from the runner configuration. Every code sandbox has egress `none` and is ephemeral (see `POST /sandboxes`).
+Unknown fields return `400`. The service applies `runtime`, `runtimeVersion`, `memoryMb` and `idleTimeoutMs`. It checks and stores `maxConcurrency` and `maxAgeMs`, but does not apply them yet. The CPU limit comes from the runner configuration. Every code sandbox has egress `none` and is ephemeral (see `POST /sandboxes`).
 
 The API serves the `/code/sandboxes` routes only when `SANDBOX_API_SANDBOX_KINDS` has `code`, and the `/sandboxes` routes only when it has `general`; the other routes answer `404`. Runners create code sandboxes only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code` ([configuration](configuration.md#shared-runner-config)).
 
-A create for a name that already has a current sandbox returns that sandbox with `200` if the settings are equal. If any setting differs, it returns `409` with reason `sandbox_settings_mismatch`. Concurrent creates of one name with equal settings get the same sandbox. A concurrent create with other settings gets `409` if the first create succeeds. If the first create fails, it runs with its own settings. If two API replicas create it at the same time, the one saved second is deleted from its runner. A sandbox past its idle window is deleted, and the name gets a new sandbox.
+A create for a name that already has a current sandbox returns that sandbox with `200` if the settings are equal. If any setting differs, it returns `409` with reason `sandbox_settings_mismatch`. `group` is not a setting: a create with another `group`, or without one, returns the current sandbox, and that sandbox keeps its group. Concurrent creates of one name with equal settings get the same sandbox. A concurrent create with other settings gets `409` if the first create succeeds. If the first create fails, it runs with its own settings. If two API replicas create it at the same time, the one saved second is deleted from its runner. A sandbox past its idle window is deleted, and the name gets a new sandbox. While the API waits for possible [activity writes](architecture.md#sandbox-activity) from another replica, a create for that name returns `503` with `Retry-After` set to the remaining whole seconds until deletion is safe. With default settings and a 30 s idle timeout, a create after 60 s of inactivity returns `Retry-After: 5`. If a write refreshes the sandbox before the retry, the API reuses it instead.
 
 With a tenant key, the sandbox counts toward the tenant's `max_sandboxes` quota. Placement and the `503` `no_capacity` answer work as for `POST /sandboxes`.
 
@@ -933,11 +944,11 @@ With a tenant key, the sandbox counts toward the tenant's `max_sandboxes` quota.
   "name": "550e8400-e29b-41d4-a716-446655440000",
   "created": true,
   "state": "ready",
-  "limits": { "maxConcurrency": 1, "memoryMb": 512, "idleTimeoutMs": 3600000 }
+  "limits": { "maxConcurrency": 1, "memoryMb": 512, "idleTimeoutMs": 30000 }
 }
 ```
 
-- `limits` — the limits the sandbox runs with. `memoryMb` is the value of the request. The service does not apply `maxConcurrency` and `idleTimeoutMs` yet (see above), so `maxConcurrency` is `1`, and `idleTimeoutMs` is the [idle window](limits.md) of the service, `0` for none.
+- `limits` — the limits the sandbox runs with. `memoryMb` is the value of the request. `maxConcurrency` is `1`. `idleTimeoutMs` is the effective [idle window](limits.md), `0` for none.
 
 **Errors:** `400` invalid request body, or a limit over its maximum, `401` missing or unknown API key, `403` provisioner or scaler key, or tenant sandbox quota exceeded, `409` `sandbox_settings_mismatch` or tenant deleted, `422` `runtime_volume_not_found`, `runtime_volume_no_image` or `runtime_volume_too_large`: the sandbox cannot have its runtime volume for that `reason` (as for a required volume of [`POST /sandboxes`](#post-sandboxes), with the prefix `runtime_`), nothing created, `429` [too many requests in progress](#http-429--too-many-requests-in-progress), `502` the runner does not support code sandboxes, the runner refused the settings (its maximum memory is below the maximum of the API, or it is from before runtime volumes), the runner did not confirm egress `none` or the runtime volume, or deleting a sandbox past its idle window failed, `503` `no_capacity`, `runtime_volume_store_unavailable`: no download link for the runtime volume (retry), the runner is not ready for code sandboxes (retry), or the name moved to another sandbox during the create (retry)
 
@@ -960,7 +971,7 @@ Closing the stream before the terminal event cancels the task, like [`DELETE`](#
 
 By default, the input files can be at most 64 MiB in total ([limits](limits.md)). The body must arrive in 30 s ([time limits](limits.md#time-limits-on-requests)). An open request counts toward the [in-progress limits](#http-429--too-many-requests-in-progress) and keeps the sandbox active.
 
-**Errors:** `400` invalid id or body too large, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, or the sandbox was idle too long, `429` [too many requests in progress](#http-429--too-many-requests-in-progress), `502` no runner for the sandbox, or the daemon refused the headers of its endpoint, `503` runner or daemon not available. The daemon sends all other statuses. Over HTTP/1, an error can arrive before the upload ends. The service then closes the connection.
+**Errors:** `400` invalid id or body too large, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, or the sandbox was idle too long, draining or not, `410` the sandbox is draining and takes no new task (a create for its name gives a new sandbox; the service deletes a draining sandbox when its drain deadline is passed), `429` [too many requests in progress](#http-429--too-many-requests-in-progress), `502` no runner for the sandbox, or the daemon refused the headers of its endpoint, `503` runner or daemon not available. The daemon sends all other statuses. Over HTTP/1, an error can arrive before the upload ends. The service then closes the connection.
 
 **Example:**
 
@@ -1014,31 +1025,70 @@ curl -X GET http://localhost:8080/code/sandboxes/SANDBOX_ID/tasks/t_1/outputs/re
 
 ### DELETE /code/sandboxes/{id}
 
-Delete a code sandbox. This stops all its tasks. When the response of an open task request has started, its event stream stops without a `done` or `error` event. When it has not started, the request gets an error status, for example `503` or `404`.
+Delete a code sandbox, at once or after a grace period.
 
-**Response:** `204 No Content`
+**Query Parameters:**
+- `gracePeriodSeconds` (optional) — the time that the running tasks get to finish, with the rules of the [delete of a group](#delete-codesandbox-groupsgroup): a whole number from `0` to `1800`. Left out means `0`
 
-**Errors:** `400` invalid id, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, `502` the runner did not delete the sandbox (the sandbox stays, retry)
+With `0`, the service deletes the sandbox before it answers, also when it is draining. This stops all its tasks. When the response of an open task request has started, its event stream stops without a `done` or `error` event. When it has not started, the request gets an error status, for example `503` or `404`.
+
+Above `0`, the service makes the sandbox draining and answers at once. The sandbox then does what a draining sandbox of the [delete of a group](#delete-codesandbox-groupsgroup) does. A sandbox that is already draining keeps its first grace period.
+
+**Response:** `204 No Content` with `0`, when the sandbox is deleted. `202 Accepted` with no body above `0`, when the sandbox is draining. That response does not wait for its tasks.
+
+**Errors:** `400` invalid id or query, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this id for the caller, `500` the service could not read the sandbox, make it draining or delete it (retry), `502` the runner did not delete the sandbox (the sandbox stays, retry)
 
 **Example:**
 
 ```bash
-curl -X DELETE http://localhost:8080/code/sandboxes/SANDBOX_ID \
+curl -X DELETE "http://localhost:8080/code/sandboxes/SANDBOX_ID?gracePeriodSeconds=300" \
   -H "X-Api-Key: YOUR_API_KEY"
 ```
 
 ### DELETE /code/sandboxes/names/{name}
 
-Delete all code sandboxes of a name in the caller's tenant: the current sandbox and the draining sandboxes that no longer hold the name. This stops all their tasks. With an admin key, the tenant is `__admin__`. A sandbox that a create makes while the delete runs can stay.
+Delete the code sandboxes of a name in the caller's tenant, at once or after a grace period. With an admin key, the tenant is `__admin__`.
 
-**Response:** `204 No Content`
+**Query Parameters:**
+- `gracePeriodSeconds` (optional) — the time that the running tasks get to finish, with the rules of the [delete of a group](#delete-codesandbox-groupsgroup): a whole number from `0` to `1800`. Left out means `0`
 
-**Errors:** `400` invalid name, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this name for the caller, `502` the runner did not delete one or more sandboxes (the service tries all of them; the ones not deleted stay, retry)
+With `0`, the service deletes all code sandboxes of the name before it answers: the current sandbox and the draining sandboxes that no longer hold the name. This stops all their tasks. A sandbox that a create makes while the delete runs can stay.
+
+Above `0`, the service makes the current sandbox of the name draining and answers at once. The sandbox then does what a draining sandbox of the [delete of a group](#delete-codesandbox-groupsgroup) does. A sandbox of the name that is already draining keeps its first grace period.
+
+**Response:** `204 No Content` with `0`, when the sandboxes are deleted. `202 Accepted` with no body above `0`, when the sandboxes of the name are draining. That response does not wait for their tasks.
+
+**Errors:** `400` invalid name or query, `401` missing or unknown API key, `403` provisioner or scaler key, `404` no code sandbox with this name for the caller, `500` the service could not list the sandboxes of the name, make the current one draining or delete one (retry), `502` the runner did not delete one or more sandboxes (the service tries all of them; the ones not deleted stay, retry)
 
 **Example:**
 
 ```bash
-curl -X DELETE http://localhost:8080/code/sandboxes/names/scope-1 \
+curl -X DELETE "http://localhost:8080/code/sandboxes/names/scope-1?gracePeriodSeconds=300" \
+  -H "X-Api-Key: YOUR_API_KEY"
+```
+
+### DELETE /code/sandbox-groups/{group}
+
+Delete all code sandboxes of a group in the caller's tenant, at once or after a grace period. With an admin key, the tenant is `__admin__`. A group with no sandbox is not an error. A sandbox with no group is in no group.
+
+**Path Parameters:**
+- `group` — The `group` of the creates. It follows the rule of `name`
+
+**Query Parameters:**
+- `gracePeriodSeconds` (optional) — the time that the running tasks get to finish: a whole number from `0` to `1800` (30 minutes), in decimal digits only. Left out means `0`. An empty value, a parameter given two times and any other query parameter return `400`, so a mistake in the query does not delete at once
+
+With `0`, the service deletes the sandboxes before it answers, draining ones too. This stops all their tasks.
+
+Above `0`, the service makes the sandboxes draining and answers at once. A draining sandbox no longer holds its name, so the next create of the name makes a new sandbox. It takes no new task (`410`). Its running tasks finish, and their output files stay until a task `DELETE` or until they expire. Then the service deletes the sandbox. If the grace period ends first, the service deletes the sandbox then, and this stops its tasks. A sandbox that is already draining keeps its first grace period. A delete with `0`, by group, by id or by name, deletes a draining sandbox at once. A draining sandbox counts toward the tenant's `max_sandboxes` quota until it is deleted.
+
+**Response:** `204 No Content` with `0`, when the sandboxes are deleted. `202 Accepted` with no body above `0`, when the sandboxes are draining. That response does not wait for their tasks.
+
+**Errors:** `400` invalid group or query, `401` missing or unknown API key, `403` provisioner or scaler key, `500` the service could not list the sandboxes, make them draining or delete one (retry), `502` the runner did not delete one or more sandboxes (the service tries all of them; the ones not deleted stay, retry)
+
+**Example:**
+
+```bash
+curl -X DELETE "http://localhost:8080/code/sandbox-groups/abc:e:42?gracePeriodSeconds=300" \
   -H "X-Api-Key: YOUR_API_KEY"
 ```
 
@@ -1115,6 +1165,8 @@ Admin or provisioner. Create a tenant. By default also mints one API key (`creat
 
 The plaintext `api_key` is only returned on create. Store it securely.
 
+**Errors:** `400` invalid body, unknown field or `max_sandboxes` out of bounds, `403` tenant or scaler key
+
 **Example:**
 
 ```bash
@@ -1126,7 +1178,9 @@ curl -X POST http://localhost:8080/admin/tenants \
 
 ### GET /admin/tenants/{id}
 
-Admin only. Get a tenant by id.
+Admin only. Get a tenant by id. Returns the tenant object, as in [PATCH](#patch-admintenantsid).
+
+**Errors:** `400` invalid tenant id, `404` tenant not found
 
 ### PATCH /admin/tenants/{id}
 
@@ -1169,23 +1223,31 @@ curl -X PATCH http://localhost:8080/admin/tenants/0f0e0d0c-0000-4000-8000-000000
 
 ### DELETE /admin/tenants/{id}
 
-Admin or provisioner. Delete a tenant and its API keys (`204`).
+Admin or provisioner. Delete a tenant and its API keys (`204`, also when the tenant does not exist).
 
 Fails with `409 Conflict` if the tenant still owns sandboxes — delete those first with an admin key or the tenant's own key; a provisioner key cannot. This avoids orphaning running sandboxes after credentials are removed.
+
+**Errors:** `400` invalid tenant id, `409` tenant owns sandboxes
 
 `DeleteTenant` locks the tenant row while checking ownership and deleting, and tenant sandbox `Create` takes the same lock before insert. That closes the race where a sandbox create is in flight (runner VM already started, store row not yet written) while delete sees an empty count.
 
 ### GET /admin/tenants/{id}/keys
 
-Admin only. List API key metadata for a tenant (no plaintext secrets).
+Admin only. List API key metadata for a tenant (no plaintext secrets), newest first. Returns an array of `{id, tenant_id, prefix, created_at, revoked_at}`. A revoked key stays in the list; `revoked_at` is its revocation time in Unix seconds and is left out for an active key.
+
+**Errors:** `400` invalid tenant id, `404` tenant not found
 
 ### POST /admin/tenants/{id}/keys
 
-Admin only. Mint an additional API key for the tenant. Returns plaintext `api_key` once (`201`).
+Admin only. Mint an additional API key for the tenant. Returns `{id, tenant_id, prefix, created_at, api_key}` with the plaintext `api_key` once (`201`).
+
+**Errors:** `400` invalid tenant id, `404` tenant not found
 
 ### DELETE /admin/tenants/{id}/keys/{keyId}
 
 Admin only. Revoke an API key (`204`). The API replica that handles the revoke rejects the key from the next request on; other replicas may still accept it for up to `SANDBOX_API_KEY_CACHE_TTL` (default `15s`). Exec streams that are already open keep running.
+
+**Errors:** `400` invalid id, `404` api key not found (also when the key belongs to another tenant)
 
 ---
 

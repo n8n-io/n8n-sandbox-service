@@ -22,6 +22,8 @@ data:
   SANDBOX_API_IDLE_DELETE_AFTER: {{ .Values.api.config.idleDeleteAfter | quote }}
   SANDBOX_API_IDLE_DELETE_SAFETY_BUFFER: {{ .Values.api.config.idleDeleteSafetyBuffer | quote }}
   SANDBOX_API_IDLE_SWEEP_INTERVAL: {{ .Values.api.config.idleSweepInterval | quote }}
+  SANDBOX_API_CODE_IDLE_DELETE_SAFETY_BUFFER: {{ .Values.api.config.codeIdleDeleteSafetyBuffer | quote }}
+  SANDBOX_API_CODE_IDLE_SWEEP_INTERVAL: {{ .Values.api.config.codeIdleSweepInterval | quote }}
   {{- if include "n8n-sandbox-service.apiVolumeObjectsPort" . }}
   SANDBOX_API_VOLUME_STORE: "local"
   SANDBOX_API_VOLUME_LOCAL_LISTEN_ADDR: {{ .Values.api.config.volumeLocalListenAddr | toString | trim | quote }}

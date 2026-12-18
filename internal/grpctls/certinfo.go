@@ -1,3 +1,8 @@
+// Support logging the certificates this process sees. Format a certificate
+// serial number, get the certificate of a gRPC peer, and log a peer certificate
+// the first time this process sees it for its subject and issuer, so a renewal
+// is logged too.
+
 package grpctls
 
 import (
@@ -67,7 +72,7 @@ var seenPeers = struct {
 	fp map[string]string
 }{fp: map[string]string{}}
 
-// NotePeer logs certificate the first time this process sees it for its subject and
+// NotePeer logs certificate the first time this process sees it for its subject and issuer, and
 // reports whether it did, so a renewal on the other side of a connection shows
 // up in this process's log. Call it only with the certificate of a peer that
 // completed the handshake and authenticated: tls.Config.VerifyConnection runs

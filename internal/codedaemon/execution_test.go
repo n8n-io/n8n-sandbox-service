@@ -34,15 +34,22 @@ func (w blockedFlush) Flush() {
 	<-w.resume
 }
 
+type runtimeGroupTrigger int
+
+const (
+	groupCleanupAfterTimeout runtimeGroupTrigger = iota
+	groupCleanupAfterRuntimeExit
+)
+
 func TestTimeoutKillsRuntimeGroupWhileAcceptedFlushIsBlocked(t *testing.T) {
-	testRuntimeGroupCleanup(t, false)
+	testRuntimeGroupCleanup(t, groupCleanupAfterTimeout)
 }
 
 func TestRuntimeExitKillsChildHoldingControlSocket(t *testing.T) {
-	testRuntimeGroupCleanup(t, true)
+	testRuntimeGroupCleanup(t, groupCleanupAfterRuntimeExit)
 }
 
-func testRuntimeGroupCleanup(t *testing.T, killLeader bool) {
+func testRuntimeGroupCleanup(t *testing.T, trigger runtimeGroupTrigger) {
 	t.Helper()
 	daemon := testDaemon(t, Config{})
 	worker, err := daemon.supervisor.getWorker(t.Context())
@@ -58,7 +65,7 @@ func testRuntimeGroupCleanup(t *testing.T, killLeader bool) {
 		t.Fatal(err)
 	}
 	spec := `{"taskId":"hang-with-child","timeoutMs":2000}`
-	if killLeader {
+	if trigger == groupCleanupAfterRuntimeExit {
 		spec = `{"taskId":"hang-with-child","timeoutMs":60000}`
 	}
 	request := taskRequest(t, spec, map[string]string{"bin/0": listener.Addr().String()})
@@ -79,7 +86,7 @@ func testRuntimeGroupCleanup(t *testing.T, killLeader bool) {
 		t.Fatal(err)
 	}
 	defer child.Close()
-	if killLeader {
+	if trigger == groupCleanupAfterRuntimeExit {
 		if err := worker.cmd.Process.Kill(); err != nil {
 			t.Fatal(err)
 		}

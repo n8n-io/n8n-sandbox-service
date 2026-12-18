@@ -1,5 +1,7 @@
 //go:build linux
 
+// Open a connection from inside a network namespace, on a locked OS thread.
+
 package firecracker
 
 import (

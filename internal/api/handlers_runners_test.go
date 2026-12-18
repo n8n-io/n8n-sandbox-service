@@ -252,7 +252,7 @@ func TestSetRunnerCordonScalerUncordonRacingAnAdminTakeover(t *testing.T) {
 	fake.mu.Lock()
 	fake.cordonHook = func(cordoned bool) {
 		if !cordoned {
-			if claimed, err := reg.ClaimCordon("r-a", "admin", true); err != nil || !claimed {
+			if claimed, err := reg.ClaimCordon("r-a", registry.CordonClaimant{Name: "admin", MayTakeOver: true}); err != nil || !claimed {
 				t.Errorf("admin takeover = %v, %v", claimed, err)
 			}
 		}

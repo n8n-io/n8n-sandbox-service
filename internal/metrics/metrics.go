@@ -218,6 +218,9 @@ type APIRecorder struct {
 	sandboxOps   *prometheus.CounterVec
 	placements   *prometheus.CounterVec
 	volumes      *prometheus.CounterVec
+
+	codeDrainsStarted prometheus.Counter
+	codeDrainsEnded   *prometheus.CounterVec
 }
 
 // NewAPIRecorder builds the API recorder. If enabled is false, the returned
@@ -256,6 +259,7 @@ func NewAPIRecorder(enabled bool) *APIRecorder {
 		[]string{"result"},
 	)
 	reg.MustRegister(sandboxOps, placements, volumes)
+	codeDrainsStarted, codeDrainsEnded := buildCodeDrainMetrics(reg)
 	return &APIRecorder{
 		reg:          reg,
 		httpRequests: httpReq,
@@ -265,6 +269,9 @@ func NewAPIRecorder(enabled bool) *APIRecorder {
 		sandboxOps:   sandboxOps,
 		placements:   placements,
 		volumes:      volumes,
+
+		codeDrainsStarted: codeDrainsStarted,
+		codeDrainsEnded:   codeDrainsEnded,
 	}
 }
 
@@ -994,7 +1001,7 @@ func (r *RunnerRecorder) VolumeLeftOutCount(reason string) float64 {
 	return testutil.ToFloat64(r.volumesLeftOut.WithLabelValues(reason))
 }
 
-func resultLabel(success bool) string {
+func resultLabel(success bool) string { //nolint:revive // success is the observed result, mapped to its label.
 	if success {
 		return "success"
 	}

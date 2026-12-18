@@ -141,11 +141,11 @@ func newTestRuntime(capacity int32) *Runtime {
 	return rt
 }
 
-var testVolumeSpace = volumeSpace{free: 400 << 30, total: 440 << 30}
+var testVolumeSpace = volumeSpace{free: 400 << 30, total: 440 << 30} // 400 GiB free, 440 GiB total
 
 // testKernelPin is what the template kernel stats as under test, so a test that
 // rebuilds the template only has to return something other than this.
-var testKernelPin = kernelPin{size: 42 << 20, modTime: time.Unix(1700000000, 0)}
+var testKernelPin = kernelPin{size: 42 << 20, modTime: time.Unix(1700000000, 0)} // 42 MiB
 
 func TestRuntimeReadyChecksFirecrackerAssets(t *testing.T) {
 	rt := testRuntime(1)

@@ -87,7 +87,7 @@ func (x *execution) watch(ctx context.Context) executionOutcome {
 	return stopped
 }
 
-func resultOutcome(msg workerMessage, ok bool) executionOutcome {
+func resultOutcome(msg workerMessage, ok bool) executionOutcome { //nolint:revive // ok is the receive status of the result channel, mapped to the outcome.
 	if !ok {
 		return executionOutcome{code: "crashed", message: "runtime exited"}
 	}

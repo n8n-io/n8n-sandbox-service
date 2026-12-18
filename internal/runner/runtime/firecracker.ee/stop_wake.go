@@ -1,3 +1,7 @@
+// Stop a sandbox by writing a snapshot and freeing its slot. Wake the sandbox
+// from that snapshot, or cold boot its rootfs when the snapshot cannot be used,
+// and serialize the transitions of one sandbox.
+
 package firecracker
 
 import (
@@ -271,8 +275,9 @@ func (r *Runtime) activateSandboxVM(ctx context.Context, state *sandboxState, ti
 	r.mu.Lock()
 	generation := state.generation
 	// Read up front: Shutdown can overwrite the claim while the guest starts.
-	creating := state.transition == transitionCreating
+	transition := state.transition
 	r.mu.Unlock()
+	creating := transition == transitionCreating
 	var process process
 	err := timer.step(stepStartJailer, func() error {
 		var startErr error
@@ -331,7 +336,7 @@ func (r *Runtime) activateSandboxVM(ctx context.Context, state *sandboxState, ti
 	// The guest daemon of the golden snapshot and of a cold boot holds root and
 	// serves nothing else until this request. A stop snapshot is taken after it.
 	if creating || coldBooted {
-		return r.mountGuestVolumes(ctx, state, creating, timer)
+		return r.mountGuestVolumes(ctx, state, transition, timer)
 	}
 	return nil
 }

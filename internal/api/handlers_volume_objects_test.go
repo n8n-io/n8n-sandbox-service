@@ -200,7 +200,7 @@ func TestVolumeObjectRouteCountsDownloadsPerScope(t *testing.T) {
 // stops reading would hold its slot for as long as it keeps the connection.
 func TestVolumeObjectStalledDownloadGivesBackItsSlot(t *testing.T) {
 	vs := newVolumeTestLocal(t)
-	const size = 32 << 20 // more than the socket buffers on both ends hold
+	const size = 32 << 20 // 32 MiB; more than the socket buffers on both ends hold
 	if _, err := vs.Put(context.Background(), volumeKey, io.LimitReader(zeroReader{}, size), volumestore.PutOptions{MaxBytes: size}); err != nil {
 		t.Fatal(err)
 	}

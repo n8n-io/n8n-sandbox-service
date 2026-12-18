@@ -16,6 +16,8 @@ const callsByMethod: Record<string, Call> = {
   deleteSandbox: (client, options) => client.deleteSandbox(sandboxId, options),
   deleteCodeSandbox: (client, options) => client.deleteCodeSandbox(sandboxId, options),
   deleteCodeSandboxByName: (client, options) => client.deleteCodeSandboxByName("name", options),
+  deleteCodeSandboxGroup: (client, { signal }) =>
+    client.deleteCodeSandboxGroup("group", { gracePeriodSeconds: 60, signal }),
   cancelCodeTask: (client, options) => client.cancelCodeTask(sandboxId, "t_1", options),
   deleteCodeTaskOutputs: (client, options) =>
     client.deleteCodeTaskOutputs(sandboxId, "t_1", options),
@@ -135,6 +137,28 @@ describe("abort signal", () => {
     await expect(
       client.createSandbox({ egress: "public", signal: abort.signal }),
     ).rejects.toMatchObject({ status: 0 });
+    expect(requests).toBe(1);
+  });
+
+  it("stops the wait between the retries of deleteCodeSandboxGroup when the signal is aborted", async () => {
+    const abort = new AbortController();
+    let requests = 0;
+    server = await startTestServer((_request, response) => {
+      requests += 1;
+      response.writeHead(503);
+      response.end();
+      // Aborts once the delete waits.
+      setTimeout(() => abort.abort(), 20);
+    });
+    const client = new SandboxClient({
+      baseUrl: server.baseUrl,
+      apiKey: "key",
+      retry: { attempts: 3, baseDelayMs: 60_000, jitter: false },
+    });
+
+    await expect(
+      client.deleteCodeSandboxGroup("group", { signal: abort.signal }),
+    ).rejects.toMatchObject({ status: 0, message: "Request aborted" });
     expect(requests).toBe(1);
   });
 

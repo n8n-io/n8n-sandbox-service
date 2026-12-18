@@ -1,3 +1,6 @@
+// Serve the objects of the local volume store to runners. End a download when
+// the client stops reading.
+
 package api
 
 import (

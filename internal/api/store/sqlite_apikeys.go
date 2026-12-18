@@ -1,3 +1,5 @@
+// Implement the tenant API key queries on SQLite.
+
 package store
 
 import (

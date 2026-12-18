@@ -1,4 +1,5 @@
-// Package store provides persistent storage for sandbox records (SQLite or Postgres).
+// Package store provides persistent storage for sandboxes, tenants, API keys and shared volumes
+// (SQLite or Postgres).
 package store
 
 import (
@@ -14,6 +15,25 @@ var (
 	errInvalidKind = errors.New("store: invalid sandbox kind")
 	errNoKinds     = errors.New("store: no sandbox kinds given")
 )
+
+// errInvalidDrainingSince is returned for a draining_since that is not above 0.
+var errInvalidDrainingSince = errors.New("store: draining_since is not above 0")
+
+// errInvalidDrainDeadline is returned for a drain_deadline that is before its
+// draining_since.
+var errInvalidDrainDeadline = errors.New("store: drain_deadline is before draining_since")
+
+// checkDrainTimes returns an error unless drainingSince is above 0 and
+// drainDeadline is not before it.
+func checkDrainTimes(drainingSince, drainDeadline int64) error {
+	if drainingSince <= 0 {
+		return errInvalidDrainingSince
+	}
+	if drainDeadline < drainingSince {
+		return errInvalidDrainDeadline
+	}
+	return nil
+}
 
 // ErrTenantHasSandboxes is returned when DeleteTenant is called while the tenant
 // still owns sandbox rows.
@@ -61,6 +81,8 @@ type SandboxFilter struct {
 	Kinds []Kind
 	// TenantID selects the sandboxes of one tenant; "" selects every tenant.
 	TenantID string
+	// Draining selects only the sandboxes that are draining.
+	Draining bool
 }
 
 // KindFilter selects the sandboxes of kinds, whatever their tenant.
@@ -93,6 +115,9 @@ func (f SandboxFilter) where(conds []string, args []any, placeholder func(positi
 	if f.TenantID != "" {
 		args = append(args, f.TenantID)
 		conds = append(conds, "tenant_id = "+placeholder(len(args)))
+	}
+	if f.Draining {
+		conds = append(conds, "sandboxes.draining_since <> 0")
 	}
 	return strings.Join(conds, " AND "), args, nil
 }
@@ -146,13 +171,20 @@ type SandboxRecord struct {
 	Egress                string // Outbound network policy: "public" or "none"; fixed at creation
 	Kind                  Kind   // Required on create
 	Name                  string // Code sandboxes: chosen by the client, unique per tenant among those not draining
+	Group                 string // Code sandboxes: chosen by the client, "" = no group
 	OptionsHash           string // Code sandboxes: hash of the options the sandbox was created with
 	IdleTimeoutMs         int64  // Code sandboxes: 0 = not set
 	MaxAgeMs              int64  // Code sandboxes: 0 = not set
 	DrainingSince         int64  // Unix seconds the sandbox started draining; 0 = not draining
+	DrainDeadline         int64  // Unix seconds from which the service deletes the draining sandbox; 0 = not draining
 	// Volumes is the JSON of the volumes the create asked for and whether the
 	// sandbox has each, "" for none.
 	Volumes string
+}
+
+// IsDraining reports whether the sandbox is draining.
+func (r *SandboxRecord) IsDraining() bool {
+	return r.DrainingSince != 0
 }
 
 // Tenant is a provisioned consumer of the sandbox API (e.g. an n8n instance).
@@ -206,13 +238,34 @@ type SandboxStore interface {
 	// ListCodeSandboxesByName returns all code sandboxes of the tenant that
 	// have the name, draining or not, oldest first.
 	ListCodeSandboxesByName(tenantID, name string) ([]*SandboxRecord, error)
+	// ListCodeSandboxesByGroup returns all code sandboxes of the tenant that
+	// have the group, draining or not, oldest first. The empty group selects
+	// no sandbox.
+	ListCodeSandboxesByGroup(tenantID, group string) ([]*SandboxRecord, error)
+	// SetCodeSandboxGroupsDraining sets draining_since to drainingSince and
+	// drain_deadline to drainDeadline, both in Unix seconds, on the code
+	// sandboxes of the tenant that have one of groups and are not draining,
+	// and returns them. A sandbox with no group is never one of them. A
+	// drainingSince of 0 or less is an error, and so is a drainDeadline
+	// before drainingSince.
+	SetCodeSandboxGroupsDraining(ctx context.Context, tenantID string, groups []string, drainingSince, drainDeadline int64) ([]*SandboxRecord, error)
+	// SetCodeSandboxDraining sets draining_since and drain_deadline on the
+	// code sandbox id when it is not draining, and returns the sandboxes that
+	// it changed: that sandbox, or none. It checks no tenant. The times
+	// follow the rules of SetCodeSandboxGroupsDraining.
+	SetCodeSandboxDraining(ctx context.Context, id string, drainingSince, drainDeadline int64) ([]*SandboxRecord, error)
+	// SetCodeSandboxDrainingByName sets draining_since and drain_deadline on
+	// the code sandbox of the tenant that has the name and is not draining,
+	// and returns the sandboxes that it changed: that sandbox, or none. The
+	// times follow the rules of SetCodeSandboxGroupsDraining.
+	SetCodeSandboxDrainingByName(ctx context.Context, tenantID, name string, drainingSince, drainDeadline int64) ([]*SandboxRecord, error)
 	// List returns the sandboxes filter selects, newest first.
 	List(filter SandboxFilter) ([]*SandboxRecord, error)
 	Count(filter SandboxFilter) (int64, error)
 	UpdateStatus(id, status string) error
 	Delete(id string) error
-	// RecordActivity sets each sandbox in lastActiveAt (id to unix seconds),
-	// whatever its kind, running and moves its last_active_at forward to that
+	// RecordActivity marks each sandbox in lastActiveAt (id to unix seconds),
+	// whatever its kind, as running and moves its last_active_at forward to that
 	// time, never back, in one statement. Ids without a row are skipped.
 	RecordActivity(ctx context.Context, lastActiveAt map[string]int64) error
 	// LockSandbox locks the sandbox id, whatever its kind: it reads no row.
@@ -220,10 +273,16 @@ type SandboxStore interface {
 	// ListForIdleReapDelete returns the stopped sandboxes of every kind that
 	// are idle since cutoff.
 	ListForIdleReapDelete(cutoff int64) ([]*SandboxRecord, error)
-	// ListForIdleReapStop returns the running sandboxes of every kind that are
-	// idle since cutoff and have the given ephemeral flag: regular rows are
-	// stop candidates, ephemeral rows delete candidates.
+	// ListForIdleReapStop returns running sandboxes idle since cutoff with
+	// the given ephemeral flag, except code sandboxes.
 	ListForIdleReapStop(cutoff int64, ephemeral bool) ([]*SandboxRecord, error)
+	// ListCodeSandboxesPastDrainDeadline returns the code sandboxes whose
+	// drain deadline is at now, in Unix seconds, or before.
+	ListCodeSandboxesPastDrainDeadline(now int64) ([]*SandboxRecord, error)
+	// ListForIdleCodeDelete returns running code sandboxes idle at
+	// cutoff (Unix seconds). Timeouts round up to seconds. A zero fallback
+	// excludes sandboxes without a positive timeout.
+	ListForIdleCodeDelete(cutoff, fallbackSeconds int64) ([]*SandboxRecord, error)
 
 	CreateTenant(tenant *Tenant) error
 	// CreateTenantWithAPIKey inserts the tenant and its first API key in one transaction.
@@ -275,10 +334,12 @@ func scanRecord(row scanner) (*SandboxRecord, error) {
 		&record.Egress,
 		&record.Kind,
 		&record.Name,
+		&record.Group,
 		&record.OptionsHash,
 		&record.IdleTimeoutMs,
 		&record.MaxAgeMs,
 		&record.DrainingSince,
+		&record.DrainDeadline,
 		&record.Volumes,
 	)
 	if err != nil {

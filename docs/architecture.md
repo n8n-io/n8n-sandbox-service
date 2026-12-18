@@ -69,7 +69,7 @@ For multiple API replicas (e.g. n8n Cloud), set `SANDBOX_API_STORE=postgres`. Al
 
 - **Sandbox metadata** (`sandboxes` table) — any pod can proxy, get, or delete any sandbox using stored runner routing info
 - **Runner registry** (`runners` table) — heartbeats from gRPC streams on any pod are visible cluster-wide
-- **Sweeper leadership** — a Postgres session advisory lock ensures only one pod runs the idle stop/delete sweeper per tick
+- **Sweeper leadership** — separate Postgres advisory locks let general and code idle sweeps run concurrently, each on one pod at a time. On the same pod they share a concurrency limit, taking one slot per sandbox operation
 
 SQLite remains the default for single-pod deployments (`SANDBOX_API_STORE=sqlite` or unset).
 
@@ -89,11 +89,19 @@ The API gateway is the single public-facing service. It exposes a REST API for s
 | gRPC server | `internal/api/grpc/` | `RunnerRegistry` service — accepts runner heartbeat streams |
 | Store | `internal/api/store/` | Sandbox metadata (`sqlite` default, `postgres` for multi-pod) |
 | Sweeper lock | `internal/api/store/postgres.go` | Postgres advisory lock for idle sweeper leadership |
-| Idle sweeper | `internal/api/ttl.go` | Periodic scan to stop/delete idle sandboxes (ephemeral ones are deleted, never stopped), bounded concurrency with per-call runner deadlines |
+| Idle sweep scheduling | `internal/api/idle_sweep.go` | Runs each sweeper on its own ticker and leader lock, and shares deletion and timing helpers |
+| Idle sweep workers | `internal/api/idle_sweep_workers.go` | Limits concurrent operations across both sweepers and skips unreachable runners |
+| General idle sweeper | `internal/api/idle_sweep_general_sandboxes.go` | Stops or deletes idle general sandboxes |
+| Code idle sweeper | `internal/api/idle_sweep_code_sandboxes.go` | Deletes code sandboxes past their individual idle windows, even when general cleanup is off |
 | Shared volume sweep | `internal/api/volumes/sweep.go` | Removes what failed shared volume publishes and deletes left, every 5 min in every API pod |
+| Drain timeout sweep | `internal/api/code_drain_sweep.go` | Deletes the draining code sandboxes whose drain deadline is passed, one at a time, every minute in every API pod, also when the idle sweeper is off. If the runner does not delete the sandbox, the record stays and the next sweep tries again, and once the runner is gone for `SANDBOX_API_ORPHAN_REAP_BUFFER` the sweep deletes only the record |
+| Code drainer | `internal/api/code_drain.go` | Has the runner of each code sandbox that a delete with a grace period on its pod makes draining remove the sandbox when its tasks have ended, or at its drain deadline, and then deletes the sandbox |
 | Activity recorder | `internal/api/activity.go` | Writes `last_active_at` in the background ([Sandbox activity](#sandbox-activity)) |
 | Key cache | `internal/api/apikey_cache.go` | Per-replica cache of tenant key lookups ([Tenant key cache](#tenant-key-cache)) |
 | Shared volumes | `internal/api/volumes/` | Publishes shared volumes into the volume store and has a runner build their images |
+| Volume store | `internal/api/volumestore/` | Holds the volume objects: `local` (signed URLs) or `remote` (a `VolumeStore` gRPC helper, [volume-store-helper.md](volume-store-helper.md)) |
+| Volume object listener | `cmd/api/volume_objects_server.go`, `internal/api/handlers_volume_objects.go` | mTLS HTTPS listener that serves the objects of the `local` store to runners |
+| Runner control client | `internal/api/runnerctl/` | gRPC client for the runners' `SandboxControl` service, including `BuildVolume` |
 | Config | `internal/api/config/` | Environment variable parsing and validation |
 
 **Middleware chain:** Recovery → CORS (optional) → Logging → Auth (API key) → Metrics (optional)
@@ -112,7 +120,7 @@ Each runner hosts sandboxes through the shared `runtime.Runtime` contract. The D
 | Remote runtime | `internal/runner/runtime/remote/` | Create and delete sandboxes through a customer's gRPC runtime adapter; see [Remote runtime](remote-runtime.md) |
 | Docker client | `internal/runner/runtime/docker/docker_client.go` | Thin wrapper around the `docker` CLI |
 | Registration client | `internal/runner/register/` | gRPC heartbeat stream to API; sends capacity, health and cordon state every 10s, and at once when cordon changes |
-| gRPC control server | `internal/runner/grpc_control.go` | `SandboxControl` service — accepts create/stop/delete RPCs from API, and cordon RPCs |
+| gRPC control server | `internal/runner/grpc_control.go` | `SandboxControl` service — accepts create/stop/delete, cordon (`GetCordon`, `SetCordon`) and `BuildVolume` RPCs from the API |
 | HTTP proxy | `internal/runner/proxy.go` | Reverse proxy from runner HTTP to sandbox daemon |
 | Network rules | `internal/runner/runtime/docker/netrules/` | iptables rules for Docker sandbox network isolation |
 | Resource limits | `internal/runner/runtime/docker/resource_limits.go` | Memory, CPU, PID, and disk quota enforcement |
@@ -135,6 +143,8 @@ The sandbox and code base images bundle `tini` as PID 1 (`ENTRYPOINT ["/usr/bin/
 | File operations | `internal/daemon/files.go` | Read, write, append, copy, move, delete, list, stat |
 | Protocol | `internal/daemon/protocol.go` | NDJSON event format with sequence numbers |
 
+Code sandboxes (`POST /code/sandboxes`) run the code daemon instead (`cmd/code-daemon/`, `internal/codedaemon/`), also on `:8081`. It serves `GET /healthz`, `POST /tasks`, `DELETE /tasks/{taskId}` and `GET /tasks/{taskId}/outputs/{path...}`, and runs tasks in a runtime process started from the [runtime volume](code-runtime-volume.md).
+
 ## Communication Patterns
 
 ### Client → API (REST + API Key)
@@ -151,7 +161,7 @@ Runners register with the API by opening a long-lived gRPC stream (`RunnerRegist
 
 ### API → Runner Control (gRPC Unary + mTLS)
 
-When a client creates or deletes a sandbox, the API calls the runner's `SandboxControl` gRPC service (`CreateSandbox`, `StopSandbox`, `DeleteSandbox`). A delete the runner has received runs to its end on the runtime's own budget, even if the API stops waiting. With `SANDBOX_API_VOLUME_BUILD=firecracker`, a [shared volume](API.md#shared-volumes) publish also calls `BuildVolume`. This channel also uses mTLS with API key authentication in gRPC metadata.
+When a client creates or deletes a sandbox, the API calls the runner's `SandboxControl` gRPC service (`CreateSandbox`, `StopSandbox`, `DeleteSandbox`). A delete the runner has received runs to its end on the runtime's own budget, even if the API stops waiting. The wait of a grace period, described below, is the exception. With `SANDBOX_API_VOLUME_BUILD=firecracker`, a [shared volume](API.md#shared-volumes) publish also calls `BuildVolume`. This channel also uses mTLS with API key authentication in gRPC metadata.
 
 The runner's HTTP listener uses the same certificate and the same client CA, so both channels to a runner share one identity. It negotiates with `VerifyClientCertIfGiven` so that health probes, which cannot present a certificate, still reach `/livez` and `/readyz`; the auth middleware requires a verified certificate on every other route.
 
@@ -168,6 +178,8 @@ Client → API (HTTP) → Runner (HTTP reverse proxy) → Daemon (HTTP on :8081)
 ```
 
 Code sandbox tasks (`POST /code/sandboxes/{id}/tasks`) take the same path: the API sends them to the runner's `/sandboxes/{id}/tasks`, and the runner to the daemon's `/tasks`. Task output requests (`GET /code/sandboxes/{id}/tasks/{taskId}/outputs/{path}`) take the same path to the daemon's `/tasks/{taskId}/outputs/{path}`. Task `DELETE`s take the same path to the daemon's `/tasks/{taskId}`, but never wake a stopped sandbox: the runner answers `404`, since a stopped sandbox has no running task. Code sandboxes are ephemeral, so the cordon check below does not apply to them. Task responses count as [sandbox activity](#sandbox-activity).
+
+The gRPC `DeleteSandbox` call takes a grace period (`grace_period_seconds`), for code sandboxes. Above `0`, the runner first sends `DELETE /` to the daemon. From then on, the daemon answers `410` to new tasks, and running tasks finish as usual. The daemon answers each drain with `204` when no task request is in progress, it keeps no output file of a task and no download of an output file is in progress, and stays draining if the caller leaves first. This gives a client the time to download the result of a finished task: while a drain waits, the daemon still serves the output files and the task `DELETE`, and an output file goes away on that `DELETE` or when it expires (`CODE_DAEMON_OUTPUT_TTL`). The runner removes the sandbox when the daemon answers `204` or when the grace period ends, and its answer says whether the daemon answered in time (`drained`). When the caller leaves during the wait, or when the daemon cannot be reached or gives another answer, the runner removes nothing and the call fails. The runner never wakes a stopped sandbox for the wait: it removes it at once, since a stop ends the tasks of a sandbox and the daemon that serves their output files. Only the daemon's memory holds the drain, so a sandbox that starts again accepts tasks. At most 1 call waits for the daemon of one sandbox at a time, and the runner refuses the next one. The API answers `410` to a new task itself when its store has the sandbox as draining, and deletes a draining code sandbox when the drain deadline of its record is passed. The code drainer of the API (`internal/api/code_drain.go`) calls `DeleteSandbox` on the runner of a draining sandbox with the time left until the drain deadline as the grace period, and without the sandbox lock. A runner of a version that does not know `grace_period_seconds` removes the sandbox at once. When the runner has removed the sandbox, the drainer deletes the sandbox under the sandbox lock, which calls the runner again, and then deletes its record. After a call or a delete that fails, it tries again 30 seconds later, until the drain deadline. An API pod deletes 2 such sandboxes at the same time at most. `DELETE /code/sandbox-groups/{group}` with a grace period makes the code sandboxes of the caller's tenant that have the group draining in the store, in one statement, with the end of the grace period as their drain deadline, and gives them to the code drainer of its pod. Only that pod calls their runners. A sandbox whose pod stops, or whose pod did not get the answer of the store, gets no call, and the drain timeout sweep deletes it at its drain deadline. With no grace period, the route deletes each sandbox of the group under the sandbox lock, as the delete by name does.
 
 Each hop uses `httputil.ReverseProxy` with URL rewriting. The runner can wake a stopped container before proxying. On a route that can wake the sandbox (every one but execution and task `DELETE`), if the API's row says stopped and the registry says the runner is cordoned, the API doesn't proxy: it deletes the sandbox and answers `404`, so the client creates it again on another runner. For a runner that can't be reached, it deletes only the row. A delete the runner fails answers `503` and keeps the row.
 
@@ -211,7 +223,9 @@ The report is spent by the first request that wakes the sandbox, so `DELETE /san
 
 The idle sweeper stops and deletes sandboxes by `last_active_at`. Writing it on every request would put a database write on every response, and a burst to one sandbox would queue on its row. So each API replica collects the sandboxes it serves in memory and writes them in the background (`internal/api/activity.go`), all in one statement.
 
-**What counts:** an exec, file or code sandbox task response from the sandbox, from when it starts until it ends. `GET /sandboxes/{id}`, `5xx` responses, runner redirects and runner "sandbox gone" answers do not.
+**What counts:** exec, file and task responses count until they end. Task uploads and output downloads also count while waiting for headers: a periodic write can record a pending request even if it later fails. The activity cap covers the whole request in that case. `GET /sandboxes/{id}`, `5xx` responses, runner redirects and runner "sandbox gone" answers do not themselves count.
+
+**Code sandboxes:** only API pods with `code` in `SANDBOX_API_SANDBOX_KINDS` run the independent sweeper that checks individual idle windows (`SANDBOX_API_CODE_IDLE_SWEEP_INTERVAL`, default 15 s). With default settings, a 30 s window allows requests through 40 s of inactivity. The sandbox is eligible for deletion after 65 s (30 s + 20 s write allowance + 15 s safety buffer). The next sweep normally starts by 80 s. Slow sweeps or unavailable runners can delay deletion.
 
 **When `last_active_at` is written**, with `T` = `SANDBOX_API_ACTIVITY_WRITE_INTERVAL` (5 s): every `T`, one statement per replica writes each sandbox it served since the last write. The time written is when its latest response started or ended or, while a response is still open, the time of the write; a response counts as open for at most `SANDBOX_API_MAX_RESPONSE_ACTIVITY` (30 min). A burst to one sandbox therefore costs one row per replica. The statement never moves `last_active_at` back, and it sets `status` to `running`. A request that wakes a stopped sandbox, or comes after a quiet spell, asks for the write at once instead of at the next `T`, so `GET` shows the sandbox running about one database round trip later. A failed write is retried at the next `T`. Writes never delay a response, and each gets up to `T`.
 

@@ -442,7 +442,7 @@ func TestBuildVolumeLeavesSandboxCreatesAlone(t *testing.T) {
 func TestBuildVolumeRefusesBelowTheDiskFloor(t *testing.T) {
 	harness := newBuilderHarness(t)
 	needed := volumebuild.DriveBytes(testBuildParams.TarBytes) + volumebuild.ImageBytes(testBuildParams)
-	const total = 100 << 30
+	const total = 100 << 30 // 100 GiB
 	floor := int64(total * runnerruntime.DiskFloorPercent / 100)
 
 	harness.rt.deps.volumeSpace = func(string) (volumeSpace, error) { return volumeSpace{free: floor + needed - 1, total: total}, nil }
@@ -526,7 +526,7 @@ func TestBuildVolumeReportsWhatTheBuilderRecorded(t *testing.T) {
 		"an ok record on a resized image": {func(t *testing.T) func(volumeBuildFiles) {
 			return func(files volumeBuildFiles) {
 				guestBuilds(t, okStatus, "")(files)
-				_ = os.Truncate(files.drives[volumebuild.DriveOutput], 1<<30)
+				_ = os.Truncate(files.drives[volumebuild.DriveOutput], 1<<30) // 1 GiB
 			}
 		}, volumebuild.ReasonInternal},
 		"an ok record on an image that is now a link": {func(t *testing.T) func(volumeBuildFiles) {

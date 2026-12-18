@@ -1,3 +1,6 @@
+// Run the docker CLI commands for sandbox containers, and set the network,
+// security and resource options of the containers it creates.
+
 package docker
 
 import (
@@ -250,7 +253,7 @@ func dockerCodeDaemonArgs(kind sandboxKind) []string {
 // only filter IPv4, so sandboxes could otherwise bypass the policy via
 // link-local/ULA or v6 metadata addresses. A host without IPv6 gives the
 // container none, and has no net.ipv6 sysctls to set.
-func dockerIPv6Args(onlyIPv4 bool) []string {
+func dockerIPv6Args(onlyIPv4 bool) []string { //nolint:revive // onlyIPv4 is a property of the host, mapped to arguments; the caller does not choose it.
 	if onlyIPv4 {
 		return nil
 	}
