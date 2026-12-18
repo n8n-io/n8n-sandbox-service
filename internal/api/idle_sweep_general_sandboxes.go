@@ -12,6 +12,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/runnerctl"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 type generalIdleSweepStore interface {
@@ -134,7 +135,7 @@ func (w *IdleSweepWorkers) sweepEphemeralSandboxes(ctx context.Context, sandboxS
 	}
 
 	return w.sweepConcurrently(ctx, sandboxStore, "ephemeral", records, func(ctx context.Context, rec *store.SandboxRecord) (bool, error) {
-		if rec.Kind == store.KindCode || !rec.Ephemeral || rec.Status != "running" || rec.LastActiveAt > cutoff {
+		if rec.Kind == sandboxkind.Code || !rec.Ephemeral || rec.Status != "running" || rec.LastActiveAt > cutoff {
 			return false, nil
 		}
 		return deleteIdleSandbox(ctx, sandboxStore, reg, cfg, tlsCfg, rec, now, "ephemeral")

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // The /sandboxes routes serve general sandboxes only: a code sandbox is not
@@ -24,8 +25,8 @@ func TestGeneralRoutesDoNotServeCodeSandboxes(t *testing.T) {
 	router, sandboxStore := newTestGateway(t, "admin-key")
 	codeID, generalID := "c0de0000-0000-0000-0000-000000000001", "def00000-0000-0000-0000-000000000001"
 	for _, rec := range []*store.SandboxRecord{
-		{ID: codeID, Kind: store.KindCode, Name: "n"},
-		{ID: generalID, Kind: store.KindGeneral},
+		{ID: codeID, Kind: sandboxkind.Code, Name: "n"},
+		{ID: generalID, Kind: sandboxkind.General},
 	} {
 		rec.Status, rec.CreatedAt, rec.LastActiveAt = "running", 1, 1
 		rec.TenantID, rec.RunnerHTTPBase = store.AdminTenantID, runner.URL

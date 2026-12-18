@@ -17,6 +17,7 @@ import (
 
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/grpctls"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // TestSandboxProxyRefusesRunnerRedirect: a runner answering a proxied route
@@ -42,7 +43,7 @@ func TestSandboxProxyRefusesRunnerRedirect(t *testing.T) {
 	sid := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: 1, RunnerHTTPBase: runner.URL,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}

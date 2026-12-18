@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 func TestSandboxFilterWhere(t *testing.T) {
@@ -18,14 +20,14 @@ func TestSandboxFilterWhere(t *testing.T) {
 		wantCond string
 		wantArgs []any
 	}{
-		{KindFilter(KindCode), "id = $1 AND kind IN ($2)", []any{"id", "code"}},
-		{KindFilter(KindGeneral, KindGeneral), "id = $1 AND kind IN ($2, $3)", []any{"id", "general", "general"}},
-		{KindFilter(AllKinds()...), "id = $1", []any{"id"}},
-		{KindFilter(KindCode, KindGeneral), "id = $1", []any{"id"}},
-		{SandboxFilter{Kinds: AllKinds(), TenantID: "t"}, "id = $1 AND tenant_id = $2", []any{"id", "t"}},
-		{SandboxFilter{Kinds: []Kind{KindCode}, TenantID: "t"}, "id = $1 AND kind IN ($2) AND tenant_id = $3", []any{"id", "code", "t"}},
-		{SandboxFilter{Kinds: AllKinds(), Draining: true}, "id = $1 AND sandboxes.draining_since <> 0", []any{"id"}},
-		{SandboxFilter{Kinds: []Kind{KindCode}, TenantID: "t", Draining: true}, "id = $1 AND kind IN ($2) AND tenant_id = $3 AND sandboxes.draining_since <> 0", []any{"id", "code", "t"}},
+		{KindFilter(sandboxkind.Code), "id = $1 AND kind IN ($2)", []any{"id", "code"}},
+		{KindFilter(sandboxkind.General, sandboxkind.General), "id = $1 AND kind IN ($2, $3)", []any{"id", "general", "general"}},
+		{KindFilter(sandboxkind.All()...), "id = $1", []any{"id"}},
+		{KindFilter(sandboxkind.Code, sandboxkind.General), "id = $1", []any{"id"}},
+		{SandboxFilter{Kinds: sandboxkind.All(), TenantID: "t"}, "id = $1 AND tenant_id = $2", []any{"id", "t"}},
+		{SandboxFilter{Kinds: []sandboxkind.Kind{sandboxkind.Code}, TenantID: "t"}, "id = $1 AND kind IN ($2) AND tenant_id = $3", []any{"id", "code", "t"}},
+		{SandboxFilter{Kinds: sandboxkind.All(), Draining: true}, "id = $1 AND sandboxes.draining_since <> 0", []any{"id"}},
+		{SandboxFilter{Kinds: []sandboxkind.Kind{sandboxkind.Code}, TenantID: "t", Draining: true}, "id = $1 AND kind IN ($2) AND tenant_id = $3 AND sandboxes.draining_since <> 0", []any{"id", "code", "t"}},
 	} {
 		cond, args, err := tc.filter.where([]string{"id = $1"}, []any{"id"}, pg)
 		if err != nil || cond != tc.wantCond || !slices.Equal(args, tc.wantArgs) {
@@ -34,10 +36,10 @@ func TestSandboxFilterWhere(t *testing.T) {
 	}
 	// No condition at all is "", so callers leave out WHERE and SQLite counts
 	// without a scan.
-	if cond, args, err := KindFilter(AllKinds()...).where(nil, nil, pg); err != nil || cond != "" || len(args) != 0 {
+	if cond, args, err := KindFilter(sandboxkind.All()...).where(nil, nil, pg); err != nil || cond != "" || len(args) != 0 {
 		t.Errorf("where(all kinds) = %q %v err=%v, want no condition", cond, args, err)
 	}
-	for _, filter := range []SandboxFilter{{}, KindFilter(KindGeneral, "x"), KindFilter(KindGeneral, KindCode, "")} {
+	for _, filter := range []SandboxFilter{{}, KindFilter(sandboxkind.General, "x"), KindFilter(sandboxkind.General, sandboxkind.Code, "")} {
 		if _, _, err := filter.where(nil, nil, pg); err == nil {
 			t.Errorf("where(%+v): got nil error", filter)
 		}
@@ -73,8 +75,8 @@ func testKindScoping(t *testing.T, sandboxStore SandboxStore, tenantA, tenantB s
 		t.Cleanup(func() { _ = sandboxStore.DeleteTenant(tc.tenantID) })
 		*tc.gen, *tc.code = "general-"+tc.tenantID, "code-"+tc.tenantID
 		for _, rec := range []*SandboxRecord{
-			{ID: *tc.gen, Kind: KindGeneral},
-			{ID: *tc.code, Kind: KindCode, Name: "n"},
+			{ID: *tc.gen, Kind: sandboxkind.General},
+			{ID: *tc.code, Kind: sandboxkind.Code, Name: "n"},
 		} {
 			rec.Status, rec.CreatedAt, rec.LastActiveAt, rec.TenantID = tc.status, 1, 100, tc.tenantID
 			if err := sandboxStore.Create(rec); err != nil {
@@ -103,7 +105,7 @@ func testKindScoping(t *testing.T, sandboxStore SandboxStore, tenantA, tenantB s
 			t.Fatalf("%s: %v err=%v, want %v", what, ids(recs), err, want)
 		}
 	}
-	ofTenant := func(tenantID string, kinds ...Kind) SandboxFilter {
+	ofTenant := func(tenantID string, kinds ...sandboxkind.Kind) SandboxFilter {
 		return SandboxFilter{Kinds: kinds, TenantID: tenantID}
 	}
 	wantCount := func(what string, filter SandboxFilter, want int64) {
@@ -133,17 +135,17 @@ func testKindScoping(t *testing.T, sandboxStore SandboxStore, tenantA, tenantB s
 		}
 	}
 
-	recs, err := sandboxStore.List(KindFilter(KindGeneral))
+	recs, err := sandboxStore.List(KindFilter(sandboxkind.General))
 	wantIDs("List(general)", recs, err, genA, genB)
-	recs, err = sandboxStore.List(KindFilter(AllKinds()...))
+	recs, err = sandboxStore.List(KindFilter(sandboxkind.All()...))
 	wantIDs("List(all)", recs, err, genA, codeA, genB, codeB)
-	recs, err = sandboxStore.List(ofTenant(tenantA, KindCode))
+	recs, err = sandboxStore.List(ofTenant(tenantA, sandboxkind.Code))
 	wantIDs("List(tenantA, code)", recs, err, codeA)
-	recs, err = sandboxStore.List(ofTenant(tenantB, AllKinds()...))
+	recs, err = sandboxStore.List(ofTenant(tenantB, sandboxkind.All()...))
 	wantIDs("List(tenantB, all)", recs, err, genB, codeB)
-	wantCount("Count(tenantA, general)", ofTenant(tenantA, KindGeneral), 1)
-	wantCount("Count(tenantA, all)", ofTenant(tenantA, AllKinds()...), 2)
-	wantCount("Count(tenantB, code)", ofTenant(tenantB, KindCode), 1)
+	wantCount("Count(tenantA, general)", ofTenant(tenantA, sandboxkind.General), 1)
+	wantCount("Count(tenantA, all)", ofTenant(tenantA, sandboxkind.All()...), 2)
+	wantCount("Count(tenantB, code)", ofTenant(tenantB, sandboxkind.Code), 1)
 
 	// Running code sandboxes have their own idle pass.
 	recs, err = sandboxStore.ListForIdleReapStop(200, false)
@@ -181,7 +183,7 @@ func TestStorePersistsDockerMetadata(t *testing.T) {
 		DaemonPort:   8081,
 		Ephemeral:    true,
 		Egress:       "none",
-		Kind:         KindGeneral,
+		Kind:         sandboxkind.General,
 		Volumes:      `[{"name":"a","mount_path":"/mnt/a"}]`,
 	}
 	if err := sqlite.Create(rec); err != nil {
@@ -198,7 +200,7 @@ func TestStorePersistsDockerMetadata(t *testing.T) {
 	if got.ContainerIP != rec.ContainerIP || got.DaemonPort != rec.DaemonPort || !got.Ephemeral || got.Egress != "none" || got.Volumes != rec.Volumes {
 		t.Fatalf("unexpected docker metadata: %+v", got)
 	}
-	if err := sqlite.Create(&SandboxRecord{ID: "sandbox-bad-json", Status: "running", Kind: KindGeneral, Volumes: "not json"}); err == nil {
+	if err := sqlite.Create(&SandboxRecord{ID: "sandbox-bad-json", Status: "running", Kind: sandboxkind.General, Volumes: "not json"}); err == nil {
 		t.Fatal("Create() accepted invalid JSON in Volumes")
 	}
 }
@@ -276,7 +278,7 @@ func TestCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("get legacy row: got=%v err=%v", got, err)
 	}
-	if got.Kind != KindGeneral || got.Name != "" || got.Group != "" || got.OptionsHash != "" ||
+	if got.Kind != sandboxkind.General || got.Name != "" || got.Group != "" || got.OptionsHash != "" ||
 		got.IdleTimeoutMs != 0 || got.MaxAgeMs != 0 || got.DrainingSince != 0 || got.DrainDeadline != 0 {
 		t.Fatalf("legacy row: %+v, want general kind and zero code sandbox fields", got)
 	}
@@ -316,12 +318,12 @@ func testCodeSandboxNames(t *testing.T, sandboxStore SandboxStore, tenantA, tena
 		return &rec, err
 	}
 	code := func(tenantID, name string) SandboxRecord {
-		return SandboxRecord{TenantID: tenantID, Kind: KindCode, Name: name, OptionsHash: "h"}
+		return SandboxRecord{TenantID: tenantID, Kind: sandboxkind.Code, Name: name, OptionsHash: "h"}
 	}
 
 	// Every field round-trips.
 	first, err := create(SandboxRecord{
-		TenantID: tenantA, Kind: KindCode, Name: "n1", Group: "g1", OptionsHash: "hash-1",
+		TenantID: tenantA, Kind: sandboxkind.Code, Name: "n1", Group: "g1", OptionsHash: "hash-1",
 		IdleTimeoutMs: 30000, MaxAgeMs: 60000, Egress: "none",
 	})
 	if err != nil {
@@ -348,10 +350,10 @@ func testCodeSandboxNames(t *testing.T, sandboxStore SandboxStore, tenantA, tena
 		t.Fatalf("same name, other tenant: %v", err)
 	}
 	// General sandboxes do not take code sandbox names.
-	if _, err := create(SandboxRecord{Kind: KindGeneral, TenantID: tenantA, Name: "n2"}); err != nil {
+	if _, err := create(SandboxRecord{Kind: sandboxkind.General, TenantID: tenantA, Name: "n2"}); err != nil {
 		t.Fatalf("general kind with a name: %v", err)
 	}
-	if _, err := create(SandboxRecord{Kind: KindGeneral, TenantID: tenantA, Name: "n2"}); err != nil {
+	if _, err := create(SandboxRecord{Kind: sandboxkind.General, TenantID: tenantA, Name: "n2"}); err != nil {
 		t.Fatalf("second general kind with the same name: %v", err)
 	}
 	if got, err := sandboxStore.GetCodeSandboxByName(tenantA, "n2"); err != nil || got != nil {
@@ -444,10 +446,10 @@ func testCodeSandboxNames(t *testing.T, sandboxStore SandboxStore, tenantA, tena
 		{name: "unknown kind", rec: SandboxRecord{TenantID: tenantA, Kind: "Code", Name: "k1"}},
 		{name: "name at limit", rec: code(tenantA, strings.Repeat("n", 128)), ok: true},
 		{name: "name too long", rec: code(tenantA, strings.Repeat("m", 129))},
-		{name: "group at limit", rec: SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "g1", Group: strings.Repeat("g", 128)}, ok: true},
-		{name: "group too long", rec: SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "g2", Group: strings.Repeat("g", 129)}},
-		{name: "options hash at limit", rec: SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "h1", OptionsHash: strings.Repeat("h", 512)}, ok: true},
-		{name: "options hash too long", rec: SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "h2", OptionsHash: strings.Repeat("h", 513)}},
+		{name: "group at limit", rec: SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "g1", Group: strings.Repeat("g", 128)}, ok: true},
+		{name: "group too long", rec: SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "g2", Group: strings.Repeat("g", 129)}},
+		{name: "options hash at limit", rec: SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "h1", OptionsHash: strings.Repeat("h", 512)}, ok: true},
+		{name: "options hash too long", rec: SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "h2", OptionsHash: strings.Repeat("h", 513)}},
 	} {
 		_, err := create(tc.rec)
 		if tc.ok && err != nil {
@@ -498,12 +500,12 @@ func testListCodeSandboxesByGroup(t *testing.T, sandboxStore SandboxStore, tenan
 		return rec.ID
 	}
 	// The ids sort the other way, so an order by id fails.
-	older := create("group-b", now-10, SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n1", Group: "g1", DrainingSince: now, DrainDeadline: now + 60})
-	newer := create("group-a", now, SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n1", Group: "g1"})
-	create("group-c", now, SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n2", Group: "g2"})
-	create("group-d", now, SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n3"})
-	create("group-e", now, SandboxRecord{TenantID: tenantA, Kind: KindGeneral, Group: "g1"})
-	create("group-f", now, SandboxRecord{TenantID: tenantB, Kind: KindCode, Name: "n1", Group: "g1"})
+	older := create("group-b", now-10, SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n1", Group: "g1", DrainingSince: now, DrainDeadline: now + 60})
+	newer := create("group-a", now, SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n1", Group: "g1"})
+	create("group-c", now, SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n2", Group: "g2"})
+	create("group-d", now, SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n3"})
+	create("group-e", now, SandboxRecord{TenantID: tenantA, Kind: sandboxkind.General, Group: "g1"})
+	create("group-f", now, SandboxRecord{TenantID: tenantB, Kind: sandboxkind.Code, Name: "n1", Group: "g1"})
 
 	// The list holds the draining sandboxes too, oldest first, but no general
 	// sandbox, no sandbox of another group and none of another tenant.
@@ -552,16 +554,16 @@ func testSetCodeSandboxGroupsDraining(t *testing.T, sandboxStore SandboxStore, t
 		t.Cleanup(func() { _ = sandboxStore.Delete(rec.ID) })
 		return rec.ID
 	}
-	firstOfGroup1 := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n1", Group: "g1"})
-	ofGroup2 := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n2", Group: "g2"})
-	ofGroup3 := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n3", Group: "g3"})
-	withoutGroup := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n4"})
+	firstOfGroup1 := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n1", Group: "g1"})
+	ofGroup2 := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n2", Group: "g2"})
+	ofGroup3 := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n3", Group: "g3"})
+	withoutGroup := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n4"})
 	// Each sandbox gets this time between its draining_since and its
 	// drain_deadline.
 	const gracePeriod = 90
-	drainedBefore := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n5", Group: "g1", DrainingSince: now - 100, DrainDeadline: now - 100 + gracePeriod})
-	general := create(SandboxRecord{TenantID: tenantA, Kind: KindGeneral, Group: "g1"})
-	ofOtherTenant := create(SandboxRecord{TenantID: tenantB, Kind: KindCode, Name: "n1", Group: "g1"})
+	drainedBefore := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n5", Group: "g1", DrainingSince: now - 100, DrainDeadline: now - 100 + gracePeriod})
+	general := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.General, Group: "g1"})
+	ofOtherTenant := create(SandboxRecord{TenantID: tenantB, Kind: sandboxkind.Code, Name: "n1", Group: "g1"})
 
 	// setDraining returns the sorted ids of the sandboxes the call made
 	// draining, after a check of the records it returned.
@@ -610,7 +612,7 @@ func testSetCodeSandboxGroupsDraining(t *testing.T, sandboxStore SandboxStore, t
 
 	// The filter of draining sandboxes selects them and no other sandbox, in
 	// List and in Count.
-	drainingOfTenantA := SandboxFilter{Kinds: []Kind{KindCode}, TenantID: tenantA, Draining: true}
+	drainingOfTenantA := SandboxFilter{Kinds: []sandboxkind.Kind{sandboxkind.Code}, TenantID: tenantA, Draining: true}
 	listed, err := sandboxStore.List(drainingOfTenantA)
 	if err != nil {
 		t.Fatalf("list draining sandboxes: %v", err)
@@ -635,7 +637,7 @@ func testSetCodeSandboxGroupsDraining(t *testing.T, sandboxStore SandboxStore, t
 	wantDrainingSince(map[string]int64{firstOfGroup1: now, ofGroup2: now, drainedBefore: now - 100})
 
 	// The name is free at once, and a later call selects only its new sandbox.
-	secondOfGroup1 := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n1", Group: "g1"})
+	secondOfGroup1 := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n1", Group: "g1"})
 	if got, want := setDraining([]string{"g1"}, now+60), []string{secondOfGroup1}; !slices.Equal(got, want) {
 		t.Fatalf("made draining %v, want %v", got, want)
 	}
@@ -705,11 +707,11 @@ func testSetCodeSandboxDraining(t *testing.T, sandboxStore SandboxStore, tenantA
 	// Each sandbox gets this time between its draining_since and its
 	// drain_deadline.
 	const gracePeriod = 90
-	notDraining := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n1"})
-	other := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n2"})
-	drainedBefore := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n3", DrainingSince: now - 100, DrainDeadline: now - 100 + gracePeriod})
-	general := create(SandboxRecord{TenantID: tenantA, Kind: KindGeneral})
-	ofOtherTenant := create(SandboxRecord{TenantID: tenantB, Kind: KindCode, Name: "n1"})
+	notDraining := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n1"})
+	other := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n2"})
+	drainedBefore := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n3", DrainingSince: now - 100, DrainDeadline: now - 100 + gracePeriod})
+	general := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.General})
+	ofOtherTenant := create(SandboxRecord{TenantID: tenantB, Kind: sandboxkind.Code, Name: "n1"})
 
 	// setDraining reports whether the call made the sandbox draining, after
 	// a check of the record it returned.
@@ -831,11 +833,11 @@ func testSetCodeSandboxDrainingByName(t *testing.T, sandboxStore SandboxStore, t
 	// Each sandbox gets this time between its draining_since and its
 	// drain_deadline.
 	const gracePeriod = 90
-	drainedBefore := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n1", DrainingSince: now - 100, DrainDeadline: now - 100 + gracePeriod})
-	first := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n1"})
-	ofOtherName := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n2"})
-	general := create(SandboxRecord{TenantID: tenantA, Kind: KindGeneral, Name: "n3"})
-	ofOtherTenant := create(SandboxRecord{TenantID: tenantB, Kind: KindCode, Name: "n1"})
+	drainedBefore := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n1", DrainingSince: now - 100, DrainDeadline: now - 100 + gracePeriod})
+	first := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n1"})
+	ofOtherName := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n2"})
+	general := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.General, Name: "n3"})
+	ofOtherTenant := create(SandboxRecord{TenantID: tenantB, Kind: sandboxkind.Code, Name: "n1"})
 
 	// setDraining returns the id of the sandbox the call made draining, or
 	// the empty string, after a check of the record it returned.
@@ -886,7 +888,7 @@ func testSetCodeSandboxDrainingByName(t *testing.T, sandboxStore SandboxStore, t
 	wantDrainingSince(map[string]int64{first: now, drainedBefore: now - 100})
 
 	// The name is free at once, and a later call selects only its new sandbox.
-	second := create(SandboxRecord{TenantID: tenantA, Kind: KindCode, Name: "n1"})
+	second := create(SandboxRecord{TenantID: tenantA, Kind: sandboxkind.Code, Name: "n1"})
 	if got := setDraining("n1", now+60); got != second {
 		t.Fatalf("made %q draining, want %s", got, second)
 	}
@@ -938,14 +940,14 @@ func testListCodeSandboxesPastDrainDeadline(t *testing.T, sandboxStore SandboxSt
 	const now = int64(1000)
 	for _, sandbox := range []struct {
 		name          string
-		kind          Kind
+		kind          sandboxkind.Kind
 		drainDeadline int64
 	}{
-		{name: "before", kind: KindCode, drainDeadline: now - 1},
-		{name: "at-deadline", kind: KindCode, drainDeadline: now},
-		{name: "after", kind: KindCode, drainDeadline: now + 1},
-		{name: "not-draining", kind: KindCode},
-		{name: "general", kind: KindGeneral, drainDeadline: now - 1},
+		{name: "before", kind: sandboxkind.Code, drainDeadline: now - 1},
+		{name: "at-deadline", kind: sandboxkind.Code, drainDeadline: now},
+		{name: "after", kind: sandboxkind.Code, drainDeadline: now + 1},
+		{name: "not-draining", kind: sandboxkind.Code},
+		{name: "general", kind: sandboxkind.General, drainDeadline: now - 1},
 	} {
 		rec := SandboxRecord{
 			ID: prefix + "-" + sandbox.name, Status: "running", CreatedAt: 1, LastActiveAt: 1,
@@ -954,7 +956,7 @@ func testListCodeSandboxesPastDrainDeadline(t *testing.T, sandboxStore SandboxSt
 		if sandbox.drainDeadline != 0 {
 			rec.DrainingSince = 1
 		}
-		if sandbox.kind == KindCode {
+		if sandbox.kind == sandboxkind.Code {
 			rec.Name, rec.OptionsHash = rec.ID, "h"
 		}
 		if err := sandboxStore.Create(&rec); err != nil {
@@ -1004,22 +1006,22 @@ func TestListForIdleReapDeleteAndStop(t *testing.T) {
 	must(&SandboxRecord{
 		ID: "a-run-old", Status: "running", CreatedAt: 1, LastActiveAt: old,
 		RunnerControlGRPCAddr: ctl, RunnerHTTPBase: "http://x",
-		Kind: KindGeneral,
+		Kind: sandboxkind.General,
 	})
 	must(&SandboxRecord{
 		ID: "b-stop-old", Status: "stopped", CreatedAt: 2, LastActiveAt: old,
 		RunnerControlGRPCAddr: ctl, RunnerHTTPBase: "http://x",
-		Kind: KindGeneral,
+		Kind: sandboxkind.General,
 	})
 	must(&SandboxRecord{
 		ID: "c-run-recent", Status: "running", CreatedAt: 3, LastActiveAt: recent,
 		RunnerControlGRPCAddr: ctl, RunnerHTTPBase: "http://x",
-		Kind: KindGeneral,
+		Kind: sandboxkind.General,
 	})
 	must(&SandboxRecord{
 		ID: "d-eph-old", Status: "running", CreatedAt: 4, LastActiveAt: old,
 		RunnerControlGRPCAddr: ctl, RunnerHTTPBase: "http://x", Ephemeral: true,
-		Kind: KindGeneral,
+		Kind: sandboxkind.General,
 	})
 
 	cutoff := int64(200)
@@ -1073,27 +1075,27 @@ func testListForIdleCodeDelete(t *testing.T, sandboxStore SandboxStore, prefix s
 	const cutoff = 100
 	for _, candidate := range []struct {
 		name         string
-		kind         Kind
+		kind         sandboxkind.Kind
 		status       string
 		ephemeral    bool
 		lastActiveAt int64
 		timeoutMs    int64
 	}{
-		{"exact", KindCode, "running", true, 98, 2000},
-		{"rounded", KindCode, "running", true, 98, 1001},
-		{"recent", KindCode, "running", true, 99, 1001},
-		{"long", KindCode, "running", true, 95, 6000},
-		{"fallback", KindCode, "running", true, 95, 0},
-		{"fallback-recent", KindCode, "running", true, 96, 0},
-		{"regular", KindGeneral, "running", false, 90, 0},
-		{"stopped", KindCode, "stopped", true, 90, 1},
-		{"general", KindGeneral, "running", true, 90, 0},
+		{"exact", sandboxkind.Code, "running", true, 98, 2000},
+		{"rounded", sandboxkind.Code, "running", true, 98, 1001},
+		{"recent", sandboxkind.Code, "running", true, 99, 1001},
+		{"long", sandboxkind.Code, "running", true, 95, 6000},
+		{"fallback", sandboxkind.Code, "running", true, 95, 0},
+		{"fallback-recent", sandboxkind.Code, "running", true, 96, 0},
+		{"regular", sandboxkind.General, "running", false, 90, 0},
+		{"stopped", sandboxkind.Code, "stopped", true, 90, 1},
+		{"general", sandboxkind.General, "running", true, 90, 0},
 	} {
 		record := &SandboxRecord{
 			ID: prefix + "-" + candidate.name, Kind: candidate.kind, Status: candidate.status,
 			Ephemeral: candidate.ephemeral, LastActiveAt: candidate.lastActiveAt, IdleTimeoutMs: candidate.timeoutMs,
 		}
-		if record.Kind == KindCode {
+		if record.Kind == sandboxkind.Code {
 			record.Name = record.ID
 		}
 		if err := sandboxStore.Create(record); err != nil {
@@ -1143,7 +1145,7 @@ func testRecordActivity(t *testing.T, sandboxStore SandboxStore, prefix string) 
 	ctx := context.Background()
 	firstID, secondID := prefix+"-a", prefix+"-b"
 	for _, id := range []string{firstID, secondID} {
-		if err := sandboxStore.Create(&SandboxRecord{Kind: KindGeneral, ID: id, Status: "running", CreatedAt: 100, LastActiveAt: 100}); err != nil {
+		if err := sandboxStore.Create(&SandboxRecord{Kind: sandboxkind.General, ID: id, Status: "running", CreatedAt: 100, LastActiveAt: 100}); err != nil {
 			t.Fatalf("create: %v", err)
 		}
 		t.Cleanup(func() { _ = sandboxStore.Delete(id) })

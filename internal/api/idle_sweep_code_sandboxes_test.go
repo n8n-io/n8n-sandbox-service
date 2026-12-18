@@ -8,6 +8,7 @@ import (
 
 	"github.com/n8n-io/sandbox-service/internal/api/config"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 type countingSweepStore struct {
@@ -152,7 +153,7 @@ func TestCodeIdleSweep(t *testing.T) {
 	start := time.Now()
 	for name, timeout := range map[string]int64{"short": 30000, "long": 120000, "unset": 0} {
 		record := &store.SandboxRecord{
-			ID: name, Name: name, Status: "running", Kind: store.KindCode, Ephemeral: true,
+			ID: name, Name: name, Status: "running", Kind: sandboxkind.Code, Ephemeral: true,
 			TenantID: store.AdminTenantID, RunnerControlGRPCAddr: addr,
 			IdleTimeoutMs: timeout, LastActiveAt: start.Unix(),
 		}
@@ -190,7 +191,7 @@ func TestCodeSweepRechecksActivityFromAnotherReplica(t *testing.T) {
 	addr := startFakeRunnerControl(t, &fakeSandboxControl{})
 	now := time.Now()
 	record := &store.SandboxRecord{
-		ID: "busy", Name: "busy", Status: "running", Kind: store.KindCode, Ephemeral: true,
+		ID: "busy", Name: "busy", Status: "running", Kind: sandboxkind.Code, Ephemeral: true,
 		TenantID: store.AdminTenantID, RunnerControlGRPCAddr: addr,
 		IdleTimeoutMs: 30000, LastActiveAt: now.Add(-time.Minute * 2).Unix(),
 	}

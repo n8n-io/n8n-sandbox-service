@@ -14,6 +14,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 func newTestGateway(t *testing.T, adminKey string) (http.Handler, store.SandboxStore) {
@@ -154,7 +155,7 @@ func TestTenantCannotAccessOtherTenantSandbox(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: tenantA, RunnerHTTPBase: "http://127.0.0.1:9",
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
@@ -336,7 +337,7 @@ func TestLoweredTenantLimitBlocksCreatesAndKeepsSandboxes(t *testing.T) {
 	for _, id := range sandboxIDs {
 		if err := sandboxStore.Create(&store.SandboxRecord{
 			ID: id, Status: "running", CreatedAt: 1, LastActiveAt: 1, TenantID: tenant.Tenant.ID,
-			Kind: store.KindGeneral,
+			Kind: sandboxkind.General,
 		}); err != nil {
 			t.Fatalf("seed sandbox: %v", err)
 		}
@@ -382,7 +383,7 @@ func TestDeleteTenantConflictWhenSandboxesExist(t *testing.T) {
 		ID:     "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
 		Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: created.Tenant.ID,
-		Kind:     store.KindGeneral,
+		Kind:     sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}

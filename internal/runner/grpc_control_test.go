@@ -14,6 +14,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
 	"github.com/n8n-io/sandbox-service/internal/runner/cordon"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -233,7 +234,7 @@ func TestSandboxControlGRPCCreateSandboxErrorCodes(t *testing.T) {
 	}
 }
 
-var generalKinds = runnerruntime.Kinds{runnerruntime.KindGeneral: {}}
+var generalKinds = sandboxkind.Set{sandboxkind.General: {}}
 
 // codeRuntimeVolumeJSON is a runtime volume of a code sandbox with extra JSON fields.
 func codeRuntimeVolumeJSON(extraFields string) string {
@@ -246,11 +247,11 @@ func TestSandboxControlGRPCCreateSandboxChecksKind(t *testing.T) {
 	const id = "11111111-1111-4111-8111-111111111111"
 	const generalOptions = `{"egress":"none"}`
 	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("x-api-key", "runner-key"))
-	general := runnerruntime.Kinds{runnerruntime.KindGeneral: {}}
-	code := runnerruntime.Kinds{runnerruntime.KindCode: {}}
+	general := sandboxkind.Set{sandboxkind.General: {}}
+	code := sandboxkind.Set{sandboxkind.Code: {}}
 	for _, tc := range []struct {
 		name     string
-		kinds    runnerruntime.Kinds
+		kinds    sandboxkind.Set
 		options  string
 		memoryMB int64
 		want     codes.Code

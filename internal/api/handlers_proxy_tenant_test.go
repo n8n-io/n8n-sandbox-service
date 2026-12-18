@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // TestOwnerProxyReachesRunnerOnce checks that an owner request to a proxied
@@ -27,7 +28,7 @@ func TestOwnerProxyReachesRunnerOnce(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: tenantA.Tenant.ID, RunnerHTTPBase: runner.URL,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}

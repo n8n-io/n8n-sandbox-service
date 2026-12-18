@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 const pgSandboxCols = `id, status, created_at, last_active_at, rootfs_path, socket_path, container_ip, daemon_port, runner_id, runner_http_base_url, runner_control_grpc_addr, tenant_id, ephemeral, egress, kind, name, group_key, options_hash, idle_timeout_ms, max_age_ms, draining_since, drain_deadline, volumes`
@@ -109,20 +110,20 @@ func (s *PostgresStore) Create(record *SandboxRecord) error {
 func pgPlaceholder(position int) string { return "$" + strconv.Itoa(position) }
 
 func (s *PostgresStore) GetAnyKind(id string) (*SandboxRecord, error) {
-	return s.getSandbox(id, AllKinds()...)
+	return s.getSandbox(id, sandboxkind.All()...)
 }
 
 func (s *PostgresStore) GetGeneralSandbox(id string) (*SandboxRecord, error) {
-	return s.getSandbox(id, KindGeneral)
+	return s.getSandbox(id, sandboxkind.General)
 }
 
 func (s *PostgresStore) GetCodeSandbox(id string) (*SandboxRecord, error) {
-	return s.getSandbox(id, KindCode)
+	return s.getSandbox(id, sandboxkind.Code)
 }
 
 // getSandbox returns the record of the sandbox with the given id when it is
 // of one of kinds, or nil.
-func (s *PostgresStore) getSandbox(id string, kinds ...Kind) (*SandboxRecord, error) {
+func (s *PostgresStore) getSandbox(id string, kinds ...sandboxkind.Kind) (*SandboxRecord, error) {
 	cond, args, err := KindFilter(kinds...).where([]string{"id = $1"}, []any{id}, pgPlaceholder)
 	if err != nil {
 		return nil, err

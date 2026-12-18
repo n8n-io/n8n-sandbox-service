@@ -16,6 +16,7 @@ import (
 	runnerhttp "github.com/n8n-io/sandbox-service/internal/runner"
 	runnerconfig "github.com/n8n-io/sandbox-service/internal/runner/config"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"github.com/n8n-io/sandbox-service/internal/sandboxproxy"
 )
 
@@ -41,7 +42,7 @@ func TestSandboxProxyReapsStoreOnRunnerSandboxGone(t *testing.T) {
 		CreatedAt:      time.Now().Unix(),
 		LastActiveAt:   time.Now().Unix(),
 		RunnerHTTPBase: runner.URL,
-		Kind:           store.KindGeneral,
+		Kind:           sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("Create() failed: %v", err)
 	}
@@ -115,7 +116,7 @@ func TestSandboxProxyDoesNotMarkActiveWhenReapDeleteFails(t *testing.T) {
 		CreatedAt:      lastActive,
 		LastActiveAt:   lastActive,
 		RunnerHTTPBase: runner.URL,
-		Kind:           store.KindGeneral,
+		Kind:           sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("Create() failed: %v", err)
 	}
@@ -177,7 +178,7 @@ func TestSandboxProxyKeepsStoreOnRunnerExecutionNotFound(t *testing.T) {
 		CreatedAt:      time.Now().Unix(),
 		LastActiveAt:   time.Now().Unix(),
 		RunnerHTTPBase: runner.URL,
-		Kind:           store.KindGeneral,
+		Kind:           sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("Create() failed: %v", err)
 	}
@@ -246,7 +247,7 @@ func TestSandboxProxyKeepsStoreOnDaemonForgedSandboxGone(t *testing.T) {
 	sandboxID := "55555555-5555-4555-8555-555555555555"
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sandboxID, Status: "running", CreatedAt: 1, LastActiveAt: 1, RunnerHTTPBase: runner.URL,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("Create() failed: %v", err)
 	}

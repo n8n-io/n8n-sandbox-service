@@ -9,7 +9,7 @@ import (
 
 	apiconfig "github.com/n8n-io/sandbox-service/internal/api/config"
 	runnerconfig "github.com/n8n-io/sandbox-service/internal/runner/config"
-	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 func TestLocalComposeConfig(t *testing.T) {
@@ -50,7 +50,7 @@ func TestLocalComposeConfig(t *testing.T) {
 				t.Setenv(name, value)
 			}
 			kinds := loadSandboxKinds(t, service)
-			for _, kind := range []runnerruntime.Kind{runnerruntime.KindGeneral, runnerruntime.KindCode} {
+			for _, kind := range []sandboxkind.Kind{sandboxkind.General, sandboxkind.Code} {
 				if !kinds.Has(kind) {
 					t.Errorf("missing sandbox kind %q", kind)
 				}
@@ -59,7 +59,7 @@ func TestLocalComposeConfig(t *testing.T) {
 	}
 }
 
-func loadSandboxKinds(t *testing.T, service string) runnerruntime.Kinds {
+func loadSandboxKinds(t *testing.T, service string) sandboxkind.Set {
 	t.Helper()
 	if service == "api" {
 		config, err := apiconfig.LoadAPI()

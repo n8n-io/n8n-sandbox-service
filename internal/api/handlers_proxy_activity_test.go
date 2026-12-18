@@ -12,6 +12,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // newActivityTestGateway is newTestGateway with the activity recorder exposed,
@@ -69,7 +70,7 @@ func TestSandboxProxyDoesNotCountServerErrorsAsActivity(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "stopped", CreatedAt: 1, LastActiveAt: staleActive,
 		TenantID: store.AdminTenantID, RunnerHTTPBase: runner.URL,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
@@ -137,7 +138,7 @@ func TestSandboxProxyCountsClientErrorsAsActivity(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "stopped", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: store.AdminTenantID, RunnerHTTPBase: runner.URL,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
@@ -177,7 +178,7 @@ func TestSandboxProxyDoesNotCountUnreachableRunnerAsActivity(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "stopped", CreatedAt: 1, LastActiveAt: staleActive,
 		TenantID: store.AdminTenantID, RunnerHTTPBase: runnerURL,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
@@ -220,7 +221,7 @@ func TestSandboxProxyRefusesPlaintextRunnerBase(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: store.AdminTenantID, RunnerHTTPBase: runner.URL,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
@@ -249,7 +250,7 @@ func TestSandboxProxyFencesExpiredSandboxWithoutRunnerBase(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: stale, LastActiveAt: stale,
 		TenantID: store.AdminTenantID, Ephemeral: true,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
@@ -288,7 +289,7 @@ func TestSandboxProxyCountsStreamingResponseUntilItEnds(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: store.AdminTenantID, RunnerHTTPBase: runner.URL,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
@@ -355,7 +356,7 @@ func TestSandboxProxyWritesWakeAndReturnAfterQuietAtOnce(t *testing.T) {
 		if err := sandboxStore.Create(&store.SandboxRecord{
 			ID: tc.sid, Status: tc.status, CreatedAt: 1, LastActiveAt: 1,
 			TenantID: store.AdminTenantID, RunnerHTTPBase: runner.URL,
-			Kind: store.KindGeneral,
+			Kind: sandboxkind.General,
 		}); err != nil {
 			t.Fatalf("create sandbox: %v", err)
 		}

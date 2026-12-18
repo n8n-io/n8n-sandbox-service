@@ -9,6 +9,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 var (
@@ -56,20 +58,8 @@ var ErrAPIKeyTenantMismatch = errors.New("api key tenant_id does not match tenan
 // already points to a code sandbox of the tenant that is not draining.
 var ErrSandboxNameTaken = errors.New("sandbox name taken")
 
-// Kind is the kind of a sandbox.
-type Kind string
-
-// Sandbox kinds.
-const (
-	KindGeneral Kind = "general"
-	KindCode    Kind = "code"
-)
-
-// AllKinds returns every sandbox kind.
-func AllKinds() []Kind { return []Kind{KindGeneral, KindCode} }
-
-func checkKind(kind Kind) error {
-	if kind != KindGeneral && kind != KindCode {
+func checkKind(kind sandboxkind.Kind) error {
+	if !kind.Valid() {
 		return fmt.Errorf("%w %q", errInvalidKind, kind)
 	}
 	return nil
@@ -78,7 +68,7 @@ func checkKind(kind Kind) error {
 // SandboxFilter selects the sandboxes of List and Count.
 type SandboxFilter struct {
 	// Kinds is required: no kinds is an error, not every kind.
-	Kinds []Kind
+	Kinds []sandboxkind.Kind
 	// TenantID selects the sandboxes of one tenant; "" selects every tenant.
 	TenantID string
 	// Draining selects only the sandboxes that are draining.
@@ -86,7 +76,7 @@ type SandboxFilter struct {
 }
 
 // KindFilter selects the sandboxes of kinds, whatever their tenant.
-func KindFilter(kinds ...Kind) SandboxFilter { return SandboxFilter{Kinds: kinds} }
+func KindFilter(kinds ...sandboxkind.Kind) SandboxFilter { return SandboxFilter{Kinds: kinds} }
 
 // where returns the condition of conds and f and the query arguments: args,
 // those of conds, followed by those of f. placeholder returns the placeholder
@@ -122,8 +112,8 @@ func (f SandboxFilter) where(conds []string, args []any, placeholder func(positi
 	return strings.Join(conds, " AND "), args, nil
 }
 
-func includesAllKinds(kinds []Kind) bool {
-	for _, kind := range AllKinds() {
+func includesAllKinds(kinds []sandboxkind.Kind) bool {
+	for _, kind := range sandboxkind.All() {
 		if !slices.Contains(kinds, kind) {
 			return false
 		}
@@ -163,20 +153,20 @@ type SandboxRecord struct {
 	SocketPath            string
 	ContainerIP           string
 	DaemonPort            int
-	RunnerID              string // Runner that hosts this sandbox (from registration)
-	RunnerHTTPBase        string // Base URL to reach that runner's HTTP API (for proxying)
-	RunnerControlGRPCAddr string // host:port for SandboxControl gRPC
-	TenantID              string // AdminTenantID = admin-owned; otherwise a tenants.id UUID
-	Ephemeral             bool   // Deleted instead of stopped when idle; never enters "stopped"
-	Egress                string // Outbound network policy: "public" or "none"; fixed at creation
-	Kind                  Kind   // Required on create
-	Name                  string // Code sandboxes: chosen by the client, unique per tenant among those not draining
-	Group                 string // Code sandboxes: chosen by the client, "" = no group
-	OptionsHash           string // Code sandboxes: hash of the options the sandbox was created with
-	IdleTimeoutMs         int64  // Code sandboxes: 0 = not set
-	MaxAgeMs              int64  // Code sandboxes: 0 = not set
-	DrainingSince         int64  // Unix seconds the sandbox started draining; 0 = not draining
-	DrainDeadline         int64  // Unix seconds from which the service deletes the draining sandbox; 0 = not draining
+	RunnerID              string           // Runner that hosts this sandbox (from registration)
+	RunnerHTTPBase        string           // Base URL to reach that runner's HTTP API (for proxying)
+	RunnerControlGRPCAddr string           // host:port for SandboxControl gRPC
+	TenantID              string           // AdminTenantID = admin-owned; otherwise a tenants.id UUID
+	Ephemeral             bool             // Deleted instead of stopped when idle; never enters "stopped"
+	Egress                string           // Outbound network policy: "public" or "none"; fixed at creation
+	Kind                  sandboxkind.Kind // Required on create
+	Name                  string           // Code sandboxes: chosen by the client, unique per tenant among those not draining
+	Group                 string           // Code sandboxes: chosen by the client, "" = no group
+	OptionsHash           string           // Code sandboxes: hash of the options the sandbox was created with
+	IdleTimeoutMs         int64            // Code sandboxes: 0 = not set
+	MaxAgeMs              int64            // Code sandboxes: 0 = not set
+	DrainingSince         int64            // Unix seconds the sandbox started draining; 0 = not draining
+	DrainDeadline         int64            // Unix seconds from which the service deletes the draining sandbox; 0 = not draining
 	// Volumes is the JSON of the volumes the create asked for and whether the
 	// sandbox has each, "" for none.
 	Volumes string

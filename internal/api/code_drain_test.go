@@ -23,6 +23,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 func shrinkCodeDrainRetryPause(t *testing.T, pause time.Duration) {
@@ -65,7 +66,7 @@ func seedDrainingSandboxWithID(t *testing.T, sandboxStore store.SandboxStore, id
 		RunnerControlGRPCAddr: controlAddr,
 		TenantID:              store.AdminTenantID,
 		Ephemeral:             true,
-		Kind:                  store.KindCode,
+		Kind:                  sandboxkind.Code,
 		Name:                  "name-" + id,
 		OptionsHash:           "h",
 		DrainingSince:         now,
@@ -630,7 +631,7 @@ func TestCodeDrainerBoundsTheDeletesNotTheRunnerCalls(t *testing.T) {
 	close(releaseDeletes)
 
 	waitFor(t, "every record to go", func() bool {
-		left, err := sandboxStore.List(store.KindFilter(store.KindCode))
+		left, err := sandboxStore.List(store.KindFilter(sandboxkind.Code))
 		return err == nil && len(left) == 0
 	})
 	if got := peak.Load(); got != config.CodeDrainDeleteConcurrency {

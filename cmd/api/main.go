@@ -26,6 +26,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/grpctls"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
 	"github.com/n8n-io/sandbox-service/internal/obs"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/keepalive"
 )
@@ -93,7 +94,7 @@ func main() {
 	mrec := metrics.NewAPIRecorder(cfg.MetricsEnabled)
 	if mrec.Enabled() {
 		mrec.SetActiveSandboxes(func() float64 {
-			sandboxCount, err := sandboxStore.Count(store.KindFilter(store.AllKinds()...))
+			sandboxCount, err := sandboxStore.Count(store.KindFilter(sandboxkind.All()...))
 			if err != nil {
 				slog.Warn("metrics: count sandboxes", "error", err)
 				return 0
