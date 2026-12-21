@@ -333,9 +333,7 @@ func (r *Runtime) createAndWait(ctx context.Context, request *pb.CreateSandboxRe
 	return endpoint, r.waitForDaemon(ctx, endpoint)
 }
 
-// deleteBestEffort deletes on a fresh budget, without the caller's cancellation:
-// the call before it may have failed because its own ran out. It logs a failure
-// and does not return it.
+// deleteBestEffort deletes on a fresh budget, even if ctx ended, and only logs a failure.
 func (r *Runtime) deleteBestEffort(ctx context.Context, sandboxID, logMessage string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runnerruntime.TransitionBudget)
 	defer cancel()
@@ -419,16 +417,9 @@ func (r *Runtime) getAdapterSandbox(ctx context.Context, sandboxID string) (*pb.
 	return response, nil
 }
 
-// DaemonURL returns the cached endpoint. Without one it asks the adapter, and
-// forgets and reports gone a sandbox that the platform lost.
-// ErrSandboxNotRunning means "no verified endpoint", not only "stopped": the
-// adapter can report RUNNING after a failed stop, a wake that failed after the
-// adapter had started the sandbox, or a wake during a stop. The runner does not
-// proxy then: the daemon may be unhealthy, and a crash recovery must be reported
-// once (409 sandbox_restarted). Only StartSandbox returns kept, and it succeeds
-// for a running sandbox. So a request that can wake the sandbox goes through
-// EnsureSandboxRunning; the delete routes for executions and tasks, and the
-// drain, answer without waking.
+// DaemonURL asks the adapter when it has no endpoint, and forgets a sandbox the
+// platform lost. ErrSandboxNotRunning means "no verified endpoint", not "stopped":
+// the caller wakes the sandbox through EnsureSandboxRunning.
 func (r *Runtime) DaemonURL(ctx context.Context, sandboxID string) (string, error) {
 	current, found := r.lookup(sandboxID)
 	if !found {
@@ -498,9 +489,7 @@ func (r *Runtime) EnsureSandboxRunning(ctx context.Context, sandboxID string) (r
 	return wake, err
 }
 
-// startSandbox is normally reached without a cached endpoint: the callers call
-// EnsureSandboxRunning after DaemonURL. It always calls StartSandbox, because
-// only StartSandbox reports kept, and it succeeds for a running sandbox.
+// startSandbox always calls StartSandbox, even for a running sandbox: only it reports kept.
 func (r *Runtime) startSandbox(ctx context.Context, sandboxID string) (runnerruntime.WakeResult, error) {
 	current, found := r.lookup(sandboxID)
 	if !found {
@@ -520,11 +509,8 @@ func (r *Runtime) startSandbox(ctx context.Context, sandboxID string) (runnerrun
 		return runnerruntime.WakeResult{}, errAdapterNoKept
 	}
 	if kept == pb.StopKeeps_STOP_KEEPS_NOTHING && expected != kept {
-		// The files are gone. Report the sandbox gone, so n8n creates a new one
-		// instead of finding a blank one. The entry stays until the delete has ended,
-		// so that no create of this ID overlaps it and the requests of a burst share
-		// the result. A delete that fails is not repeated: Prepare removes the
-		// leftover at the next start of the runner.
+		// The entry stays until the delete ends, so no create of this ID overlaps it.
+		// A failed delete is not repeated: the next start of the runner removes the leftover.
 		r.deleteBestEffort(ctx, sandboxID, "remote runtime: delete after lost files")
 		r.forget(sandboxID)
 		return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound

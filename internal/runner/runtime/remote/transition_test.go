@@ -78,9 +78,7 @@ func failNextDeletes(adapter *fakeAdapter, count int) {
 	}
 }
 
-// The entry stays until the delete of a sandbox whose files are lost has ended,
-// so that a create of the same ID is refused meanwhile and the requests that come
-// during the delete share its result.
+// A sandbox with lost files stays tracked until its delete ends.
 func TestStartThatFindsTheFilesLostKeepsTheSandboxUntilTheDeleteEnds(t *testing.T) {
 	ctx := context.Background()
 	runtime, adapter := stoppedRuntime(t, pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_NOTHING)
@@ -135,8 +133,7 @@ func TestStartThatFindsTheFilesLostKeepsTheSandboxUntilTheDeleteEnds(t *testing.
 	}
 }
 
-// A delete that fails is not repeated: the next start of the runner removes the
-// leftover.
+// A failed delete is not repeated.
 func TestFailedDeleteAfterLostFilesDoesNotBringTheSandboxBack(t *testing.T) {
 	ctx := context.Background()
 	runtime, adapter := stoppedRuntime(t, pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_NOTHING)
@@ -165,8 +162,7 @@ func TestFailedDeleteAfterLostFilesDoesNotBringTheSandboxBack(t *testing.T) {
 	}
 }
 
-// requireNotFoundWithoutAdapterCalls checks that the calls that look up a sandbox
-// say not found and make no adapter call.
+// requireNotFoundWithoutAdapterCalls checks that lookups say not found without an adapter call.
 func requireNotFoundWithoutAdapterCalls(t *testing.T, runtime *Runtime, adapter *fakeAdapter) {
 	t.Helper()
 	ctx := context.Background()

@@ -71,7 +71,7 @@ type fakeAdapter struct {
 	startRelease chan struct{}
 	kept         pb.StopKeeps // what StartSandbox reports
 	startsCount  int
-	callsCount   int // every call the adapter got, of any method
+	callsCount   int // all calls, of any method
 }
 
 func newFakeAdapter(daemonBaseURL string) *fakeAdapter {
@@ -193,7 +193,6 @@ func (adapter *fakeAdapter) ListSandboxes(_ context.Context, request *pb.ListSan
 	return response, nil
 }
 
-// countCall counts a call before the method runs.
 func (adapter *fakeAdapter) countCall(ctx context.Context, request any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 	adapter.mutex.Lock()
 	adapter.callsCount++
