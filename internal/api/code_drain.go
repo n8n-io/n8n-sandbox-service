@@ -17,6 +17,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/runnerctl"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // codeDrainRetryPause is the time between a try that failed and the next try
@@ -59,7 +60,7 @@ func NewCodeDrainer(ctx context.Context, sandboxStore codeSandboxStore, reg regi
 // function logs a warning and returns 0.
 func CountDrainingCodeSandboxes(sandboxStore store.SandboxStore) func() float64 {
 	return func() float64 {
-		count, err := sandboxStore.Count(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}, Draining: true})
+		count, err := sandboxStore.Count(store.SandboxFilter{Kinds: []sandboxkind.Kind{sandboxkind.Code}, Draining: true})
 		if err != nil {
 			slog.Warn("metrics: count draining code sandboxes", "error", err)
 			return 0

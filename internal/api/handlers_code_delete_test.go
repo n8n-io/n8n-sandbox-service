@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 func deleteCodeSandboxRequest(t *testing.T, router http.Handler, apiKey, path string) *httptest.ResponseRecorder {
@@ -38,7 +39,7 @@ func seedCodeSandbox(t *testing.T, sandboxStore store.SandboxStore, tenantID, na
 		RunnerControlGRPCAddr: controlAddr,
 		TenantID:              tenantID,
 		Ephemeral:             true,
-		Kind:                  store.KindCode,
+		Kind:                  sandboxkind.Code,
 		Name:                  name,
 		OptionsHash:           "h",
 		DrainingSince:         drainingSince,

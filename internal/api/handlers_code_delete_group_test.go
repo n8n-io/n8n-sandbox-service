@@ -20,7 +20,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
-	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 func shrinkCodeDrainStoreTimeout(t *testing.T, timeout time.Duration) {
@@ -99,7 +99,7 @@ func saveGroupedCodeSandbox(t *testing.T, sandboxStore store.SandboxStore, rec s
 	rec.ID = uuid.New().String()
 	rec.Status, rec.CreatedAt, rec.LastActiveAt = "running", now, now
 	rec.RunnerHTTPBase = "https://127.0.0.1:9"
-	rec.Ephemeral, rec.Kind, rec.Name, rec.OptionsHash = true, store.KindCode, "name-"+rec.ID, "h"
+	rec.Ephemeral, rec.Kind, rec.Name, rec.OptionsHash = true, sandboxkind.Code, "name-"+rec.ID, "h"
 	if err := sandboxStore.Create(&rec); err != nil {
 		t.Fatalf("seed grouped code sandbox: %v", err)
 	}
@@ -717,11 +717,11 @@ func TestDeleteCodeSandboxGroupCountsADeleteOperation(t *testing.T) {
 // The gateway serves the route only with the code sandboxes.
 func TestGatewayServesTheGroupDeleteOnlyWithCodeSandboxes(t *testing.T) {
 	for name, tc := range map[string]struct {
-		kinds runnerruntime.Kinds
+		kinds sandboxkind.Set
 		want  int
 	}{
 		"code sandboxes":    {generalAndCodeKinds, http.StatusNoContent},
-		"no code sandboxes": {runnerruntime.Kinds{runnerruntime.KindGeneral: {}}, http.StatusNotFound},
+		"no code sandboxes": {sandboxkind.Set{sandboxkind.General: {}}, http.StatusNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := codeGroupGatewayConfig()

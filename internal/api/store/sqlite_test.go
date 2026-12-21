@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 func TestSQLiteDSNEnablesForeignKeys(t *testing.T) {
@@ -90,7 +92,7 @@ func TestSQLiteDisablesWALAfterReopen(t *testing.T) {
 		t.Fatalf("new store: %v", err)
 	}
 	defer sqlite.Close()
-	rec := &SandboxRecord{Kind: KindGeneral, ID: "persisted", Status: "running", CreatedAt: 1, LastActiveAt: 2}
+	rec := &SandboxRecord{Kind: sandboxkind.General, ID: "persisted", Status: "running", CreatedAt: 1, LastActiveAt: 2}
 	if err := sqlite.Create(rec); err != nil {
 		t.Fatalf("create record: %v", err)
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/api/volumes"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
@@ -100,7 +101,7 @@ func TestProvisionerDeletesEmptyTenantOnly(t *testing.T) {
 	sandboxID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sandboxID, Status: "running", CreatedAt: 1, LastActiveAt: 1, TenantID: created.Tenant.ID,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
@@ -280,7 +281,7 @@ func TestProvisionerCannotCreateAdminOwnedSandbox(t *testing.T) {
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("expected %d, got %d body=%s", http.StatusForbidden, rr.Code, rr.Body.String())
 	}
-	records, err := sandboxStore.List(store.KindFilter(store.AllKinds()...))
+	records, err := sandboxStore.List(store.KindFilter(sandboxkind.All()...))
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -315,7 +316,7 @@ func TestSandboxHandlersRejectUnknownRoleWithoutMiddleware(t *testing.T) {
 			t.Errorf("%s: expected %d, got %d body=%s", name, http.StatusForbidden, rr.Code, rr.Body.String())
 		}
 	}
-	records, err := sqlite.List(store.KindFilter(store.AllKinds()...))
+	records, err := sqlite.List(store.KindFilter(sandboxkind.All()...))
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}

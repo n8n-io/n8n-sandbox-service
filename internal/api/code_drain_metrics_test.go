@@ -17,6 +17,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // seedCodeSandboxRecord saves rec as a running code sandbox of the admin
@@ -26,7 +27,7 @@ func seedCodeSandboxRecord(t *testing.T, sandboxStore store.SandboxStore, rec st
 	now := time.Now().Unix()
 	rec.ID = uuid.New().String()
 	rec.Status, rec.CreatedAt, rec.OptionsHash = "running", now, "h"
-	rec.TenantID, rec.Ephemeral, rec.Kind = store.AdminTenantID, true, store.KindCode
+	rec.TenantID, rec.Ephemeral, rec.Kind = store.AdminTenantID, true, sandboxkind.Code
 	if rec.LastActiveAt == 0 {
 		rec.LastActiveAt = now
 	}

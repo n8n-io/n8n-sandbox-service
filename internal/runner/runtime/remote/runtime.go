@@ -19,6 +19,7 @@ import (
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/runner/runtime/netpolicy"
 	"github.com/n8n-io/sandbox-service/internal/runner/runtime/remote/pb"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 const (
@@ -254,7 +255,7 @@ func (r *Runtime) deleteOwnSandboxes(ctx context.Context) error {
 // CreateSandbox returns when the daemon answers. It refuses code sandboxes and
 // required volumes, and leaves out optional ones.
 func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *runnerruntime.CreateOptions) (*runnerruntime.SandboxInfo, error) {
-	if opts.Kind() == runnerruntime.KindCode {
+	if opts.Kind() == sandboxkind.Code {
 		return nil, runnerruntime.ErrCodeSandboxesUnsupported
 	}
 	if r.info.Load() == nil {

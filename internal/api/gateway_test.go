@@ -15,7 +15,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
-	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 func TestGatewayHandlesSandboxList(t *testing.T) {
@@ -64,7 +64,7 @@ func TestGatewayCapsArchiveBody(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: store.AdminTenantID, RunnerHTTPBase: runner.URL,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestGatewayDoesNotProxyVolumeMount(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: 1,
 		TenantID: store.AdminTenantID, RunnerHTTPBase: runner.URL,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("create sandbox: %v", err)
 	}
@@ -263,7 +263,7 @@ func TestGatewayMetricsEndpointDisabledReturns404(t *testing.T) {
 	}
 }
 
-var generalAndCodeKinds = runnerruntime.Kinds{runnerruntime.KindGeneral: {}, runnerruntime.KindCode: {}}
+var generalAndCodeKinds = sandboxkind.Set{sandboxkind.General: {}, sandboxkind.Code: {}}
 
 func TestGatewayServesOnlyTheConfiguredSandboxKinds(t *testing.T) {
 	// An invalid body or id gets 400 from the handler, so 404 means no route.
@@ -297,12 +297,12 @@ func TestGatewayServesOnlyTheConfiguredSandboxKinds(t *testing.T) {
 
 	for _, tc := range []struct {
 		name                  string
-		kinds                 runnerruntime.Kinds
+		kinds                 sandboxkind.Set
 		wantGeneral, wantCode bool
 	}{
 		{name: "default", kinds: nil, wantGeneral: true},
-		{name: "general", kinds: runnerruntime.Kinds{runnerruntime.KindGeneral: {}}, wantGeneral: true},
-		{name: "code", kinds: runnerruntime.Kinds{runnerruntime.KindCode: {}}, wantCode: true},
+		{name: "general", kinds: sandboxkind.Set{sandboxkind.General: {}}, wantGeneral: true},
+		{name: "code", kinds: sandboxkind.Set{sandboxkind.Code: {}}, wantCode: true},
 		{name: "general,code", kinds: generalAndCodeKinds, wantGeneral: true, wantCode: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -21,6 +21,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/api/volumes"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
@@ -91,7 +92,7 @@ func TestCreateSandboxClientIDCrossTenantConflict(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: time.Now().Unix(),
 		TenantID: tenantA.Tenant.ID, RunnerHTTPBase: "http://127.0.0.1:9",
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("seed sandbox: %v", err)
 	}
@@ -119,7 +120,7 @@ func TestCreateSandboxClientIDAdminOwnedUnavailableToTenant(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: 1, LastActiveAt: time.Now().Unix(),
 		TenantID: store.AdminTenantID, RunnerHTTPBase: "http://127.0.0.1:9",
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("seed sandbox: %v", err)
 	}
@@ -139,7 +140,7 @@ func TestCreateSandboxClientIDReuseOwn(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: now, LastActiveAt: now,
 		TenantID: tenant.Tenant.ID, RunnerHTTPBase: "http://127.0.0.1:9",
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("seed sandbox: %v", err)
 	}
@@ -166,7 +167,7 @@ func TestCreateSandboxClientIDReuseAtQuota(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: sid, Status: "running", CreatedAt: now, LastActiveAt: now,
 		TenantID: tenant.Tenant.ID, RunnerHTTPBase: "http://127.0.0.1:9",
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("seed sandbox: %v", err)
 	}
@@ -185,7 +186,7 @@ func TestCreateSandboxQuotaExceeded(t *testing.T) {
 	if err := sandboxStore.Create(&store.SandboxRecord{
 		ID: "55555555-5555-4555-8555-555555555555", Status: "running",
 		CreatedAt: 1, LastActiveAt: 1, TenantID: tenant.Tenant.ID,
-		Kind: store.KindGeneral,
+		Kind: sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("seed sandbox: %v", err)
 	}
@@ -310,7 +311,7 @@ func TestCreateSandboxQuotaHoldsUnderConcurrentCreates(t *testing.T) {
 				t.Fatalf("%d of %d creates succeeded, want exactly the quota %d", len(created), creates, quota)
 			}
 
-			stored, err := sandboxStore.List(store.SandboxFilter{TenantID: tenant.Tenant.ID, Kinds: []store.Kind{store.KindGeneral}})
+			stored, err := sandboxStore.List(store.SandboxFilter{TenantID: tenant.Tenant.ID, Kinds: []sandboxkind.Kind{sandboxkind.General}})
 			if err != nil || len(stored) != quota {
 				t.Fatalf("stored %d sandboxes err=%v, want %d", len(stored), err, quota)
 			}
@@ -361,7 +362,7 @@ func TestCreateSandboxFreesQuotaSlotWhenCreateEnds(t *testing.T) {
 			// Saved meanwhile, as by another API pod.
 			const other = "12121212-1212-4212-8212-121212121212"
 			fake.createHook = func(context.Context) {
-				if err := sandboxStore.Create(&store.SandboxRecord{Kind: store.KindGeneral, ID: other, Status: "running", TenantID: tenantID}); err != nil {
+				if err := sandboxStore.Create(&store.SandboxRecord{Kind: sandboxkind.General, ID: other, Status: "running", TenantID: tenantID}); err != nil {
 					t.Errorf("plant other pod's sandbox: %v", err)
 				}
 			}
@@ -381,7 +382,7 @@ func TestCreateSandboxFreesQuotaSlotWhenCreateEnds(t *testing.T) {
 				t.Fatalf("first create: got %d body=%s, want %d", rr.Code, rr.Body.String(), tc.want)
 			}
 			undo()
-			stored, err := sandboxStore.List(store.SandboxFilter{TenantID: tenant.Tenant.ID, Kinds: []store.Kind{store.KindGeneral}})
+			stored, err := sandboxStore.List(store.SandboxFilter{TenantID: tenant.Tenant.ID, Kinds: []sandboxkind.Kind{sandboxkind.General}})
 			if err != nil {
 				t.Fatalf("list: %v", err)
 			}
@@ -711,12 +712,12 @@ func TestCreateSandboxEgress(t *testing.T) {
 		t.Fatalf("default create_options_json = %q, want {\"egress\":\"public\"}", last)
 	}
 
-	before, _ := sandboxStore.Count(store.KindFilter(store.AllKinds()...))
+	before, _ := sandboxStore.Count(store.KindFilter(sandboxkind.All()...))
 	rr = postCreateSandbox(t, router, "admin-key", `{"egress":"allow-all"}`)
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("invalid egress: expected %d, got %d body=%s", http.StatusBadRequest, rr.Code, rr.Body.String())
 	}
-	if after, _ := sandboxStore.Count(store.KindFilter(store.AllKinds()...)); after != before {
+	if after, _ := sandboxStore.Count(store.KindFilter(sandboxkind.All()...)); after != before {
 		t.Fatalf("invalid egress created a sandbox: count %d -> %d", before, after)
 	}
 }
@@ -731,7 +732,7 @@ func TestCreateSandboxRejectsUnknownField(t *testing.T) {
 	if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "invalid request body") {
 		t.Fatalf("unknown field: got %d body=%s, want %d invalid request body", rr.Code, rr.Body.String(), http.StatusBadRequest)
 	}
-	if stored, _ := sandboxStore.Count(store.KindFilter(store.AllKinds()...)); stored != 0 || ctl.creates() != 0 {
+	if stored, _ := sandboxStore.Count(store.KindFilter(sandboxkind.All()...)); stored != 0 || ctl.creates() != 0 {
 		t.Fatalf("unknown field created a sandbox: stored %d, runner creates %d", stored, ctl.creates())
 	}
 }
@@ -778,7 +779,7 @@ func TestCreateSandboxReconnectRefusesOtherEgress(t *testing.T) {
 			router, sandboxStore, _ := newIdleTestGateway(t, "admin-key", ctl)
 			// A concurrent create of the same id wins while this one is at the runner.
 			ctl.createHook = func(context.Context) {
-				if err := sandboxStore.Create(&store.SandboxRecord{Kind: store.KindGeneral, ID: sid, Status: "running", TenantID: store.AdminTenantID, Egress: tc.existing}); err != nil {
+				if err := sandboxStore.Create(&store.SandboxRecord{Kind: sandboxkind.General, ID: sid, Status: "running", TenantID: store.AdminTenantID, Egress: tc.existing}); err != nil {
 					t.Errorf("plant existing row: %v", err)
 				}
 			}
@@ -815,7 +816,7 @@ func TestCreateSandboxRefusesUnconfirmedEgress(t *testing.T) {
 			if rr.Code != tc.want {
 				t.Fatalf("expected %d, got %d body=%s", tc.want, rr.Code, rr.Body.String())
 			}
-			sandboxCount, _ := sandboxStore.Count(store.KindFilter(store.AllKinds()...))
+			sandboxCount, _ := sandboxStore.Count(store.KindFilter(sandboxkind.All()...))
 			_, deleted := ctl.calls()
 			if tc.want == http.StatusCreated {
 				if sandboxCount != 1 || len(deleted) != 0 {

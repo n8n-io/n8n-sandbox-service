@@ -18,6 +18,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 const cordonSandboxID = "66666666-6666-4666-8666-666666666666"
@@ -66,7 +67,7 @@ func newCordonTestEnv(t *testing.T, sandboxStatus string, cordoned bool) *cordon
 		RunnerHTTPBase:        runner.URL,
 		RunnerControlGRPCAddr: controlAddr,
 		TenantID:              store.AdminTenantID,
-		Kind:                  store.KindGeneral,
+		Kind:                  sandboxkind.General,
 	}); err != nil {
 		t.Fatalf("Create() failed: %v", err)
 	}

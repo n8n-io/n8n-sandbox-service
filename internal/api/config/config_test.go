@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
@@ -985,11 +985,11 @@ func TestLoadAPIRefusesCodeSandboxesEnabled(t *testing.T) {
 
 func TestServesSandboxKind(t *testing.T) {
 	var unset APIConfig
-	if !unset.ServesSandboxKind(runnerruntime.KindGeneral) || unset.ServesSandboxKind(runnerruntime.KindCode) {
+	if !unset.ServesSandboxKind(sandboxkind.General) || unset.ServesSandboxKind(sandboxkind.Code) {
 		t.Fatal("a config without SandboxKinds must serve only general sandboxes")
 	}
-	codeOnly := APIConfig{SandboxKinds: runnerruntime.Kinds{runnerruntime.KindCode: {}}}
-	if codeOnly.ServesSandboxKind(runnerruntime.KindGeneral) || !codeOnly.ServesSandboxKind(runnerruntime.KindCode) {
+	codeOnly := APIConfig{SandboxKinds: sandboxkind.Set{sandboxkind.Code: {}}}
+	if codeOnly.ServesSandboxKind(sandboxkind.General) || !codeOnly.ServesSandboxKind(sandboxkind.Code) {
 		t.Fatal("a code-only config must serve only code sandboxes")
 	}
 }

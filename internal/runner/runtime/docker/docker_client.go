@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/n8n-io/sandbox-service/internal/codetask"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 const (
@@ -37,7 +38,7 @@ const (
 	// containerLabelVolumes marks a container with volumes bound in.
 	containerLabelVolumes    = "sandbox-service.volumes"
 	containerLabelVolumesVal = "true"
-	// containerLabelKind holds the sandboxKind, so a wake knows how to check
+	// containerLabelKind holds the sandbox kind, so a wake knows how to check
 	// that the daemon is ready.
 	containerLabelKind = "sandbox-service.kind"
 
@@ -197,7 +198,7 @@ type containerSpec struct {
 	// always applied.
 	limits        *ResourceLimits
 	enableCgroups bool
-	kind          sandboxKind
+	kind          sandboxkind.Kind
 	mounts        []volumeMount
 }
 
@@ -242,8 +243,8 @@ func dockerContainerCreateArgs(spec containerSpec, dnsServers []string, onlyIPv4
 
 // dockerCodeDaemonArgs sets the number of lanes of the code daemon, so that it
 // does not come from the image. The API reports this number to the caller.
-func dockerCodeDaemonArgs(kind sandboxKind) []string {
-	if kind != sandboxKindCode {
+func dockerCodeDaemonArgs(kind sandboxkind.Kind) []string {
+	if kind != sandboxkind.Code {
 		return nil
 	}
 	return []string{"--env", codetask.SandboxConcurrencyEnv + "=" + strconv.Itoa(codetask.DefaultSandboxConcurrency)}

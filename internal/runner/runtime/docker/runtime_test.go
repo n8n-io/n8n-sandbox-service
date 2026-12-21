@@ -17,6 +17,7 @@ import (
 
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 type fakeDockerBackend struct {
@@ -33,7 +34,7 @@ type fakeDockerBackend struct {
 	// the kind label.
 	image     string
 	limits    *ResourceLimits
-	kind      sandboxKind
+	kind      sandboxkind.Kind
 	createErr error
 	removeErr error
 	// created is whether the container exists, as far as create and remove
@@ -176,7 +177,7 @@ func TestDockerContainerCreateArgs(t *testing.T) {
 		DiskMB:     1024,
 	}
 
-	got := dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerNoEgressNetwork, limits: limits, enableCgroups: true, kind: sandboxKindGeneral}, []string{"1.1.1.1", "8.8.8.8"}, false)
+	got := dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerNoEgressNetwork, limits: limits, enableCgroups: true, kind: sandboxkind.General}, []string{"1.1.1.1", "8.8.8.8"}, false)
 	want := []string{
 		"container", "create",
 		"--name", "sandbox-name",
@@ -223,7 +224,7 @@ func TestDockerContainerCreateArgsSkipIPv6SysctlsOnIPv4OnlyHost(t *testing.T) {
 		return got
 	}
 
-	got := sysctls(dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerBridgeNetwork, kind: sandboxKindGeneral}, nil, false))
+	got := sysctls(dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerBridgeNetwork, kind: sandboxkind.General}, nil, false))
 	want := []string{
 		"net.ipv6.conf.all.disable_ipv6=1",
 		"net.ipv6.conf.default.disable_ipv6=1",
@@ -233,7 +234,7 @@ func TestDockerContainerCreateArgsSkipIPv6SysctlsOnIPv4OnlyHost(t *testing.T) {
 		t.Fatalf("sysctls by default = %#v, want %#v", got, want)
 	}
 
-	if got := sysctls(dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerBridgeNetwork, kind: sandboxKindGeneral}, nil, true)); got != nil {
+	if got := sysctls(dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerBridgeNetwork, kind: sandboxkind.General}, nil, true)); got != nil {
 		t.Fatalf("sysctls on IPv4-only host = %#v, want nil", got)
 	}
 }
@@ -305,7 +306,7 @@ func TestDockerContainerCreateArgsAlwaysApplySecurityPolicy(t *testing.T) {
 	}
 
 	for _, enableCgroups := range []bool{false, true} {
-		gotArgs := dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerBridgeNetwork, enableCgroups: enableCgroups, kind: sandboxKindGeneral}, nil, false)
+		gotArgs := dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerBridgeNetwork, enableCgroups: enableCgroups, kind: sandboxkind.General}, nil, false)
 		var got []string
 		for index := 0; index < len(gotArgs); index++ {
 			if gotArgs[index] != "--cap-drop" && gotArgs[index] != "--cap-add" && gotArgs[index] != "--security-opt" {

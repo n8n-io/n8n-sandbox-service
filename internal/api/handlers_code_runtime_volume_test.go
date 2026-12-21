@@ -11,12 +11,13 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/codetask"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
 func codeSandboxCount(t *testing.T, sandboxStore store.SandboxStore) int {
 	t.Helper()
-	stored, err := sandboxStore.List(store.SandboxFilter{Kinds: []store.Kind{store.KindCode}})
+	stored, err := sandboxStore.List(store.SandboxFilter{Kinds: []sandboxkind.Kind{sandboxkind.Code}})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
