@@ -101,7 +101,7 @@ const noBodyCap = -1
 // the delete handlers set it; see DeleteExecutionHandler for why.
 func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.RunnerRecorder, maxBody int64, notRunning func(http.ResponseWriter)) http.HandlerFunc {
 	proxy := &httputil.ReverseProxy{
-		Transport: runnerruntime.NoProxyTransport,
+		Transport: daemonTransport(rt),
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			// Of the incoming headers the daemon gets Content-Type alone: never the
 			// fleet X-Api-Key the API sends, nor an Authorization a caller set, nor
@@ -231,6 +231,17 @@ func findEndpointHeaders(rt runnerruntime.Runtime, sandboxID, daemonBaseURL stri
 		return provider.FindEndpointHeaders(sandboxID, daemonBaseURL)
 	}
 	return nil
+}
+
+// daemonTransport returns the transport for the HTTP calls to the daemons of rt:
+// the one of the runtime, if it has its own, and NoProxyTransport otherwise.
+func daemonTransport(rt runnerruntime.Runtime) http.RoundTripper {
+	if provider, ok := rt.(runnerruntime.DaemonTransportProvider); ok {
+		if transport := provider.DaemonTransport(); transport != nil {
+			return transport
+		}
+	}
+	return runnerruntime.NoProxyTransport
 }
 
 // setEndpointRequestHeaders adds the headers that findEndpointHeaders returned,
