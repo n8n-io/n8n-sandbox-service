@@ -20,7 +20,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/codetask"
 	"github.com/n8n-io/sandbox-service/internal/envvar"
 	"github.com/n8n-io/sandbox-service/internal/logging"
-	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
@@ -40,7 +40,7 @@ const (
 
 	defaultMaxInflightPerTenant = 512
 
-	defaultSandboxKinds = string(runnerruntime.KindGeneral)
+	defaultSandboxKinds = string(sandboxkind.General)
 
 	// The runner's default maximum, SANDBOX_RUNNER_CODE_MAX_MEMORY_MB.
 	defaultCodeMaxMemoryMB    = 1024
@@ -180,7 +180,7 @@ type APIConfig struct {
 	// SandboxKinds are the kinds of sandbox whose routes the API serves.
 	// Parsed from SANDBOX_API_SANDBOX_KINDS (comma-separated, default
 	// general). Nil means the default. Use ServesSandboxKind to read it.
-	SandboxKinds runnerruntime.Kinds
+	SandboxKinds sandboxkind.Set
 
 	// CodeMaxConcurrency is the largest maxConcurrency a code sandbox can ask
 	// for. Parsed from SANDBOX_API_CODE_MAX_CONCURRENCY (default 32).
@@ -296,9 +296,9 @@ type APIConfig struct {
 }
 
 // ServesSandboxKind reports whether the API serves the routes of kind.
-func (c *APIConfig) ServesSandboxKind(kind runnerruntime.Kind) bool {
+func (c *APIConfig) ServesSandboxKind(kind sandboxkind.Kind) bool {
 	if c.SandboxKinds == nil {
-		return kind == runnerruntime.KindGeneral
+		return kind == sandboxkind.General
 	}
 	return c.SandboxKinds.Has(kind)
 }
@@ -309,9 +309,9 @@ func loadSandboxKinds(cfg *APIConfig) error {
 	if envvar.Get("SANDBOX_API_CODE_SANDBOXES_ENABLED") != "" {
 		return errors.New("SANDBOX_API_CODE_SANDBOXES_ENABLED is no longer read: set SANDBOX_API_SANDBOX_KINDS instead, for example general,code")
 	}
-	kinds, err := runnerruntime.ParseKinds(defaultSandboxKinds)
+	kinds, err := sandboxkind.Parse(defaultSandboxKinds)
 	if value := envvar.Get("SANDBOX_API_SANDBOX_KINDS"); value != "" {
-		kinds, err = runnerruntime.ParseKinds(value)
+		kinds, err = sandboxkind.Parse(value)
 	}
 	if err != nil {
 		return fmt.Errorf("SANDBOX_API_SANDBOX_KINDS: %w", err)

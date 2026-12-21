@@ -27,6 +27,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
 	"github.com/n8n-io/sandbox-service/internal/runner/cordon"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // SandboxControlGRPC implements runner.v1.SandboxControl (API → runner).
@@ -162,7 +163,7 @@ func (s *SandboxControlGRPC) CreateSandbox(ctx context.Context, req *pb.CreateSa
 func (s *SandboxControlGRPC) checkKind(opts *runnerruntime.CreateOptions) error {
 	kind := opts.Kind()
 	if !s.Cfg.SandboxKinds.Has(kind) {
-		if kind == runnerruntime.KindCode {
+		if kind == sandboxkind.Code {
 			return status.Error(codes.FailedPrecondition, runnerruntime.ErrCodeSandboxesUnsupported.Error())
 		}
 		return status.Error(codes.FailedPrecondition, runnerruntime.ErrGeneralSandboxesUnsupported.Error())

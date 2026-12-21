@@ -18,7 +18,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/daemon"
 	"github.com/n8n-io/sandbox-service/internal/envvar"
 	"github.com/n8n-io/sandbox-service/internal/logging"
-	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 const (
@@ -36,7 +36,7 @@ const (
 	defaultVolumeCacheMaxBytes = 20 << 30 // 20 GiB
 	defaultVolumeFetchTimeout  = 5 * time.Minute
 
-	defaultSandboxKinds    = string(runnerruntime.KindGeneral)
+	defaultSandboxKinds    = string(sandboxkind.General)
 	defaultCodeCPUPercent  = 100
 	defaultCodeMaxMemoryMB = 1024
 )
@@ -135,7 +135,7 @@ type Config struct {
 	// SandboxKinds are the kinds of sandbox the runner creates. Parsed from
 	// SANDBOX_RUNNER_SANDBOX_KINDS (comma-separated, default general). When
 	// it has no code kind, the Code* fields are not read.
-	SandboxKinds runnerruntime.Kinds
+	SandboxKinds sandboxkind.Set
 
 	// CodeCPUPercent is the CPU limit of a code sandbox as a percentage of one
 	// core. Parsed from SANDBOX_RUNNER_CODE_CPU_PERCENT (default 100).
@@ -196,9 +196,9 @@ func (c *Config) ResolvedControlGRPCAdvertiseAddr() string {
 }
 
 func loadSandboxKinds(cfg *Config) error {
-	kinds, err := runnerruntime.ParseKinds(defaultSandboxKinds)
+	kinds, err := sandboxkind.Parse(defaultSandboxKinds)
 	if value := envvar.Get("SANDBOX_RUNNER_SANDBOX_KINDS"); value != "" {
-		kinds, err = runnerruntime.ParseKinds(value)
+		kinds, err = sandboxkind.Parse(value)
 	}
 	if err != nil {
 		return fmt.Errorf("SANDBOX_RUNNER_SANDBOX_KINDS: %w", err)
@@ -210,7 +210,7 @@ func loadSandboxKinds(cfg *Config) error {
 // loadCodeKindConfig reads the code sandbox limits. It does nothing when the
 // code kind is not enabled.
 func loadCodeKindConfig(cfg *Config) error {
-	if !cfg.SandboxKinds.Has(runnerruntime.KindCode) {
+	if !cfg.SandboxKinds.Has(sandboxkind.Code) {
 		return nil
 	}
 	cfg.CodeCPUPercent = defaultCodeCPUPercent

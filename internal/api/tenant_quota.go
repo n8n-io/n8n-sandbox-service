@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // countTenantSandboxes counts a tenant's sandboxes of every kind, which share
@@ -17,7 +18,7 @@ func countTenantSandboxes(sandboxStore store.SandboxStore) func(tenantID string)
 		if tenantID == "" {
 			return 0, errors.New("api: count sandboxes without a tenant")
 		}
-		return sandboxStore.Count(store.SandboxFilter{Kinds: store.AllKinds(), TenantID: tenantID})
+		return sandboxStore.Count(store.SandboxFilter{Kinds: sandboxkind.All(), TenantID: tenantID})
 	}
 }
 

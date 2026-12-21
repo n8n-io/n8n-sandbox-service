@@ -11,6 +11,7 @@ import (
 	"hash/fnv"
 	"strings"
 
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -123,20 +124,20 @@ func (s *SQLiteStore) Create(record *SandboxRecord) error {
 func sqlitePlaceholder(int) string { return "?" }
 
 func (s *SQLiteStore) GetAnyKind(id string) (*SandboxRecord, error) {
-	return s.getSandbox(id, AllKinds()...)
+	return s.getSandbox(id, sandboxkind.All()...)
 }
 
 func (s *SQLiteStore) GetGeneralSandbox(id string) (*SandboxRecord, error) {
-	return s.getSandbox(id, KindGeneral)
+	return s.getSandbox(id, sandboxkind.General)
 }
 
 func (s *SQLiteStore) GetCodeSandbox(id string) (*SandboxRecord, error) {
-	return s.getSandbox(id, KindCode)
+	return s.getSandbox(id, sandboxkind.Code)
 }
 
 // getSandbox returns the record of the sandbox with the given id when it is
 // of one of kinds, or nil.
-func (s *SQLiteStore) getSandbox(id string, kinds ...Kind) (*SandboxRecord, error) {
+func (s *SQLiteStore) getSandbox(id string, kinds ...sandboxkind.Kind) (*SandboxRecord, error) {
 	cond, args, err := KindFilter(kinds...).where([]string{"id = ?"}, []any{id}, sqlitePlaceholder)
 	if err != nil {
 		return nil, err

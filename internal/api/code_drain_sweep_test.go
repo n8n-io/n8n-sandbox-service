@@ -15,6 +15,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/config"
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // drainSweepConfig returns a config whose idle sweeper is off.
@@ -45,7 +46,7 @@ func seedDrainingCodeSandbox(t *testing.T, sandboxStore store.SandboxStore, tena
 		RunnerControlGRPCAddr: controlAddr,
 		TenantID:              tenantID,
 		Ephemeral:             true,
-		Kind:                  store.KindCode,
+		Kind:                  sandboxkind.Code,
 		Name:                  name,
 		OptionsHash:           "h",
 		DrainingSince:         drainDeadline.Add(-time.Minute).Unix(),
@@ -61,7 +62,7 @@ func seedDrainingCodeSandbox(t *testing.T, sandboxStore store.SandboxStore, tena
 type staleDrainList struct{ store.SandboxStore }
 
 func (s staleDrainList) ListCodeSandboxesPastDrainDeadline(int64) ([]*store.SandboxRecord, error) {
-	return s.List(store.KindFilter(store.KindCode))
+	return s.List(store.KindFilter(sandboxkind.Code))
 }
 
 // The sweep deletes a code sandbox whose drain deadline is passed, on its

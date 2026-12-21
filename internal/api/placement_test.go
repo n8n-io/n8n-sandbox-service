@@ -16,6 +16,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/runnerctl"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // refusal is what a runner at capacity answers a create with.
@@ -74,7 +75,7 @@ func assertNoCapacity(t *testing.T, rr *httptest.ResponseRecorder) {
 
 func assertNothingStored(t *testing.T, sandboxStore store.SandboxStore) {
 	t.Helper()
-	if sandboxCount, err := sandboxStore.Count(store.KindFilter(store.AllKinds()...)); err != nil || sandboxCount != 0 {
+	if sandboxCount, err := sandboxStore.Count(store.KindFilter(sandboxkind.All()...)); err != nil || sandboxCount != 0 {
 		t.Fatalf("stored %d sandboxes (err=%v), want none", sandboxCount, err)
 	}
 }

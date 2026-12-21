@@ -17,6 +17,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/volumes"
 	"github.com/n8n-io/sandbox-service/internal/api/volumestore"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 // accessClass tells which callers a route admits.
@@ -199,10 +200,10 @@ func newRouteAccessGateway(t *testing.T) *routeAccessGateway {
 	otherTenant := mintTenantKey(t, router, `{"name":"other"}`)
 	now := time.Now().Unix()
 	for _, record := range []*store.SandboxRecord{
-		{ID: ownerSandboxID, Kind: store.KindGeneral},
-		{ID: ownerCodeSandboxID, Kind: store.KindCode, Name: ownerCodeSandboxName, OptionsHash: "h", Ephemeral: true},
+		{ID: ownerSandboxID, Kind: sandboxkind.General},
+		{ID: ownerCodeSandboxID, Kind: sandboxkind.Code, Name: ownerCodeSandboxName, OptionsHash: "h", Ephemeral: true},
 		// Delete by name looks in the tenant of the caller, so admin needs a sandbox of its own to find.
-		{ID: adminCodeSandboxID, Kind: store.KindCode, Name: ownerCodeSandboxName, OptionsHash: "h", Ephemeral: true, TenantID: store.AdminTenantID},
+		{ID: adminCodeSandboxID, Kind: sandboxkind.Code, Name: ownerCodeSandboxName, OptionsHash: "h", Ephemeral: true, TenantID: store.AdminTenantID},
 	} {
 		record.Status = "running"
 		record.CreatedAt = now

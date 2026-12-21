@@ -18,6 +18,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/runner/runtime/docker/netrules"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -206,11 +207,11 @@ func (m *Runtime) SetMetricsRecorder(rec *metrics.RunnerRecorder) {
 }
 
 // checkImages requires the image of each enabled kind, and only those.
-func checkImages(kinds runnerruntime.Kinds, cfg Config) error {
-	if kinds.Has(runnerruntime.KindGeneral) && cfg.SandboxImage == "" {
+func checkImages(kinds sandboxkind.Set, cfg Config) error {
+	if kinds.Has(sandboxkind.General) && cfg.SandboxImage == "" {
 		return fmt.Errorf("SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE must be set when SANDBOX_RUNNER_SANDBOX_KINDS has general")
 	}
-	if kinds.Has(runnerruntime.KindCode) && cfg.CodeImage == "" {
+	if kinds.Has(sandboxkind.Code) && cfg.CodeImage == "" {
 		return fmt.Errorf("SANDBOX_RUNNER_DOCKER_CODE_IMAGE must be set when SANDBOX_RUNNER_SANDBOX_KINDS has code")
 	}
 	return nil
@@ -219,10 +220,10 @@ func checkImages(kinds runnerruntime.Kinds, cfg Config) error {
 // images returns the image of every sandbox kind the runner serves.
 func (m *Runtime) images() []string {
 	var images []string
-	if m.runnerConfig.SandboxKinds.Has(runnerruntime.KindGeneral) {
+	if m.runnerConfig.SandboxKinds.Has(sandboxkind.General) {
 		images = append(images, m.config.SandboxImage)
 	}
-	if m.runnerConfig.SandboxKinds.Has(runnerruntime.KindCode) {
+	if m.runnerConfig.SandboxKinds.Has(sandboxkind.Code) {
 		images = append(images, m.config.CodeImage)
 	}
 	return images
@@ -377,7 +378,7 @@ func (m *Runtime) checkCreate(sandboxID string, opts *CreateOptions) error {
 	// the images are ready.
 	switch kind := opts.Kind(); {
 	case m.runnerConfig.SandboxKinds.Has(kind):
-	case kind == runnerruntime.KindCode:
+	case kind == sandboxkind.Code:
 		return runnerruntime.ErrCodeSandboxesUnsupported
 	default:
 		return runnerruntime.ErrGeneralSandboxesUnsupported
@@ -406,9 +407,8 @@ func (m *Runtime) createContainer(ctx context.Context, sandboxID string, opts *C
 
 	containerName := "sandbox-" + sandboxID[:12]
 	image, limits := m.config.SandboxImage, m.defaultLimits()
-	kind := sandboxKindGeneral
-	if opts.CodeOpts != nil {
-		kind = sandboxKindCode
+	kind := opts.Kind()
+	if kind == sandboxkind.Code {
 		image = m.config.CodeImage
 		limits.MemoryMB = opts.CodeOpts.MemoryMB
 		limits.CPUPercent = m.runnerConfig.CodeCPUPercent
@@ -779,28 +779,18 @@ func canStartContainer(state containerState) bool {
 	}
 }
 
-// sandboxKind says which daemon a sandbox container runs.
-type sandboxKind string
-
-const (
-	// sandboxKindGeneral runs the sandbox daemon from the sandbox image.
-	sandboxKindGeneral sandboxKind = "general"
-	// sandboxKindCode runs the code daemon from the code image.
-	sandboxKindCode sandboxKind = "code"
-)
-
 // kindOf reads the kind of a container from its label. A container without
 // the label is general.
-func kindOf(inspect *containerInspect) sandboxKind {
-	if sandboxKind(inspect.Config.Labels[containerLabelKind]) == sandboxKindCode {
-		return sandboxKindCode
+func kindOf(inspect *containerInspect) sandboxkind.Kind {
+	if sandboxkind.Kind(inspect.Config.Labels[containerLabelKind]) == sandboxkind.Code {
+		return sandboxkind.Code
 	}
-	return sandboxKindGeneral
+	return sandboxkind.General
 }
 
 // waitReady waits for the daemon of a sandbox of the kind.
-func (m *Runtime) waitReady(ctx context.Context, baseURL string, kind sandboxKind) error {
-	if kind == sandboxKindCode {
+func (m *Runtime) waitReady(ctx context.Context, baseURL string, kind sandboxkind.Kind) error {
+	if kind == sandboxkind.Code {
 		return m.waitForCodeDaemon(ctx, baseURL)
 	}
 	return m.waitForDaemon(ctx, baseURL)

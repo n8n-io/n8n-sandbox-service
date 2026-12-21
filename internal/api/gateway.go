@@ -15,7 +15,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/codetask"
 	"github.com/n8n-io/sandbox-service/internal/limits"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
-	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 	"github.com/n8n-io/sandbox-service/internal/volume"
 )
 
@@ -61,8 +61,8 @@ func NewGatewayRouter(sandboxStore store.SandboxStore, cfg *config.APIConfig, re
 		maxDeletes = maxExecutionDeletesPerTenant
 	}
 	limitTenantDeletes := tenantLimit(limits.NewKeyedLimiter(maxDeletes), rec)
-	servesGeneral := cfg.ServesSandboxKind(runnerruntime.KindGeneral)
-	servesCode := cfg.ServesSandboxKind(runnerruntime.KindCode)
+	servesGeneral := cfg.ServesSandboxKind(sandboxkind.General)
+	servesCode := cfg.ServesSandboxKind(sandboxkind.Code)
 	// Without a volume store, no volume is found.
 	attacher := volumes.NewAttacher(nil, nil, volume.KindTar)
 	if options.sharedVolumes != nil {

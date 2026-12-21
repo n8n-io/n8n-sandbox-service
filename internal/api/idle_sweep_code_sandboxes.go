@@ -13,7 +13,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/runnerctl"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
-	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 type codeIdleSweepStore interface {
@@ -23,7 +23,7 @@ type codeIdleSweepStore interface {
 
 // RunCodeIdleSweeps checks code sandboxes independently of general idle cleanup.
 func (w *IdleSweepWorkers) RunCodeIdleSweeps(ctx context.Context, sandboxStore codeIdleSweepStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, sweepLockDB *sql.DB) {
-	if !cfg.ServesSandboxKind(runnerruntime.KindCode) {
+	if !cfg.ServesSandboxKind(sandboxkind.Code) {
 		return
 	}
 	slog.Info("code idle sweeper enabled",
@@ -58,7 +58,7 @@ func (w *IdleSweepWorkers) sweepIdleCodeSandboxes(ctx context.Context, sandboxSt
 	}
 	return w.sweepConcurrently(ctx, sandboxStore, "code", records, func(ctx context.Context, rec *store.SandboxRecord) (bool, error) {
 		window := codeIdleWindow(cfg, rec.IdleTimeoutMs)
-		if rec.Kind != store.KindCode || rec.Status != "running" || window <= 0 || rec.LastActiveAt > cutoff-idleSeconds(window) {
+		if rec.Kind != sandboxkind.Code || rec.Status != "running" || window <= 0 || rec.LastActiveAt > cutoff-idleSeconds(window) {
 			return false, nil
 		}
 		deleted, err := deleteIdleSandbox(ctx, sandboxStore, reg, cfg, tlsCfg, rec, now, "code")
