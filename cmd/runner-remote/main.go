@@ -9,11 +9,12 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	remoteruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime/remote"
+	"github.com/n8n-io/sandbox-service/internal/sandboxkind"
 )
 
 func main() {
 	app.Main("remote", func(cfg *config.Config) (runnerruntime.Runtime, error) {
-		if cfg.SandboxKinds.Has(runnerruntime.KindCode) {
+		if cfg.SandboxKinds.Has(sandboxkind.Code) {
 			return nil, errors.New("SANDBOX_RUNNER_SANDBOX_KINDS: the remote runner does not support code sandboxes")
 		}
 		remoteCfg, err := remoteruntime.LoadConfig()
