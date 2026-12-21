@@ -23,6 +23,9 @@ const (
 
 // Config holds configuration for the Docker/sysbox runtime backend.
 type Config struct {
+	// EnableBifrost lets general sandboxes request the inference socket.
+	EnableBifrost bool
+
 	// Host is the daemon endpoint used to manage sandbox containers.
 	// Parsed from SANDBOX_RUNNER_DOCKER_HOST (default unix:///var/run/docker.sock).
 	Host string
@@ -97,6 +100,9 @@ func defaultConfig() Config {
 // LoadConfig reads Docker runtime configuration from environment variables.
 func LoadConfig() (Config, error) {
 	cfg := defaultConfig()
+	if err := envvar.Bool("SANDBOX_RUNNER_DOCKER_ENABLE_BIFROST", &cfg.EnableBifrost); err != nil {
+		return Config{}, err
+	}
 
 	envvar.String("SANDBOX_RUNNER_DOCKER_HOST", &cfg.Host)
 

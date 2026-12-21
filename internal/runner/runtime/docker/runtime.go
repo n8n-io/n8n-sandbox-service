@@ -70,6 +70,7 @@ type runnerNetwork struct {
 
 // Runtime orchestrates container lifecycle without persistent state.
 type Runtime struct {
+	bifrostSocket   string
 	runnerConfig    *config.Config
 	config          Config
 	publicNetwork   runnerNetwork
@@ -281,6 +282,14 @@ func (m *Runtime) pullImageWithRetry(ctx context.Context, image string) bool {
 // forever, and a runner that served a sandbox while not watching would restart
 // it silently.
 func (m *Runtime) Prepare(ctx context.Context) {
+	if m.config.EnableBifrost {
+		socket, err := startBifrost(ctx)
+		if err != nil {
+			slog.Error("start Bifrost relay", "error", err)
+			return
+		}
+		m.bifrostSocket = socket
+	}
 	go m.watchGuestDeaths(ctx)
 	m.pullImages(ctx)
 	if m.imagesReady.Load() && m.config.PruneOldImages {
@@ -388,6 +397,9 @@ func (m *Runtime) checkCreate(sandboxID string, opts *CreateOptions) error {
 	if !m.imagesReady.Load() {
 		return errImagesNotReady
 	}
+	if opts != nil && opts.Egress == runnerruntime.EgressBifrost && m.bifrostSocket == "" {
+		return runnerruntime.ErrBifrostUnsupported
+	}
 	// Validate sandboxID length before slicing to prevent panic
 	if len(sandboxID) < 12 {
 		return fmt.Errorf("sandbox ID must be at least 12 characters, got %d", len(sandboxID))
@@ -414,12 +426,17 @@ func (m *Runtime) createContainer(ctx context.Context, sandboxID string, opts *C
 		limits.CPUPercent = m.runnerConfig.CodeCPUPercent
 	}
 	network := m.networkFor(opts.BlockEgress())
+	var socket string
+	if opts.Egress == runnerruntime.EgressBifrost {
+		socket = m.bifrostSocket
+	}
 
 	containerID, err := m.docker.createContainer(ctx, containerSpec{
 		sandboxID:     sandboxID,
 		name:          containerName,
 		image:         image,
 		network:       network.networkName,
+		bifrostSocket: socket,
 		limits:        limits,
 		enableCgroups: m.config.EnableCgroups,
 		kind:          kind,

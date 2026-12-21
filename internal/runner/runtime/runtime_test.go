@@ -15,6 +15,7 @@ func TestBlockEgress(t *testing.T) {
 		{name: "nil", opts: nil, want: false},
 		{name: "empty", opts: &CreateOptions{}, want: false},
 		{name: "public", opts: &CreateOptions{Egress: EgressPublic}, want: false},
+		{name: "bifrost", opts: &CreateOptions{Egress: EgressBifrost}, want: true},
 		{name: "none", opts: &CreateOptions{Egress: EgressNone}, want: true},
 	} {
 		if got := tc.opts.BlockEgress(); got != tc.want {
@@ -35,6 +36,7 @@ func TestBlockEgressPanicsOnUnvalidatedValue(t *testing.T) {
 
 func FuzzParseCreateOptions(fuzz *testing.F) {
 	fuzz.Add("")
+	fuzz.Add(`{"egress":"bifrost"}`)
 	fuzz.Add(`{"egress":"none"}`)
 	fuzz.Add(`{"egress":"allow-all"}`)
 	fuzz.Add(`{"egress":`)
@@ -45,7 +47,7 @@ func FuzzParseCreateOptions(fuzz *testing.F) {
 		if err != nil {
 			return
 		}
-		if opts.Egress != EgressPublic && opts.Egress != EgressNone {
+		if opts.Egress != EgressPublic && opts.Egress != EgressNone && opts.Egress != EgressBifrost {
 			t.Fatalf("ParseCreateOptions(%q) accepted egress %q", input, opts.Egress)
 		}
 		encoded, err := json.Marshal(opts)

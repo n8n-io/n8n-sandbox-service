@@ -329,6 +329,25 @@ that digest comes from the API's records and not from the store. With
 the read URLs; it serves gRPC on its socket without TLS and authenticates
 nobody, so only the API may reach it.
 
+## Bifrost egress
+
+A general Docker sandbox with `egress: "bifrost"` uses the same internal bridge
+and drop rules as `none`. Only these containers get a read-only bind mount of
+the runner's Unix socket at `/run/bifrost.sock`. The runner forwards HTTP over
+that socket to `https://bifrost.n8n.cloud` with TLS verification. It checks the
+resolved IPv4 address against the private ranges before connecting. It ignores
+the supplied host, passes only inference headers and never follows redirects.
+
+The relay accepts `GET /openai/v1/models` and POST requests to
+`/openai/v1/responses`, `/openai/v1/chat/completions` and
+`/anthropic/v1/messages`. No query strings. The caller supplies its own
+scoped Bifrost key. Guest processes can read keys given to the guest and
+send data to Bifrost. The runner supplies no credentials.
+
+Enable this only on a dedicated Docker runner pool with a local daemon.
+All tenants in the pool can request the relay and share its connection limit.
+The API does not select runners by egress capability.
+
 ## Guest to host and network
 
 Sandbox contents are untrusted. Both runtimes block egress to the same list of

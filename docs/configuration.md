@@ -132,6 +132,7 @@ These variables are parsed by the Docker/sysbox runner entrypoint.
 
 | Variable | Default | Description |
 | --- | --- | --- |
+| `SANDBOX_RUNNER_DOCKER_ENABLE_BIFROST` | `false` | Enable [Bifrost egress](security-model.md#bifrost-egress) for general sandboxes on this runner. Use the local Docker daemon. |
 | `SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE` | *(required with general sandboxes)* | Docker image used for general sandbox containers. Pulled at startup only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `general`. The runner is not ready until the pull succeeds |
 | `SANDBOX_RUNNER_DOCKER_CODE_IMAGE` | *(required with code sandboxes)* | Docker image used for code sandbox containers. The published [code base image](RELEASE.md#code-base-image) holds no runtime. It runs the [code daemon](#code-daemon) on port `8081`. Pulled at startup only when `SANDBOX_RUNNER_SANDBOX_KINDS` has `code`. The runner is not ready until the pull succeeds |
 | `SANDBOX_RUNNER_DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon endpoint used by the runner; must be `unix://` |

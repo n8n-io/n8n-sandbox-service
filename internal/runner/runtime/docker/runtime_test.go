@@ -27,7 +27,8 @@ type fakeDockerBackend struct {
 	containerIPErr error
 	stopErr        error
 	// network the container was created on, and the one inspect reports.
-	network string
+	network       string
+	bifrostSocket string
 	// mounts the container was created with.
 	mounts []volumeMount
 	// image, limits and kind the container was created with. Inspect reports
@@ -68,6 +69,7 @@ func (f *fakeDockerBackend) createContainer(_ context.Context, spec containerSpe
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.network = spec.network
+	f.bifrostSocket = spec.bifrostSocket
 	f.mounts = spec.mounts
 	f.image, f.limits, f.kind = spec.image, spec.limits, spec.kind
 	if f.createErr != nil {
@@ -563,6 +565,7 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 		name        string
 		opts        *runnerruntime.CreateOptions
 		wantNetwork string
+		wantSocket  string
 		wantPolicy  policyCall
 	}{
 		{
@@ -570,6 +573,13 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 			opts:        nil,
 			wantNetwork: runnerBridgeNetwork,
 			wantPolicy:  policyCall{"runner-bridge", "172.18.0.1", false},
+		},
+		{
+			name:        "bifrost only adds the inference socket to the isolated bridge",
+			opts:        &CreateOptions{Egress: runnerruntime.EgressBifrost},
+			wantNetwork: runnerNoEgressNetwork,
+			wantSocket:  "/tmp/example.sock",
+			wantPolicy:  policyCall{runnerNoEgressBridge, "172.19.0.1", true},
 		},
 		{
 			name:        "egress none is the no-egress bridge",
@@ -584,6 +594,7 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 			runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, backend)
 			runtime.publicNetwork.iface, runtime.publicNetwork.gatewayIP = "runner-bridge", "172.18.0.1"
 			runtime.noEgressNetwork.iface, runtime.noEgressNetwork.gatewayIP = runnerNoEgressBridge, "172.19.0.1"
+			runtime.bifrostSocket = "/tmp/example.sock"
 			runtime.imagesReady.Store(true)
 			var policies []policyCall
 			runtime.applyPolicy = func(bridgeIface, _, _, gatewayIP string, _ int, blockEgress bool) error {
@@ -595,6 +606,9 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 
 			if _, err := runtime.CreateContainer(context.Background(), "sandbox-id-1234", tc.opts); err != nil {
 				t.Fatalf("CreateContainer() failed: %v", err)
+			}
+			if backend.bifrostSocket != tc.wantSocket {
+				t.Fatalf("socket = %q, want %q", backend.bifrostSocket, tc.wantSocket)
 			}
 			if backend.network != tc.wantNetwork {
 				t.Fatalf("created on network %q, want %q", backend.network, tc.wantNetwork)

@@ -190,10 +190,11 @@ func (dc *dockerClient) ping(ctx context.Context) error {
 
 // containerSpec describes a sandbox container to create.
 type containerSpec struct {
-	sandboxID string
-	name      string
-	image     string
-	network   string
+	bifrostSocket string
+	sandboxID     string
+	name          string
+	image         string
+	network       string
 	// limits are applied only when enableCgroups is true. The disk quota is
 	// always applied.
 	limits        *ResourceLimits
@@ -237,6 +238,9 @@ func dockerContainerCreateArgs(spec containerSpec, dnsServers []string, onlyIPv4
 	}
 	args = append(args, dockerDiskQuotaArgs(spec.limits)...)
 	args = append(args, dockerVolumeArgs(spec.mounts)...)
+	if spec.bifrostSocket != "" {
+		args = append(args, "--mount", csvRecord("type=bind", "source="+spec.bifrostSocket, "target=/run/bifrost.sock", "readonly"))
+	}
 	args = append(args, spec.image)
 	return args
 }

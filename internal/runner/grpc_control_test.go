@@ -95,6 +95,7 @@ func TestSandboxControlGRPCCreateSandboxParsesOptions(t *testing.T) {
 	}{
 		{name: "empty", createOptionsJSON: "", want: runnerruntime.EgressPublic, wantApplied: `{"egress":"public"}`},
 		{name: "empty object", createOptionsJSON: "{}", want: runnerruntime.EgressPublic, wantApplied: `{"egress":"public"}`},
+		{name: "bifrost", createOptionsJSON: `{"egress":"bifrost"}`, want: runnerruntime.EgressBifrost, wantApplied: `{"egress":"bifrost"}`},
 		{name: "none", createOptionsJSON: `{"egress":"none"}`, want: runnerruntime.EgressNone, wantApplied: `{"egress":"none"}`},
 		{name: "unknown egress", createOptionsJSON: `{"egress":"allow-all"}`, wantErr: true},
 		{name: "malformed", createOptionsJSON: `{"egress":`, wantErr: true},

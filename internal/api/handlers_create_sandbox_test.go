@@ -866,3 +866,14 @@ func TestGetSandboxFencesEphemeralAtStopWindow(t *testing.T) {
 		t.Fatalf("stale regular GET: got %d body=%s, want 200 (only past the stop window)", rr.Code, rr.Body.String())
 	}
 }
+
+func TestBifrostRejectsDowngrade(t *testing.T) {
+	for _, mode := range []string{"public", "none", ""} {
+		control := &fakeSandboxControl{applied: func(string) string { return `{"egress":"` + mode + `"}` }}
+		router, _, _ := newIdleTestGateway(t, "admin-key", control)
+		response := postCreateSandbox(t, router, "admin-key", `{"egress":"bifrost"}`)
+		if response.Code != http.StatusBadGateway {
+			t.Errorf("accepted %q for bifrost: %d %s", mode, response.Code, response.Body.String())
+		}
+	}
+}

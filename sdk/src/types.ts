@@ -29,9 +29,10 @@ export interface RequestOptions {
 /**
  * Outbound network policy of a sandbox.
  * - `public`: the public internet; private and link-local ranges are blocked.
+ * - `bifrost`: Docker only. No direct egress, with an inference relay at /run/bifrost.sock.
  * - `none`: no guest-initiated connection leaves the sandbox, DNS included.
  */
-export type EgressMode = "public" | "none";
+export type EgressMode = "public" | "none" | "bifrost";
 
 /** A read-only volume to attach to a sandbox at creation, by name or by digest. */
 export type SandboxVolumeRequest = (

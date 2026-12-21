@@ -264,6 +264,9 @@ func (r *Runtime) deleteOwnSandboxes(ctx context.Context) error {
 // CreateSandbox returns when the daemon answers. It refuses code sandboxes and
 // required volumes, and leaves out optional ones.
 func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *runnerruntime.CreateOptions) (*runnerruntime.SandboxInfo, error) {
+	if opts != nil && opts.Egress == runnerruntime.EgressBifrost {
+		return nil, runnerruntime.ErrBifrostUnsupported
+	}
 	if opts.Kind() == sandboxkind.Code {
 		return nil, runnerruntime.ErrCodeSandboxesUnsupported
 	}

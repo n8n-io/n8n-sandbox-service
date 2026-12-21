@@ -232,7 +232,7 @@ When no runner is eligible, it is the same except for `error`: `no sandbox runne
 }
 ```
 
-- `egress` (string, default `"public"`) — outbound network policy. `"public"`: the internet, minus the [blocked destinations](security-model.md#guest-to-host-and-network). `"none"`: nothing leaves the sandbox, DNS included; the API still reaches it. Fixed at creation: a reconnect to an existing `id` that names a different mode is refused with `409`, so a caller asking for `"none"` never gets an open sandbox back.
+- `egress` (string, default `"public"`) — outbound network policy. `"public"`: the internet, minus the [blocked destinations](security-model.md#guest-to-host-and-network). `"none"`: nothing leaves the sandbox, DNS included; the API still reaches it. `"bifrost"`: same network isolation as `"none"`, plus [a Bifrost relay](security-model.md#bifrost-egress) at `/run/bifrost.sock`. Requires a Docker runner with `SANDBOX_RUNNER_DOCKER_ENABLE_BIFROST=true`. Other runners refuse the create. Fixed at creation: a reconnect to an existing `id` that names a different mode is refused with `409`, so a caller asking for `"none"` never gets an open sandbox back.
 - `volumes` (array) — read-only [shared volumes](#shared-volumes) to attach, at most 8:
 
 ```json

@@ -436,6 +436,9 @@ func (r *Runtime) Capacity(context.Context) (runnerruntime.Capacity, error) {
 // CreateSandbox restores one microVM snapshot into a per-slot jail and netns,
 // then exposes the guest daemon through a host-local TCP proxy.
 func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *runnerruntime.CreateOptions) (*runnerruntime.SandboxInfo, error) {
+	if opts != nil && opts.Egress == runnerruntime.EgressBifrost {
+		return nil, runnerruntime.ErrBifrostUnsupported
+	}
 	if len(sandboxID) < 12 {
 		return nil, fmt.Errorf("sandbox ID must be at least 12 characters, got %d", len(sandboxID))
 	}

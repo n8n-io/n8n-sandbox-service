@@ -54,6 +54,9 @@ var ErrCapacityExhausted = errors.New("runner capacity exhausted")
 // runner can't attach, before anything is created.
 var ErrVolumesUnsupported = errors.New("runner can't attach these volumes")
 
+// ErrBifrostUnsupported means the runner cannot provide the inference socket.
+var ErrBifrostUnsupported = errors.New("runner does not support bifrost egress")
+
 // Egress is a sandbox's outbound network policy.
 type Egress string
 
@@ -63,6 +66,8 @@ const (
 	EgressPublic Egress = "public"
 	// EgressNone lets no guest-initiated connection leave the sandbox, DNS included.
 	EgressNone Egress = "none"
+	// EgressBifrost adds only a fixed inference socket to the isolated network.
+	EgressBifrost Egress = "bifrost"
 )
 
 // ParseEgress maps the wire value to an Egress, treating empty as EgressPublic.
@@ -70,10 +75,10 @@ func ParseEgress(text string) (Egress, error) {
 	switch Egress(text) {
 	case "", EgressPublic:
 		return EgressPublic, nil
-	case EgressNone:
-		return EgressNone, nil
+	case EgressNone, EgressBifrost:
+		return Egress(text), nil
 	}
-	return "", fmt.Errorf("invalid egress %q: must be %q or %q", text, EgressPublic, EgressNone)
+	return "", fmt.Errorf("invalid egress %q: must be %q, %q or %q", text, EgressPublic, EgressNone, EgressBifrost)
 }
 
 // CreateOptions holds optional parameters for sandbox creation. It is also the
@@ -119,7 +124,7 @@ func ParseCreateOptions(encodedOptions string) (*CreateOptions, error) {
 	return opts, nil
 }
 
-// BlockEgress reports whether the sandbox gets no egress at all. Options reach a
+// BlockEgress reports whether the sandbox blocks direct network egress. Options reach a
 // runtime through ParseCreateOptions, so any other value is a bug, not input.
 func (o *CreateOptions) BlockEgress() bool {
 	if o == nil {
@@ -128,7 +133,7 @@ func (o *CreateOptions) BlockEgress() bool {
 	switch o.Egress {
 	case "", EgressPublic:
 		return false
-	case EgressNone:
+	case EgressNone, EgressBifrost:
 		return true
 	}
 	panic(fmt.Sprintf("unvalidated egress %q", o.Egress))

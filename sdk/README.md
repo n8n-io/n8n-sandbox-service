@@ -36,7 +36,7 @@ The service answers `429` when a tenant or a sandbox has too many requests in pr
 
 ### Sandbox lifecycle
 
-`createSandbox` requires an `egress` mode: `'public'` (the internet, minus private ranges) or `'none'` (no outbound connection, DNS included). It is fixed at creation and echoed on every sandbox record. Reconnecting by `id` with a different mode is refused by the API (`409`). If the API returns a sandbox that is not in the requested mode (it predates egress modes and ignored the field), `createSandbox` throws `EgressMismatchError` with its `sandboxId`.
+`createSandbox` requires an `egress` mode: `'public'` (the internet, minus private ranges), `'none'` (no outbound connection, DNS included) or `'bifrost'` (isolated network with a Bifrost relay at `/run/bifrost.sock` on opted-in Docker runners). It is fixed at creation and echoed on every sandbox record. Reconnecting by `id` with a different mode is refused by the API (`409`). If the API returns a sandbox that is not in the requested mode (it predates egress modes and ignored the field), `createSandbox` throws `EgressMismatchError` with its `sandboxId`.
 
 ```ts
 // Create a sandbox

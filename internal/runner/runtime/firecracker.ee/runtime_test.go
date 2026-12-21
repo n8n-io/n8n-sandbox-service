@@ -993,3 +993,10 @@ func TestRuntimeBlockedEgressIsReappliedOnWake(t *testing.T) {
 		})
 	}
 }
+
+func TestBifrostUnavailable(t *testing.T) {
+	opts := &runnerruntime.CreateOptions{Egress: runnerruntime.EgressBifrost}
+	if _, err := new(Runtime).CreateSandbox(t.Context(), "sandbox-id-1234", opts); !errors.Is(err, runnerruntime.ErrBifrostUnsupported) {
+		t.Fatalf("bifrost: %v", err)
+	}
+}
