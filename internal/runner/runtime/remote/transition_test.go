@@ -48,6 +48,7 @@ func TestStopAndStartReportWhatTheStopKept(t *testing.T) {
 		{"only files kept after a memory stop is a crash recovery", memory, files, true, false},
 		{"more than a stop keeps is no recovery", files, memory, false, false},
 		{"files lost", files, nothing, false, true},
+		{"files lost after a memory stop", memory, nothing, false, true},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -77,143 +78,110 @@ func failNextDeletes(adapter *fakeAdapter, count int) {
 	}
 }
 
-// A sandbox whose files are lost only gets its delete repeated, by every call
-// that finds it, until the delete works.
-func TestFailedDeleteOfLostFilesIsRepeatedByEveryCall(t *testing.T) {
+// The entry stays until the delete of a sandbox whose files are lost has ended,
+// so that a create of the same ID is refused meanwhile and the requests that come
+// during the delete share its result.
+func TestStartThatFindsTheFilesLostKeepsTheSandboxUntilTheDeleteEnds(t *testing.T) {
 	ctx := context.Background()
-	calls := map[string]func(*Runtime) error{
-		"start": func(runtime *Runtime) error {
-			_, err := runtime.EnsureSandboxRunning(ctx, testSandboxID)
-			return err
-		},
-		"stop": func(runtime *Runtime) error { return runtime.StopSandbox(ctx, testSandboxID) },
-		"GetSandboxInfo": func(runtime *Runtime) error {
-			_, err := runtime.GetSandboxInfo(ctx, testSandboxID)
-			return err
-		},
+	runtime, adapter := stoppedRuntime(t, pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_NOTHING)
+	adapter.mutex.Lock()
+	adapter.deleteReached, adapter.deleteRelease = make(chan struct{}, 1), make(chan struct{})
+	adapter.mutex.Unlock()
+
+	const wakeCount = 4
+	wakeErrors := make(chan error, wakeCount)
+	wake := func() {
+		_, err := runtime.EnsureSandboxRunning(ctx, testSandboxID)
+		wakeErrors <- err
 	}
-	for name, call := range calls {
-		t.Run(name, func(t *testing.T) {
-			runtime, adapter := stoppedRuntime(t, pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_NOTHING)
-			failNextDeletes(adapter, 2) // the start's, and the call's
-			if _, err := runtime.EnsureSandboxRunning(ctx, testSandboxID); err == nil || errors.Is(err, runnerruntime.ErrSandboxNotFound) {
-				t.Fatalf("first wake error = %v, want an error that is not not found", err)
-			}
+	go wake()
+	<-adapter.deleteReached
+	if _, found := runtime.lookup(testSandboxID); !found {
+		t.Error("the runner forgot the sandbox before the delete ended")
+	}
+	callsDuringDelete := adapter.callCount()
+	if _, err := runtime.CreateSandbox(ctx, testSandboxID, nil); err == nil {
+		t.Error("a create of the same ID was accepted during the delete")
+	}
+	if calls := adapter.callCount(); calls != callsDuringDelete {
+		t.Errorf("adapter calls made by the refused create = %d, want none", calls-callsDuringDelete)
+	}
+	for range wakeCount - 1 {
+		go wake()
+	}
+	select {
+	case err := <-wakeErrors:
+		t.Errorf("a wake returned before the delete ended: %v", err)
+	default:
+	}
+	close(adapter.deleteRelease)
 
-			if err := call(runtime); err == nil || errors.Is(err, runnerruntime.ErrSandboxNotFound) {
-				t.Fatalf("call error = %v, want the failed delete", err)
-			}
-			if _, found := runtime.lookup(testSandboxID); !found || !adapter.has(testSandboxID) {
-				t.Fatalf("after the failed delete: tracked = %v, on the adapter = %v; want both", found, adapter.has(testSandboxID))
-			}
-			// Neither a stop nor a start reached the adapter: the delete is all that is repeated.
-			adapter.mutex.Lock()
-			state := adapter.stateByID[testSandboxID]
-			adapter.mutex.Unlock()
-			if adapter.startCount() != 1 || state != pb.SandboxState_SANDBOX_STATE_RUNNING {
-				t.Errorf("starts = %d, adapter state = %v; want the one start, and no stop", adapter.startCount(), state)
-			}
-
-			if err := call(runtime); !errors.Is(err, runnerruntime.ErrSandboxNotFound) {
-				t.Fatalf("repeated call error = %v, want not found", err)
-			}
-			if _, found := runtime.lookup(testSandboxID); found || adapter.has(testSandboxID) {
-				t.Errorf("after the repeated delete: tracked = %v, on the adapter = %v", found, adapter.has(testSandboxID))
-			}
-		})
+	for range wakeCount {
+		if err := <-wakeErrors; !errors.Is(err, runnerruntime.ErrSandboxNotFound) {
+			t.Errorf("wake error = %v, want not found", err)
+		}
+	}
+	if _, found := runtime.lookup(testSandboxID); found {
+		t.Error("the runner kept the sandbox after the delete")
+	}
+	if _, deletes := adapter.seen(); len(deletes) != 1 || deletes[0] != testSandboxID {
+		t.Errorf("deletes = %v, want one of %s", deletes, testSandboxID)
+	}
+	if calls := adapter.callCount(); calls != callsDuringDelete {
+		t.Errorf("adapter calls after the delete started = %d, want none", calls-callsDuringDelete)
+	}
+	if adapter.startCount() != 1 || adapter.has(testSandboxID) {
+		t.Errorf("starts = %d, sandbox on the adapter = %v; want one start and no sandbox", adapter.startCount(), adapter.has(testSandboxID))
 	}
 }
 
-// DaemonURL makes no call for it, so each request does not start a delete of its
-// own. The proxy wakes the sandbox, and the wake repeats the delete.
-func TestDaemonURLOfLostFilesMakesNoCallAndTheWakeRepeatsTheDelete(t *testing.T) {
+// A delete that fails is not repeated: the next start of the runner removes the
+// leftover.
+func TestFailedDeleteAfterLostFilesDoesNotBringTheSandboxBack(t *testing.T) {
 	ctx := context.Background()
 	runtime, adapter := stoppedRuntime(t, pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_NOTHING)
-	failNextDeletes(adapter, 2) // the first wake's, and the second's
-	if _, err := runtime.EnsureSandboxRunning(ctx, testSandboxID); err == nil || errors.Is(err, runnerruntime.ErrSandboxNotFound) {
-		t.Fatalf("first wake error = %v, want an error that is not not found", err)
-	}
+	failNextDeletes(adapter, 1)
 
-	_, deletesBefore := adapter.seen()
-	if _, err := runtime.DaemonURL(ctx, testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
-		t.Errorf("DaemonURL error = %v, want %v", err, runnerruntime.ErrSandboxNotRunning)
-	}
-	if _, deletes := adapter.seen(); len(deletes) != len(deletesBefore) {
-		t.Errorf("deletes = %d after DaemonURL, want %d", len(deletes), len(deletesBefore))
-	}
-
-	if _, err := runtime.EnsureSandboxRunning(ctx, testSandboxID); err == nil || errors.Is(err, runnerruntime.ErrSandboxNotFound) {
-		t.Fatalf("second wake error = %v, want the failed delete", err)
-	}
-	if _, found := runtime.lookup(testSandboxID); !found || !adapter.has(testSandboxID) {
-		t.Fatalf("after the failed delete: tracked = %v, on the adapter = %v; want both", found, adapter.has(testSandboxID))
-	}
 	if _, err := runtime.EnsureSandboxRunning(ctx, testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotFound) {
-		t.Fatalf("third wake error = %v, want not found", err)
+		t.Fatalf("wake error = %v, want not found", err)
 	}
-	if _, found := runtime.lookup(testSandboxID); found || adapter.has(testSandboxID) {
-		t.Errorf("after the repeated delete: tracked = %v, on the adapter = %v", found, adapter.has(testSandboxID))
+	if _, deletes := adapter.seen(); len(deletes) != 1 || deletes[0] != testSandboxID {
+		t.Fatalf("deletes = %v, want one of %s", deletes, testSandboxID)
+	}
+	if !adapter.has(testSandboxID) {
+		t.Fatal("the delete worked, so the test checks nothing")
+	}
+	if _, found := runtime.lookup(testSandboxID); found {
+		t.Error("the runner kept the sandbox after the failed delete")
+	}
+	callsAfterWake := adapter.callCount()
+
+	requireNotFoundWithoutAdapterCalls(t, runtime, adapter)
+	if _, err := runtime.EnsureSandboxRunning(ctx, testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotFound) {
+		t.Errorf("second wake error = %v, want not found", err)
+	}
+	if calls := adapter.callCount(); calls != callsAfterWake {
+		t.Errorf("adapter calls after the failed delete = %d, want none", calls-callsAfterWake)
 	}
 }
 
-// Requests that arrive together, each doing what the proxy does, share one delete.
-func TestConcurrentRequestsForLostFilesRunOneDeleteAtATime(t *testing.T) {
+// requireNotFoundWithoutAdapterCalls checks that the calls that look up a sandbox
+// say not found and make no adapter call.
+func requireNotFoundWithoutAdapterCalls(t *testing.T, runtime *Runtime, adapter *fakeAdapter) {
+	t.Helper()
 	ctx := context.Background()
-	runtime, adapter := stoppedRuntime(t, pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_NOTHING)
-	failNextDeletes(adapter, 100) // more than the test needs: the delete keeps failing
-	if _, err := runtime.EnsureSandboxRunning(ctx, testSandboxID); err == nil {
-		t.Fatal("first wake succeeded")
+	callsBefore := adapter.callCount()
+	if _, err := runtime.DaemonURL(ctx, testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotFound) {
+		t.Errorf("DaemonURL error = %v, want not found", err)
 	}
-	adapter.mutex.Lock()
-	adapter.deleteDelay = 50 * time.Millisecond
-	adapter.mutex.Unlock()
-
-	var requests sync.WaitGroup
-	for range 8 {
-		requests.Add(1)
-		go func() {
-			defer requests.Done()
-			if _, err := runtime.DaemonURL(ctx, testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
-				t.Errorf("DaemonURL error = %v, want %v", err, runnerruntime.ErrSandboxNotRunning)
-				return
-			}
-			if _, err := runtime.EnsureSandboxRunning(ctx, testSandboxID); err == nil || errors.Is(err, runnerruntime.ErrSandboxNotFound) {
-				t.Errorf("wake error = %v, want the failed delete", err)
-			}
-		}()
+	if err := runtime.StopSandbox(ctx, testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotFound) {
+		t.Errorf("StopSandbox error = %v, want not found", err)
 	}
-	requests.Wait()
-
-	adapter.mutex.Lock()
-	defer adapter.mutex.Unlock()
-	if adapter.maxActiveDeletes != 1 {
-		t.Errorf("most deletes at once = %d, want 1", adapter.maxActiveDeletes)
+	if _, err := runtime.GetSandboxInfo(ctx, testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotFound) {
+		t.Errorf("GetSandboxInfo error = %v, want not found", err)
 	}
-}
-
-// A stop that the adapter accepts, and a start that reports FILES for the blank
-// sandbox, must not bring it back under the old ID.
-func TestFailedDeleteOfLostFilesNeverServesTheBlankSandboxAfterAStopAndStart(t *testing.T) {
-	runtime, adapter := stoppedRuntime(t, pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_NOTHING)
-	failNextDeletes(adapter, 2) // the start's, and the stop's
-	if _, err := runtime.EnsureSandboxRunning(context.Background(), testSandboxID); err == nil || errors.Is(err, runnerruntime.ErrSandboxNotFound) {
-		t.Fatalf("first wake error = %v, want an error that is not not found", err)
-	}
-	// The idle sweep stops the sandbox. The runner must repeat the delete, which fails again.
-	if err := runtime.StopSandbox(context.Background(), testSandboxID); err == nil || errors.Is(err, runnerruntime.ErrSandboxNotFound) {
-		t.Fatalf("StopSandbox error = %v, want the failed delete", err)
-	}
-	adapter.mutex.Lock()
-	adapter.stateByID[testSandboxID] = pb.SandboxState_SANDBOX_STATE_STOPPED // a stop the adapter accepts
-	adapter.kept = pb.StopKeeps_STOP_KEEPS_FILES
-	adapter.mutex.Unlock()
-
-	wake, err := runtime.EnsureSandboxRunning(context.Background(), testSandboxID)
-	if !errors.Is(err, runnerruntime.ErrSandboxNotFound) || wake != (runnerruntime.WakeResult{}) {
-		t.Fatalf("wake = %+v, %v; want not found and no wake result", wake, err)
-	}
-	if _, found := runtime.lookup(testSandboxID); found || adapter.has(testSandboxID) {
-		t.Errorf("tracked = %v, on the adapter = %v; want neither", found, adapter.has(testSandboxID))
+	if calls := adapter.callCount(); calls != callsBefore {
+		t.Errorf("adapter calls = %d, want none", calls-callsBefore)
 	}
 }
 
@@ -536,10 +504,5 @@ func TestFindEndpointHeadersAreThoseOfTheEndpointAtTheURL(t *testing.T) {
 	}
 	if got := runtime.FindEndpointHeaders(testSandboxID, secondURL)["X-Gateway-Key"]; got != "second" {
 		t.Errorf("headers for the new endpoint's URL: X-Gateway-Key = %q, want second", got)
-	}
-
-	runtime.markFilesLost(testSandboxID)
-	if got := runtime.FindEndpointHeaders(testSandboxID, secondURL); got != nil {
-		t.Errorf("headers of a sandbox with lost files = %v, want none", got)
 	}
 }

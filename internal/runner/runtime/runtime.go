@@ -38,7 +38,7 @@ var ErrSandboxNotFound = errors.New("sandbox not found")
 // reachable network attachment yet.
 var ErrSandboxNetworkUnavailable = errors.New("sandbox network unavailable")
 
-// ErrSandboxNotRunning is returned when a sandbox exists but is not running.
+// ErrSandboxNotRunning is returned when a sandbox exists but has no verified endpoint, not only when it is stopped.
 var ErrSandboxNotRunning = errors.New("sandbox not running")
 
 // ErrCapacityExhausted is returned when CreateSandbox refuses a sandbox for want

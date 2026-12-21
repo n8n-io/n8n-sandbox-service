@@ -54,6 +54,9 @@ type fakeAdapter struct {
 	// the deletes at one time.
 	deleteDelay                     time.Duration
 	activeDeletes, maxActiveDeletes int
+	// deleteReached and deleteRelease hold DeleteSandbox like the stop pair does.
+	deleteReached chan struct{}
+	deleteRelease chan struct{}
 
 	// stopError is returned by StopSandbox when set, without stopping.
 	stopError error
@@ -68,6 +71,7 @@ type fakeAdapter struct {
 	startRelease chan struct{}
 	kept         pb.StopKeeps // what StartSandbox reports
 	startsCount  int
+	callsCount   int // every call the adapter got, of any method
 }
 
 func newFakeAdapter(daemonBaseURL string) *fakeAdapter {
@@ -104,7 +108,12 @@ func (adapter *fakeAdapter) DeleteSandbox(_ context.Context, request *pb.DeleteS
 	adapter.activeDeletes++
 	adapter.maxActiveDeletes = max(adapter.maxActiveDeletes, adapter.activeDeletes)
 	delay := adapter.deleteDelay
+	reached, release := adapter.deleteReached, adapter.deleteRelease
 	adapter.mutex.Unlock()
+	if release != nil {
+		reached <- struct{}{}
+		<-release
+	}
 	time.Sleep(delay)
 	adapter.mutex.Lock()
 	defer adapter.mutex.Unlock()
@@ -184,6 +193,20 @@ func (adapter *fakeAdapter) ListSandboxes(_ context.Context, request *pb.ListSan
 	return response, nil
 }
 
+// countCall counts a call before the method runs.
+func (adapter *fakeAdapter) countCall(ctx context.Context, request any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	adapter.mutex.Lock()
+	adapter.callsCount++
+	adapter.mutex.Unlock()
+	return handler(ctx, request)
+}
+
+func (adapter *fakeAdapter) callCount() int {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	return adapter.callsCount
+}
+
 func (adapter *fakeAdapter) startCount() int {
 	adapter.mutex.Lock()
 	defer adapter.mutex.Unlock()
@@ -237,7 +260,7 @@ func startFakeDaemon(t *testing.T, healthStatus int) (server *httptest.Server, r
 func newTestRuntime(t *testing.T, adapter *fakeAdapter) *Runtime {
 	t.Helper()
 	listener := bufconn.Listen(1 << 20) // 1 MiB buffer
-	server := grpc.NewServer()
+	server := grpc.NewServer(grpc.UnaryInterceptor(adapter.countCall))
 	pb.RegisterRemoteRuntimeServer(server, adapter)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
