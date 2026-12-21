@@ -1,0 +1,16 @@
+cmd/runner-remote/main.go
+  h_8fb27e0cdf6d1e 12,17
+internal/runner/runtime/remote/runtime.go
+  h_8fb27e0cdf6d1e 22,258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e89cdc929893e429a8355121ac5a2f6c33690d13",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
