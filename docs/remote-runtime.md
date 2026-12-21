@@ -24,3 +24,10 @@ In addition to the proto:
 - **Daemon.** The daemon authenticates nobody, and sandbox code runs as its user, so make sure that only the runner can reach port 8081 of a sandbox, as the Docker and Firecracker runtimes do with their networks. The runner sends `headers` with each request, only to the `base_url` they came with: a start can replace both. It waits for `/healthz` after a create; a `401`, `403` or redirect (`3xx`) fails the create. Use `https` for `base_url` on a network you do not trust.
 - **Image.** The adapter runs exactly the digest, with the image's own entrypoint, user 1000, no capabilities, `no-new-privileges`, the limits of the request, no IPv6, and `/home/user`, `/work`, `/tmp` and `/dev/shm` writable.
 - **Tar rules** (for volumes, not used yet): unpack within the counts, read-only, and refuse absolute paths, `..`, hard links, devices and paths through an earlier symlink. A symlink may point anywhere.
+
+## Fast creates
+
+The contract does not say how an adapter stores files, so the create time is the adapter's: a create returns when port 8081 accepts connections, then the runner polls `/healthz` every 200 ms.
+
+- **Storage.** The adapter chooses it and reports what a stop keeps in `stop_keeps`. Files on a disk that is local to the node make a create faster. A stop loses them, unless the adapter saves them in `StopSandbox` and restores them in `StartSandbox` (see Retries for the time these calls have). With `NOTHING`, a stop deletes the sandbox, so nothing has to outlive it. A network disk adds attach and mount time, and a copy of the image's `/home/user` when the disk hides it.
+- **Sandboxes ready in advance.** For a workspace sandbox, `runner-remote` sends the same `CreateSandboxRequest` each time, except `sandbox_id` and `egress`: the same image, the same `resources` (`disk_bytes` is 0, no limit), `blocked_cidrs` only with `EGRESS_PUBLIC`, `labels` with only `runner_id`, and no `env` and no `volumes`. An adapter can start sandboxes ahead, one set for each egress mode, and hand one out at create. It must never hand out one that has run a request, and never the same one twice.
