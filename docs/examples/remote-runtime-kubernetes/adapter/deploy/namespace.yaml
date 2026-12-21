@@ -1,0 +1,45 @@
+# The namespace of the sandboxes, and the policies that every sandbox needs.
+# They apply from the moment a sandbox pod exists, so a sandbox is never open
+# while its own policy is still being created. GetInfo fails without them.
+#  - Egress: deny all. The policy of a sandbox adds what is allowed.
+#  - Ingress: only pods with the label sandbox.n8n.io/role=runner of this
+#    namespace, only to port 8081. Give the pods of runner-remote that label.
+# The cluster needs a network plugin that enforces NetworkPolicy with ipBlock
+# and except (Calico, Cilium, GKE Dataplane V2).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: n8n-sandboxes
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-default-deny-egress
+  namespace: n8n-sandboxes
+spec:
+  podSelector:
+    matchLabels:
+      sandbox.n8n.io/role: sandbox
+  policyTypes: ["Egress"]
+  egress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-ingress-from-runner
+  namespace: n8n-sandboxes
+spec:
+  podSelector:
+    matchLabels:
+      sandbox.n8n.io/role: sandbox
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              sandbox.n8n.io/role: runner
+      ports:
+        - protocol: TCP
+          port: 8081

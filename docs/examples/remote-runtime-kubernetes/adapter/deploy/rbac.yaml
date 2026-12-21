@@ -1,0 +1,35 @@
+# What the adapter may do, in the namespace of the sandboxes only.
+# The controller of agent-sandbox deletes the pod, the Service and the state
+# volume when the Sandbox goes, so the adapter needs no rights on them.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: remote-runtime-adapter
+  namespace: n8n-sandboxes
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: remote-runtime-adapter
+  namespace: n8n-sandboxes
+rules:
+  - apiGroups: ["agents.x-k8s.io"]
+    resources: ["sandboxes"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: remote-runtime-adapter
+  namespace: n8n-sandboxes
+subjects:
+  - kind: ServiceAccount
+    name: remote-runtime-adapter
+    namespace: n8n-sandboxes
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: remote-runtime-adapter
