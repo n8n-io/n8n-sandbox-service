@@ -252,6 +252,8 @@ type SandboxStore interface {
 	// List returns the sandboxes filter selects, newest first.
 	List(filter SandboxFilter) ([]*SandboxRecord, error)
 	Count(filter SandboxFilter) (int64, error)
+	// CodeSandboxCounts counts code sandboxes across all tenants.
+	CodeSandboxCounts() (map[CodeSandboxGroup]int, error)
 	UpdateStatus(id, status string) error
 	Delete(id string) error
 	// RecordActivity marks each sandbox in lastActiveAt (id to unix seconds),

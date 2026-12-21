@@ -101,7 +101,10 @@ func main() {
 			}
 			return float64(sandboxCount)
 		})
-		mrec.SetDrainingCodeSandboxes(api.CountDrainingCodeSandboxes(sandboxStore))
+		if cfg.ServesSandboxKind(sandboxkind.Code) {
+			api.RegisterCodeSandboxCounts(mrec, sandboxStore)
+			mrec.SetDrainingCodeSandboxes(api.CountDrainingCodeSandboxes(sandboxStore))
+		}
 		mrec.SetRunnersRegistered(func() float64 { return float64(runnerReg.Len()) })
 		mrec.SetTLSCertificateExpiry(grpctls.CertificateExpiryByCertPath)
 		slog.Info("metrics endpoint enabled",

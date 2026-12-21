@@ -219,6 +219,8 @@ type APIRecorder struct {
 	placements   *prometheus.CounterVec
 	volumes      *prometheus.CounterVec
 
+	codeRequests      *prometheus.CounterVec
+	codeCreateTime    *prometheus.HistogramVec
 	codeDrainsStarted prometheus.Counter
 	codeDrainsEnded   *prometheus.CounterVec
 }
@@ -259,6 +261,7 @@ func NewAPIRecorder(enabled bool) *APIRecorder {
 		[]string{"result"},
 	)
 	reg.MustRegister(sandboxOps, placements, volumes)
+	codeRequests, codeCreateTime := buildCodeMetrics(reg)
 	codeDrainsStarted, codeDrainsEnded := buildCodeDrainMetrics(reg)
 	return &APIRecorder{
 		reg:          reg,
@@ -270,6 +273,8 @@ func NewAPIRecorder(enabled bool) *APIRecorder {
 		placements:   placements,
 		volumes:      volumes,
 
+		codeRequests:      codeRequests,
+		codeCreateTime:    codeCreateTime,
 		codeDrainsStarted: codeDrainsStarted,
 		codeDrainsEnded:   codeDrainsEnded,
 	}
