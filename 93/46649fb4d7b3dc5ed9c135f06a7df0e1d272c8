@@ -1,0 +1,30 @@
+.github/workflows/contract-tests.yml
+  h_8fb27e0cdf6d1e 1-80
+.github/workflows/release-contract-tests-prep.yml
+  h_8fb27e0cdf6d1e 1-124
+.github/workflows/release-contract-tests-publish.yml
+  h_8fb27e0cdf6d1e 1-150
+.github/workflows/release-contract-tests-validate.yml
+  h_8fb27e0cdf6d1e 1-31
+contract-tests/README.md
+  h_8fb27e0cdf6d1e 16-22,32-48
+contract-tests/package.json
+  h_8fb27e0cdf6d1e 3,22-24
+docs/README.md
+  h_8fb27e0cdf6d1e 33
+docs/RELEASE.md
+  h_8fb27e0cdf6d1e 3,111-114,119,121
+scripts/docker-compose-local.sh
+  h_8fb27e0cdf6d1e 10-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9346649fb4d7b3dc5ed9c135f06a7df0e1d272c8",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
