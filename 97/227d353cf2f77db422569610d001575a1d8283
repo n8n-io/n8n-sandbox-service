@@ -1,0 +1,20 @@
+docs/observability.md
+  h_8fb27e0cdf6d1e 273
+internal/api/code_metrics.go
+  h_8fb27e0cdf6d1e 66-67,69,71-76,82-84
+internal/api/code_metrics_test.go
+  h_8fb27e0cdf6d1e 63-75
+internal/api/handlers_code.go
+  h_8fb27e0cdf6d1e 325,463-467,564,582
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "97227d353cf2f77db422569610d001575a1d8283",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
