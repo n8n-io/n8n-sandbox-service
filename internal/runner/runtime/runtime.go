@@ -41,6 +41,10 @@ var ErrSandboxNetworkUnavailable = errors.New("sandbox network unavailable")
 // ErrSandboxNotRunning is returned when a sandbox exists but is not running.
 var ErrSandboxNotRunning = errors.New("sandbox not running")
 
+// ErrSandboxEndpointUnverified is returned when a sandbox may be running but the runner has
+// no verified endpoint for it; the caller wakes it. It is also an ErrSandboxNotRunning.
+var ErrSandboxEndpointUnverified = fmt.Errorf("%w: no verified endpoint", ErrSandboxNotRunning)
+
 // ErrCapacityExhausted is returned when CreateSandbox refuses a sandbox for want
 // of capacity. The refusal comes before anything is created, which is what lets
 // the API place the same sandbox on another runner.

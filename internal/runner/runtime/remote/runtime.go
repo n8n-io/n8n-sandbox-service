@@ -417,9 +417,8 @@ func (r *Runtime) getAdapterSandbox(ctx context.Context, sandboxID string) (*pb.
 	return response, nil
 }
 
-// DaemonURL asks the adapter when it has no endpoint, and forgets a sandbox the
-// platform lost. ErrSandboxNotRunning means "no verified endpoint", not "stopped":
-// the caller wakes the sandbox through EnsureSandboxRunning.
+// DaemonURL asks the adapter when it has no endpoint, and forgets a sandbox the platform
+// lost. ErrSandboxEndpointUnverified means the adapter may run it: the caller wakes it.
 func (r *Runtime) DaemonURL(ctx context.Context, sandboxID string) (string, error) {
 	current, found := r.lookup(sandboxID)
 	if !found {
@@ -440,7 +439,9 @@ func (r *Runtime) DaemonURL(ctx context.Context, sandboxID string) (string, erro
 		return "", fmt.Errorf("%w: %w", runnerruntime.ErrSandboxNetworkUnavailable, err)
 	}
 	switch response.GetState() {
-	case pb.SandboxState_SANDBOX_STATE_RUNNING, pb.SandboxState_SANDBOX_STATE_STOPPED:
+	case pb.SandboxState_SANDBOX_STATE_RUNNING:
+		return "", runnerruntime.ErrSandboxEndpointUnverified
+	case pb.SandboxState_SANDBOX_STATE_STOPPED:
 		return "", runnerruntime.ErrSandboxNotRunning
 	}
 	return "", errAdapterState

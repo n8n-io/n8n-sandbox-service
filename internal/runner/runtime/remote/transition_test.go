@@ -53,8 +53,8 @@ func TestStopAndStartReportWhatTheStopKept(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			runtime, adapter := stoppedRuntime(t, testCase.stopKeeps, testCase.kept)
-			if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
-				t.Fatalf("DaemonURL of a stopped sandbox: %v, want not running", err)
+			if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) || errors.Is(err, runnerruntime.ErrSandboxEndpointUnverified) {
+				t.Fatalf("DaemonURL of a stopped sandbox: %v, want not running and not endpoint unverified", err)
 			}
 
 			wake, err := runtime.EnsureSandboxRunning(context.Background(), testSandboxID)
@@ -246,8 +246,8 @@ func TestFailedStopLeavesNoCachedEndpoint(t *testing.T) {
 		t.Fatal("StopSandbox succeeded")
 	}
 	// The adapter still runs the sandbox, but the runner must wake it, not serve a URL it cannot vouch for.
-	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
-		t.Errorf("DaemonURL error = %v, want not running", err)
+	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxEndpointUnverified) {
+		t.Errorf("DaemonURL error = %v, want endpoint unverified", err)
 	}
 	if wake, err := runtime.EnsureSandboxRunning(context.Background(), testSandboxID); err != nil || wake.Recovered {
 		t.Errorf("wake = %+v, %v; want a plain wake", wake, err)
@@ -281,8 +281,8 @@ func TestRunningSandboxWithoutEndpointIsWokenNotServed(t *testing.T) {
 	adapter.stateByID[testSandboxID] = pb.SandboxState_SANDBOX_STATE_RUNNING // a wake that failed after the adapter started it
 	adapter.mutex.Unlock()
 
-	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
-		t.Errorf("DaemonURL error = %v, want not running", err)
+	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxEndpointUnverified) || !errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
+		t.Errorf("DaemonURL error = %v, want endpoint unverified, which is also not running", err)
 	}
 }
 
@@ -306,8 +306,8 @@ func TestStopDuringAStartLeavesNoEndpoint(t *testing.T) {
 	if err := <-wakeErr; !errors.Is(err, errStoppedDuringStart) {
 		t.Errorf("wake error = %v, want %v", err, errStoppedDuringStart)
 	}
-	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
-		t.Errorf("DaemonURL error = %v, want not running", err)
+	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxEndpointUnverified) {
+		t.Errorf("DaemonURL error = %v, want endpoint unverified", err)
 	}
 }
 
@@ -327,8 +327,8 @@ func TestWakeDuringAStopLeavesNoEndpointAfterTheStop(t *testing.T) {
 	go func() { stopResult <- runtime.StopSandbox(context.Background(), testSandboxID) }()
 	<-adapter.stopReached
 	// The adapter still runs the sandbox, so this wake succeeds and caches an endpoint.
-	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
-		t.Fatalf("DaemonURL error during the stop = %v, want not running", err)
+	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxEndpointUnverified) {
+		t.Fatalf("DaemonURL error during the stop = %v, want endpoint unverified", err)
 	}
 	if _, err := runtime.EnsureSandboxRunning(context.Background(), testSandboxID); err != nil {
 		t.Fatalf("wake during the stop: %v", err)
@@ -338,8 +338,8 @@ func TestWakeDuringAStopLeavesNoEndpointAfterTheStop(t *testing.T) {
 		t.Fatalf("StopSandbox: %v", err)
 	}
 
-	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
-		t.Errorf("DaemonURL error after the stop = %v, want not running", err)
+	if _, err := runtime.DaemonURL(context.Background(), testSandboxID); !errors.Is(err, runnerruntime.ErrSandboxNotRunning) || errors.Is(err, runnerruntime.ErrSandboxEndpointUnverified) {
+		t.Errorf("DaemonURL error after the stop = %v, want not running and not endpoint unverified", err)
 	}
 }
 
