@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -77,5 +78,23 @@ func TestBifrostMount(t *testing.T) {
 	args := dockerContainerCreateArgs(containerSpec{bifrostSocket: "/private/relay.sock", network: runnerNoEgressNetwork}, nil, false)
 	if !strings.Contains(strings.Join(args, " "), "--mount type=bind,source=/private/relay.sock,target=/run/bifrost.sock,readonly") {
 		t.Fatalf("missing read-only socket mount in %v", args)
+	}
+}
+
+func TestBifrostStartupFailureKeepsOtherModesAvailable(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir()+"/missing")
+	backend := &pullRecorder{fakeDockerBackend: &fakeDockerBackend{events: &[]string{}}}
+	runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{EnableBifrost: true, SandboxImage: "sandbox-image"}, backend)
+	runtime.Prepare(t.Context())
+	if err := runtime.Ready(t.Context()); err != nil {
+		t.Fatalf("runner unavailable: %v", err)
+	}
+	for _, mode := range []runnerruntime.Egress{runnerruntime.EgressPublic, runnerruntime.EgressNone} {
+		if err := runtime.checkCreate("sandbox-id-1234", &CreateOptions{Egress: mode}); err != nil {
+			t.Fatalf("%s: %v", mode, err)
+		}
+	}
+	if err := runtime.checkCreate("sandbox-id-1234", &CreateOptions{Egress: runnerruntime.EgressBifrost}); !errors.Is(err, runnerruntime.ErrBifrostUnsupported) {
+		t.Fatalf("bifrost: %v", err)
 	}
 }

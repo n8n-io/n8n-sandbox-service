@@ -285,8 +285,7 @@ func (m *Runtime) Prepare(ctx context.Context) {
 	if m.config.EnableBifrost {
 		socket, err := startBifrost(ctx)
 		if err != nil {
-			slog.Error("start Bifrost relay", "error", err)
-			return
+			slog.Error("Bifrost egress unavailable", "error", err)
 		}
 		m.bifrostSocket = socket
 	}
