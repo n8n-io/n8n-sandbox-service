@@ -78,6 +78,8 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 		if !ok {
 			return
 		}
+		// Every resume goes to this URL, so it keeps the headers of this snapshot too.
+		endpointHeaders := findEndpointHeaders(rt, request.PathValue("id"), daemonBaseURL)
 
 		if body.ExecID == "" {
 			body.ExecID = uuid.New().String()
@@ -97,7 +99,7 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 			return
 		}
 		upReq.Header.Set("Content-Type", "application/json")
-		setEndpointRequestHeaders(upReq.Header, rt, request.PathValue("id"))
+		setEndpointRequestHeaders(upReq.Header, endpointHeaders)
 
 		upResp, err := client.Do(upReq)
 		if err != nil {
@@ -169,7 +171,7 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 				continue
 			}
 
-			setEndpointRequestHeaders(resumeReq.Header, rt, request.PathValue("id"))
+			setEndpointRequestHeaders(resumeReq.Header, endpointHeaders)
 
 			resumeResp, err := client.Do(resumeReq)
 			if err != nil {

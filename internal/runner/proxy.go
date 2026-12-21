@@ -36,6 +36,8 @@ type proxyContextKey struct{}
 type proxyTarget struct {
 	url  *url.URL
 	path string
+	// endpointHeaders were read for url, and go with it.
+	endpointHeaders map[string]string
 }
 
 // ProxyHandler returns a handler that reverse-proxies requests to the sandbox daemon.
@@ -110,8 +112,6 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 				pr.Out.Header.Set("Content-Type", ct)
 			}
 
-			setEndpointRequestHeaders(pr.Out.Header, rt, pr.In.PathValue("id"))
-
 			// Comma-ok assertion: the context key is missing when
 			// httputil.ReverseProxy replays Rewrite on a internally-constructed
 			// request (e.g. 100-continue handshake, connection-level retry after
@@ -121,6 +121,7 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 			if !ok || pt == nil {
 				return
 			}
+			setEndpointRequestHeaders(pr.Out.Header, pt.endpointHeaders)
 			pr.SetURL(pt.url)
 			// The base URL of a remote runtime's daemon can have a path prefix.
 			pr.Out.URL.Path = strings.TrimSuffix(pt.url.Path, "/") + pt.path
@@ -179,6 +180,7 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 		if !ok {
 			return
 		}
+		endpointHeaders := findEndpointHeaders(rt, request.PathValue("id"), daemonBaseURL)
 
 		target, err := url.Parse(daemonBaseURL)
 		if err != nil {
@@ -199,8 +201,9 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 		}
 
 		ctx := context.WithValue(request.Context(), proxyContextKey{}, &proxyTarget{
-			url:  target,
-			path: daemonPath,
+			url:             target,
+			path:            daemonPath,
+			endpointHeaders: endpointHeaders,
 		})
 		proxy.ServeHTTP(writer, request.WithContext(ctx))
 	}
@@ -219,14 +222,23 @@ func isForbiddenEndpointHeader(name string) bool {
 	return strings.HasPrefix(lower, "proxy-")
 }
 
-// setEndpointRequestHeaders adds the extra headers of the sandbox's endpoint, if its
-// runtime has them, except the ones that EndpointHeaderProvider forbids.
-func setEndpointRequestHeaders(header http.Header, rt runnerruntime.Runtime, sandboxID string) {
+// findEndpointHeaders reads the extra headers of the endpoint at daemonBaseURL, if
+// the runtime has them. A request reads them once, right after it resolves the
+// URL, and uses both for its whole life: the runtime replaces an endpoint on each
+// wake, and the headers of a newer endpoint must not reach an older URL.
+func findEndpointHeaders(rt runnerruntime.Runtime, sandboxID, daemonBaseURL string) map[string]string {
 	if provider, ok := rt.(runnerruntime.EndpointHeaderProvider); ok {
-		for name, value := range provider.FindEndpointHeaders(sandboxID) {
-			if !isForbiddenEndpointHeader(name) {
-				header.Set(name, value)
-			}
+		return provider.FindEndpointHeaders(sandboxID, daemonBaseURL)
+	}
+	return nil
+}
+
+// setEndpointRequestHeaders adds the headers that findEndpointHeaders returned,
+// except the ones that EndpointHeaderProvider forbids.
+func setEndpointRequestHeaders(header http.Header, endpointHeaders map[string]string) {
+	for name, value := range endpointHeaders {
+		if !isForbiddenEndpointHeader(name) {
+			header.Set(name, value)
 		}
 	}
 }

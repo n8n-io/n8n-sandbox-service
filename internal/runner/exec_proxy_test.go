@@ -396,6 +396,59 @@ func TestExecProxyOneRetry(t *testing.T) {
 	}
 }
 
+// The sandbox stops, so the stream breaks. A wake by another request replaces the
+// endpoint. The resume keeps to the URL and the headers the stream began with.
+func TestExecProxyResumeKeepsTheURLAndHeadersOfTheStream(t *testing.T) {
+	t.Parallel()
+	const execID = "test-exec-endpoint-replaced"
+
+	var newDaemonHits atomic.Int32
+	newDaemon := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { newDaemonHits.Add(1) }))
+	defer newDaemon.Close()
+
+	var mutex sync.Mutex
+	var postKey, resumeKey string
+	var resumeCalls int
+	rt := &replaceableEndpointRuntime{fakeRuntime: &fakeRuntime{}}
+	oldDaemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		mutex.Lock()
+		defer mutex.Unlock()
+		writer.Header().Set("Content-Type", "application/x-ndjson")
+		if request.Method == http.MethodPost {
+			postKey = request.Header.Get("X-Gateway-Key")
+			_, _ = writer.Write([]byte(startedEvent(execID) + "\n"))
+			writer.(http.Flusher).Flush()
+			rt.replaceEndpoint(fakeEndpoint{newDaemon.URL, map[string]string{"X-Gateway-Key": "new-key"}})
+			conn, _, _ := writer.(http.Hijacker).Hijack()
+			conn.Close()
+			return
+		}
+		resumeCalls++
+		resumeKey = request.Header.Get("X-Gateway-Key")
+		_, _ = writer.Write([]byte(stdoutEvent(1, "hello\n") + "\n" + exitEvent(2) + "\n"))
+	}))
+	defer oldDaemon.Close()
+	rt.endpoint = fakeEndpoint{oldDaemon.URL, map[string]string{"X-Gateway-Key": "old-key"}}
+
+	body := fmt.Sprintf(`{"command":"echo hello","exec_id":"%s"}`, execID)
+	req := httptest.NewRequest(http.MethodPost, "/sandboxes/550e8400-e29b-41d4-a716-446655440000/executions", strings.NewReader(body))
+	req.SetPathValue("id", "550e8400-e29b-41d4-a716-446655440000")
+	rec := httptest.NewRecorder()
+	ExecProxyHandler(rt, &config.Config{}, metrics.NewRunnerRecorder(false)).ServeHTTP(rec, req)
+
+	mutex.Lock()
+	defer mutex.Unlock()
+	if events := parseNDJSON(rec.Body.Bytes()); len(events) != 3 || resumeCalls != 1 {
+		t.Fatalf("events = %d, resume calls = %d; want 3 events from one resume on the old URL: %s", len(events), resumeCalls, rec.Body.String())
+	}
+	if postKey != "old-key" || resumeKey != "old-key" {
+		t.Errorf("X-Gateway-Key of the first request = %q, of the resume = %q; want old-key for both", postKey, resumeKey)
+	}
+	if hits := newDaemonHits.Load(); hits != 0 {
+		t.Errorf("new daemon hits = %d, want 0", hits)
+	}
+}
+
 func TestExecProxyResumeWithoutAfterBeforeFirstEvent(t *testing.T) {
 	t.Parallel()
 	const execID = "test-exec-retry-before-started"

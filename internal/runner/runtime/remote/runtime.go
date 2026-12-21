@@ -74,6 +74,9 @@ type sandbox struct {
 	// stopGeneration grows when a stop begins and when it ends. A start that began
 	// before either does not cache its endpoint.
 	stopGeneration int
+	// filesLost is set when a start found the files gone. Only the delete is
+	// repeated then, never a stop or a start.
+	filesLost bool
 }
 
 // Runtime runs sandboxes through a runtime adapter.
@@ -393,8 +396,12 @@ func (r *Runtime) probeDaemon(ctx context.Context, endpoint *daemonEndpoint) (in
 // It asks the adapter, so a sandbox that the platform lost is forgotten and
 // reported gone.
 func (r *Runtime) GetSandboxInfo(ctx context.Context, sandboxID string) (*runnerruntime.SandboxInfo, error) {
-	if _, found := r.lookup(sandboxID); !found {
+	current, found := r.lookup(sandboxID)
+	if !found {
 		return nil, runnerruntime.ErrSandboxNotFound
+	}
+	if current.filesLost {
+		return nil, r.deleteLostSandbox(ctx, sandboxID)
 	}
 	if _, err := r.getAdapterSandbox(ctx, sandboxID); err != nil {
 		return nil, err
@@ -427,6 +434,11 @@ func (r *Runtime) DaemonURL(ctx context.Context, sandboxID string) (string, erro
 	if !found {
 		return "", runnerruntime.ErrSandboxNotFound
 	}
+	if current.filesLost {
+		// No call here, so that each request does not start a delete of its own: the
+		// wake that follows shares one.
+		return "", runnerruntime.ErrSandboxNotRunning
+	}
 	if current.endpoint != nil {
 		return current.endpoint.baseURL, nil
 	}
@@ -451,8 +463,12 @@ func (r *Runtime) DaemonURL(ctx context.Context, sandboxID string) (string, erro
 // StopSandbox deletes the sandbox when a stop keeps nothing, so a later request
 // finds it gone and n8n creates a new one.
 func (r *Runtime) StopSandbox(ctx context.Context, sandboxID string) error {
-	if _, found := r.lookup(sandboxID); !found {
+	current, found := r.lookup(sandboxID)
+	if !found {
 		return runnerruntime.ErrSandboxNotFound
+	}
+	if current.filesLost {
+		return r.deleteLostSandbox(ctx, sandboxID)
 	}
 	if r.info.Load().GetStopKeeps() == pb.StopKeeps_STOP_KEEPS_NOTHING {
 		return r.DeleteSandbox(ctx, sandboxID)
@@ -496,6 +512,9 @@ func (r *Runtime) startSandbox(ctx context.Context, sandboxID string) (runnerrun
 	if !found {
 		return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
 	}
+	if current.filesLost {
+		return runnerruntime.WakeResult{}, r.deleteLostSandbox(ctx, sandboxID)
+	}
 	response, err := callWithRetry(ctx, r, transitionAttemptTimeout, r.client.StartSandbox, &pb.StartSandboxRequest{SandboxId: sandboxID})
 	if isNotFound(err) {
 		r.forget(sandboxID)
@@ -511,12 +530,11 @@ func (r *Runtime) startSandbox(ctx context.Context, sandboxID string) (runnerrun
 	}
 	if kept == pb.StopKeeps_STOP_KEEPS_NOTHING && expected != kept {
 		// The files are gone. Report the sandbox gone, so n8n creates a new one
-		// instead of finding a blank one. A failed delete is repeated by the next
-		// start, because a repeat reports the same kept.
-		if err := r.DeleteSandbox(ctx, sandboxID); err != nil {
-			return runnerruntime.WakeResult{}, err
-		}
-		return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
+		// instead of finding a blank one. The mark makes every later call repeat the
+		// delete until it works: a later stop and start can report FILES for the
+		// blank sandbox.
+		r.markFilesLost(sandboxID)
+		return runnerruntime.WakeResult{}, r.deleteLostSandbox(ctx, sandboxID)
 	}
 	// Less than expected is a crash recovery: the files are intact, the processes
 	// gone. It counts even when the wake fails below, so the proxy records it.
@@ -543,6 +561,16 @@ func (r *Runtime) DeleteSandbox(ctx context.Context, sandboxID string) error {
 	return nil
 }
 
+// deleteLostSandbox repeats the delete of a sandbox whose files are lost. It
+// returns ErrSandboxNotFound when the delete worked, and the delete's error
+// when it did not.
+func (r *Runtime) deleteLostSandbox(ctx context.Context, sandboxID string) error {
+	if err := r.DeleteSandbox(ctx, sandboxID); err != nil {
+		return err
+	}
+	return runnerruntime.ErrSandboxNotFound
+}
+
 // deleteOnAdapter deletes a sandbox; the adapter succeeds for an unknown one.
 func (r *Runtime) deleteOnAdapter(ctx context.Context, sandboxID string) error {
 	if _, err := callWithRetry(ctx, r, transitionAttemptTimeout, r.client.DeleteSandbox, &pb.DeleteSandboxRequest{SandboxId: sandboxID}); err != nil {
@@ -561,9 +589,12 @@ func (r *Runtime) Shutdown(ctx context.Context) {
 	}
 }
 
-func (r *Runtime) FindEndpointHeaders(sandboxID string) map[string]string {
+// FindEndpointHeaders returns the headers of the cached endpoint only while its
+// URL is baseURL: a wake replaces the endpoint, and its headers must not reach
+// the URL of an older one.
+func (r *Runtime) FindEndpointHeaders(sandboxID, baseURL string) map[string]string {
 	current, found := r.lookup(sandboxID)
-	if !found || current.endpoint == nil {
+	if !found || current.filesLost || current.endpoint == nil || current.endpoint.baseURL != baseURL {
 		return nil
 	}
 	return current.endpoint.headers
@@ -598,6 +629,16 @@ func (r *Runtime) markStopped(sandboxID string) {
 	if current, found := r.sandboxesByID[sandboxID]; found {
 		current.endpoint = nil
 		current.stopGeneration++
+		r.sandboxesByID[sandboxID] = current
+	}
+}
+
+// markFilesLost marks a sandbox whose files a stop lost; see sandbox.filesLost.
+func (r *Runtime) markFilesLost(sandboxID string) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if current, found := r.sandboxesByID[sandboxID]; found {
+		current.filesLost = true
 		r.sandboxesByID[sandboxID] = current
 	}
 }
