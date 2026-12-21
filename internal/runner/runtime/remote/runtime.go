@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
@@ -60,12 +61,19 @@ var (
 	errNotPrepared          = errors.New("remote runtime adapter not ready")
 	errEndpointHeadersWrong = errors.New("daemon refused the endpoint's headers: the adapter's daemon_endpoint.headers are wrong")
 	errEndpointRedirects    = errors.New("daemon redirected the health check: the adapter's daemon_endpoint.base_url or headers are wrong")
+	errStoppedDuringStart   = errors.New("sandbox was stopped while it started")
+	errAdapterNoKept        = errors.New("adapter reported no kept value for a started sandbox")
+	errAdapterState         = errors.New("adapter reported an unknown sandbox state")
 )
 
 // sandbox lives in memory only, so a restarted runner can't reach its sandboxes;
 // Prepare deletes them.
 type sandbox struct {
+	// endpoint is nil after a stop.
 	endpoint *daemonEndpoint
+	// stopGeneration grows when a stop begins and when it ends. A start that began
+	// before either does not cache its endpoint.
+	stopGeneration int
 }
 
 // Runtime runs sandboxes through a runtime adapter.
@@ -85,6 +93,7 @@ type Runtime struct {
 	mutex         sync.RWMutex
 	sandboxesByID map[string]sandbox
 	creatingIDs   map[string]struct{}
+	wakes         singleflight.Group
 }
 
 var (
@@ -299,7 +308,7 @@ func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *run
 		// A refused create made nothing. Any other failure may have, even a
 		// create that ran out of budget, so the adapter is told to delete it.
 		if !errors.Is(err, runnerruntime.ErrCapacityExhausted) {
-			r.deleteAfterFailedCreate(ctx, sandboxID)
+			r.deleteBestEffort(ctx, sandboxID, "remote runtime: delete after a failed create")
 		}
 		return nil, err
 	}
@@ -324,13 +333,12 @@ func (r *Runtime) createAndWait(ctx context.Context, request *pb.CreateSandboxRe
 	return endpoint, r.waitForDaemon(ctx, endpoint)
 }
 
-// deleteAfterFailedCreate deletes on a fresh budget: the create may have failed
-// because its own ran out.
-func (r *Runtime) deleteAfterFailedCreate(ctx context.Context, sandboxID string) {
+// deleteBestEffort deletes on a fresh budget, even if ctx ended, and only logs a failure.
+func (r *Runtime) deleteBestEffort(ctx context.Context, sandboxID, logMessage string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runnerruntime.TransitionBudget)
 	defer cancel()
 	if err := r.deleteOnAdapter(ctx, sandboxID); err != nil {
-		slog.WarnContext(ctx, "remote runtime: delete after a failed create", "sandbox_id", sandboxID, "error", err)
+		slog.WarnContext(ctx, logMessage, "sandbox_id", sandboxID, "error", err)
 	}
 }
 
@@ -409,26 +417,116 @@ func (r *Runtime) getAdapterSandbox(ctx context.Context, sandboxID string) (*pb.
 	return response, nil
 }
 
-func (r *Runtime) DaemonURL(_ context.Context, sandboxID string) (string, error) {
+// DaemonURL asks the adapter when it has no endpoint, and forgets a sandbox the platform
+// lost. ErrSandboxEndpointUnverified means the adapter may run it: the caller wakes it.
+func (r *Runtime) DaemonURL(ctx context.Context, sandboxID string) (string, error) {
 	current, found := r.lookup(sandboxID)
 	if !found {
 		return "", runnerruntime.ErrSandboxNotFound
 	}
-	return current.endpoint.baseURL, nil
+	if current.endpoint != nil {
+		return current.endpoint.baseURL, nil
+	}
+	response, err := r.getAdapterSandbox(ctx, sandboxID)
+	if errors.Is(err, runnerruntime.ErrSandboxNotFound) {
+		return "", err
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "remote runtime: get sandbox for a request failed", "sandbox_id", sandboxID, "error", err)
+		// The sentinel stands for "the adapter cannot be reached": the proxy answers
+		// 503 and the client retries, and the adapter's address and error text stay
+		// out of the response.
+		return "", fmt.Errorf("%w: %w", runnerruntime.ErrSandboxNetworkUnavailable, err)
+	}
+	switch response.GetState() {
+	case pb.SandboxState_SANDBOX_STATE_RUNNING:
+		return "", runnerruntime.ErrSandboxEndpointUnverified
+	case pb.SandboxState_SANDBOX_STATE_STOPPED:
+		return "", runnerruntime.ErrSandboxNotRunning
+	}
+	return "", errAdapterState
 }
 
-// StopSandbox deletes the sandbox whatever the adapter keeps, so a later request
+// StopSandbox deletes the sandbox when a stop keeps nothing, so a later request
 // finds it gone and n8n creates a new one.
 func (r *Runtime) StopSandbox(ctx context.Context, sandboxID string) error {
 	if _, found := r.lookup(sandboxID); !found {
 		return runnerruntime.ErrSandboxNotFound
 	}
-	return r.DeleteSandbox(ctx, sandboxID)
+	if r.info.Load().GetStopKeeps() == pb.StopKeeps_STOP_KEEPS_NOTHING {
+		return r.DeleteSandbox(ctx, sandboxID)
+	}
+	// The endpoint goes first, and the call runs without the caller's cancellation:
+	// a stop that the adapter applies but reports as failed must not leave a
+	// cached endpoint that no longer works. The next request wakes the sandbox.
+	r.markStopped(sandboxID)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runnerruntime.TransitionBudget)
+	defer cancel()
+	// A request during the call can wake the sandbox, because the adapter still
+	// runs it, and cache an endpoint that the stop then kills. So clear it again
+	// when the call ends, whatever its result.
+	defer r.markStopped(sandboxID)
+	_, err := callWithRetry(ctx, r, transitionAttemptTimeout, r.client.StopSandbox, &pb.StopSandboxRequest{SandboxId: sandboxID})
+	if isNotFound(err) {
+		r.forget(sandboxID)
+		return runnerruntime.ErrSandboxNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("stop sandbox: %w", err)
+	}
+	return nil
 }
 
-// EnsureSandboxRunning has nothing to start: a stopped sandbox is deleted.
-func (r *Runtime) EnsureSandboxRunning(context.Context, string) (runnerruntime.WakeResult, error) {
-	return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
+// EnsureSandboxRunning shares one start between the requests that arrive during
+// it, so a burst after a recovery is told once.
+func (r *Runtime) EnsureSandboxRunning(ctx context.Context, sandboxID string) (runnerruntime.WakeResult, error) {
+	result, err, _ := r.wakes.Do(sandboxID, func() (any, error) {
+		// One caller hanging up must not fail the others.
+		startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runnerruntime.TransitionBudget)
+		defer cancel()
+		return r.startSandbox(startCtx, sandboxID)
+	})
+	wake, _ := result.(runnerruntime.WakeResult)
+	return wake, err
+}
+
+// startSandbox always calls StartSandbox, even for a running sandbox: only it reports kept.
+func (r *Runtime) startSandbox(ctx context.Context, sandboxID string) (runnerruntime.WakeResult, error) {
+	current, found := r.lookup(sandboxID)
+	if !found {
+		return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
+	}
+	response, err := callWithRetry(ctx, r, transitionAttemptTimeout, r.client.StartSandbox, &pb.StartSandboxRequest{SandboxId: sandboxID})
+	if isNotFound(err) {
+		r.forget(sandboxID)
+		return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
+	}
+	if err != nil {
+		return runnerruntime.WakeResult{}, fmt.Errorf("start sandbox: %w", err)
+	}
+	// The values of StopKeeps grow with what a stop keeps.
+	kept, expected := response.GetKept(), r.info.Load().GetStopKeeps()
+	if kept == pb.StopKeeps_STOP_KEEPS_UNSPECIFIED {
+		return runnerruntime.WakeResult{}, errAdapterNoKept
+	}
+	if kept == pb.StopKeeps_STOP_KEEPS_NOTHING && expected != kept {
+		// The entry stays until the delete ends, so no create of this ID overlaps it.
+		// A failed delete is not repeated: the next start of the runner removes the leftover.
+		r.deleteBestEffort(ctx, sandboxID, "remote runtime: delete after lost files")
+		r.forget(sandboxID)
+		return runnerruntime.WakeResult{}, runnerruntime.ErrSandboxNotFound
+	}
+	// Less than expected is a crash recovery: the files are intact, the processes
+	// gone. It counts even when the wake fails below, so the proxy records it.
+	wake := runnerruntime.WakeResult{Recovered: kept < expected}
+	endpoint, err := parseEndpoint(response.GetDaemonEndpoint())
+	if err != nil {
+		return wake, err
+	}
+	if err := r.waitForDaemon(ctx, endpoint); err != nil {
+		return wake, err
+	}
+	return wake, r.cacheEndpoint(sandboxID, endpoint, current.stopGeneration)
 }
 
 // DeleteSandbox deletes a sandbox, within TransitionBudget and without the
@@ -461,9 +559,12 @@ func (r *Runtime) Shutdown(ctx context.Context) {
 	}
 }
 
-func (r *Runtime) FindEndpointHeaders(sandboxID string) map[string]string {
+// FindEndpointHeaders returns the headers of the cached endpoint only while its
+// URL is baseURL: a wake replaces the endpoint, and its headers must not reach
+// the URL of an older one.
+func (r *Runtime) FindEndpointHeaders(sandboxID, baseURL string) map[string]string {
 	current, found := r.lookup(sandboxID)
-	if !found {
+	if !found || current.endpoint == nil || current.endpoint.baseURL != baseURL {
 		return nil
 	}
 	return current.endpoint.headers
@@ -489,6 +590,34 @@ func (r *Runtime) finishCreating(sandboxID string) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	delete(r.creatingIDs, sandboxID)
+}
+
+// markStopped drops the endpoint and advances stopGeneration.
+func (r *Runtime) markStopped(sandboxID string) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if current, found := r.sandboxesByID[sandboxID]; found {
+		current.endpoint = nil
+		current.stopGeneration++
+		r.sandboxesByID[sandboxID] = current
+	}
+}
+
+// cacheEndpoint keeps the endpoint of a start, unless the sandbox was forgotten
+// or stopped since the start began, when stopGeneration was startStopGeneration.
+func (r *Runtime) cacheEndpoint(sandboxID string, endpoint *daemonEndpoint, startStopGeneration int) error {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	current, found := r.sandboxesByID[sandboxID]
+	if !found {
+		return runnerruntime.ErrSandboxNotFound
+	}
+	if current.stopGeneration != startStopGeneration {
+		return errStoppedDuringStart
+	}
+	current.endpoint = endpoint
+	r.sandboxesByID[sandboxID] = current
+	return nil
 }
 
 func (r *Runtime) forget(sandboxID string) {

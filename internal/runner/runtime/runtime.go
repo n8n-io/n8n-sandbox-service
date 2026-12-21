@@ -41,6 +41,10 @@ var ErrSandboxNetworkUnavailable = errors.New("sandbox network unavailable")
 // ErrSandboxNotRunning is returned when a sandbox exists but is not running.
 var ErrSandboxNotRunning = errors.New("sandbox not running")
 
+// ErrSandboxEndpointUnverified is returned when a sandbox may be running but the runner has
+// no verified endpoint for it; the caller wakes it. It is also an ErrSandboxNotRunning.
+var ErrSandboxEndpointUnverified = fmt.Errorf("%w: no verified endpoint", ErrSandboxNotRunning)
+
 // ErrCapacityExhausted is returned when CreateSandbox refuses a sandbox for want
 // of capacity. The refusal comes before anything is created, which is what lets
 // the API place the same sandbox on another runner.
@@ -196,8 +200,12 @@ type VolumeAttacher interface {
 // TE, Trailer, Transfer-Encoding and Upgrade, and any header that starts with
 // Proxy-.
 type EndpointHeaderProvider interface {
-	// FindEndpointHeaders must not block, and the caller must not change the map.
-	FindEndpointHeaders(sandboxID string) map[string]string
+	// FindEndpointHeaders returns the headers of the endpoint at baseURL, the URL
+	// that DaemonURL returned. Headers belong to one URL: it returns nil when the
+	// sandbox's endpoint has another URL now, so a request never sends the
+	// headers of a newer endpoint to the URL of an older one. It must not block,
+	// and the caller must not change the map.
+	FindEndpointHeaders(sandboxID, baseURL string) map[string]string
 }
 
 // Runtime is the sandbox backend contract used by the shared runner process.

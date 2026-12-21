@@ -36,8 +36,8 @@ const (
 // RemoteRuntime lets a company run n8n sandboxes on a sandbox platform that it
 // already has and trusts, instead of the runtimes that n8n ships
 // (Docker-in-Docker or Firecracker). The company implements this service in a
-// "runtime adapter". Our runner "runner-remote" calls it to create, stop and
-// delete sandboxes. The sandboxes run the n8n sandbox image, and the runner
+// "runtime adapter". Our runner "runner-remote" calls it to create, stop, start
+// and delete sandboxes. The sandboxes run the n8n sandbox image, and the runner
 // talks to its daemon directly. So new n8n features, such as volumes and code
 // tasks, need no work in the adapter.
 //
@@ -79,15 +79,23 @@ type RemoteRuntimeClient interface {
 	// with PutVolume, and repeats the call.
 	CreateSandbox(ctx context.Context, in *CreateSandboxRequest, opts ...grpc.CallOption) (*CreateSandboxResponse, error)
 	// GetSandbox returns the state. An unknown sandbox is GONE, not an error.
-	// The runner calls it when the daemon of a sandbox does not answer. GONE, or
-	// NOT_FOUND, means the platform lost the sandbox: the runner forgets it, and
-	// n8n creates a new one.
+	// The runner calls it when the daemon of a sandbox does not answer, and for a
+	// stopped sandbox that gets a request. GONE, or NOT_FOUND, means the platform
+	// lost the sandbox: the runner forgets it, and n8n creates a new one.
 	GetSandbox(ctx context.Context, in *GetSandboxRequest, opts ...grpc.CallOption) (*GetSandboxResponse, error)
-	// StopSandbox is idempotent. The runner does not call it yet: it calls
-	// DeleteSandbox, and a later request finds the sandbox gone.
+	// StopSandbox is idempotent. The runner calls it only when stop_keeps is not
+	// NOTHING. With NOTHING, it calls DeleteSandbox instead, and a later request
+	// finds the sandbox gone. NOT_FOUND: unknown sandbox_id. The runner treats
+	// the sandbox as gone.
 	StopSandbox(ctx context.Context, in *StopSandboxRequest, opts ...grpc.CallOption) (*StopSandboxResponse, error)
 	// StartSandbox starts a stopped sandbox, and returns when port 8081 accepts
-	// connections. It succeeds for a running one. The runner does not call it yet.
+	// connections. It succeeds for a running one. A repeat call, for example after
+	// a deadline, waits for the first start and reports its kept until the next
+	// stop. It is never refused for capacity, because a stopped sandbox keeps its
+	// place. NOT_FOUND: unknown sandbox_id. The runner treats the sandbox as gone.
+	// Calls for one sandbox_id can overlap. Apply them one at a time. The state
+	// after is that of the last one applied, and a start after a stop starts the
+	// sandbox again.
 	StartSandbox(ctx context.Context, in *StartSandboxRequest, opts ...grpc.CallOption) (*StartSandboxResponse, error)
 	// DeleteSandbox deletes a running or stopped sandbox. An unknown ID succeeds.
 	DeleteSandbox(ctx context.Context, in *DeleteSandboxRequest, opts ...grpc.CallOption) (*DeleteSandboxResponse, error)
@@ -205,8 +213,8 @@ type RemoteRuntime_PutVolumeClient = grpc.ClientStreamingClient[PutVolumeRequest
 // RemoteRuntime lets a company run n8n sandboxes on a sandbox platform that it
 // already has and trusts, instead of the runtimes that n8n ships
 // (Docker-in-Docker or Firecracker). The company implements this service in a
-// "runtime adapter". Our runner "runner-remote" calls it to create, stop and
-// delete sandboxes. The sandboxes run the n8n sandbox image, and the runner
+// "runtime adapter". Our runner "runner-remote" calls it to create, stop, start
+// and delete sandboxes. The sandboxes run the n8n sandbox image, and the runner
 // talks to its daemon directly. So new n8n features, such as volumes and code
 // tasks, need no work in the adapter.
 //
@@ -248,15 +256,23 @@ type RemoteRuntimeServer interface {
 	// with PutVolume, and repeats the call.
 	CreateSandbox(context.Context, *CreateSandboxRequest) (*CreateSandboxResponse, error)
 	// GetSandbox returns the state. An unknown sandbox is GONE, not an error.
-	// The runner calls it when the daemon of a sandbox does not answer. GONE, or
-	// NOT_FOUND, means the platform lost the sandbox: the runner forgets it, and
-	// n8n creates a new one.
+	// The runner calls it when the daemon of a sandbox does not answer, and for a
+	// stopped sandbox that gets a request. GONE, or NOT_FOUND, means the platform
+	// lost the sandbox: the runner forgets it, and n8n creates a new one.
 	GetSandbox(context.Context, *GetSandboxRequest) (*GetSandboxResponse, error)
-	// StopSandbox is idempotent. The runner does not call it yet: it calls
-	// DeleteSandbox, and a later request finds the sandbox gone.
+	// StopSandbox is idempotent. The runner calls it only when stop_keeps is not
+	// NOTHING. With NOTHING, it calls DeleteSandbox instead, and a later request
+	// finds the sandbox gone. NOT_FOUND: unknown sandbox_id. The runner treats
+	// the sandbox as gone.
 	StopSandbox(context.Context, *StopSandboxRequest) (*StopSandboxResponse, error)
 	// StartSandbox starts a stopped sandbox, and returns when port 8081 accepts
-	// connections. It succeeds for a running one. The runner does not call it yet.
+	// connections. It succeeds for a running one. A repeat call, for example after
+	// a deadline, waits for the first start and reports its kept until the next
+	// stop. It is never refused for capacity, because a stopped sandbox keeps its
+	// place. NOT_FOUND: unknown sandbox_id. The runner treats the sandbox as gone.
+	// Calls for one sandbox_id can overlap. Apply them one at a time. The state
+	// after is that of the last one applied, and a start after a stop starts the
+	// sandbox again.
 	StartSandbox(context.Context, *StartSandboxRequest) (*StartSandboxResponse, error)
 	// DeleteSandbox deletes a running or stopped sandbox. An unknown ID succeeds.
 	DeleteSandbox(context.Context, *DeleteSandboxRequest) (*DeleteSandboxResponse, error)

@@ -54,6 +54,24 @@ type fakeAdapter struct {
 	// the deletes at one time.
 	deleteDelay                     time.Duration
 	activeDeletes, maxActiveDeletes int
+	// deleteReached and deleteRelease hold DeleteSandbox like the stop pair does.
+	deleteReached chan struct{}
+	deleteRelease chan struct{}
+
+	// stopError is returned by StopSandbox when set, without stopping.
+	stopError error
+	// stopReached and stopRelease hold StopSandbox when set: it signals stopReached,
+	// then waits for stopRelease to close, and only then stops.
+	stopReached chan struct{}
+	stopRelease chan struct{}
+	// startError is returned by StartSandbox when set, without starting.
+	startError error
+	// startReached and startRelease hold StartSandbox like the stop pair does.
+	startReached chan struct{}
+	startRelease chan struct{}
+	kept         pb.StopKeeps // what StartSandbox reports
+	startsCount  int
+	callsCount   int // all calls, of any method
 }
 
 func newFakeAdapter(daemonBaseURL string) *fakeAdapter {
@@ -90,7 +108,12 @@ func (adapter *fakeAdapter) DeleteSandbox(_ context.Context, request *pb.DeleteS
 	adapter.activeDeletes++
 	adapter.maxActiveDeletes = max(adapter.maxActiveDeletes, adapter.activeDeletes)
 	delay := adapter.deleteDelay
+	reached, release := adapter.deleteReached, adapter.deleteRelease
 	adapter.mutex.Unlock()
+	if release != nil {
+		reached <- struct{}{}
+		<-release
+	}
 	time.Sleep(delay)
 	adapter.mutex.Lock()
 	defer adapter.mutex.Unlock()
@@ -123,6 +146,41 @@ func (adapter *fakeAdapter) GetSandbox(_ context.Context, request *pb.GetSandbox
 	return &pb.GetSandboxResponse{State: state, DaemonEndpoint: adapter.endpoint()}, nil
 }
 
+func (adapter *fakeAdapter) StopSandbox(_ context.Context, request *pb.StopSandboxRequest) (*pb.StopSandboxResponse, error) {
+	adapter.mutex.Lock()
+	reached, release := adapter.stopReached, adapter.stopRelease
+	adapter.mutex.Unlock()
+	if release != nil {
+		reached <- struct{}{}
+		<-release
+	}
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	if adapter.stopError != nil {
+		return nil, adapter.stopError
+	}
+	adapter.stateByID[request.GetSandboxId()] = pb.SandboxState_SANDBOX_STATE_STOPPED
+	return &pb.StopSandboxResponse{}, nil
+}
+
+func (adapter *fakeAdapter) StartSandbox(_ context.Context, request *pb.StartSandboxRequest) (*pb.StartSandboxResponse, error) {
+	adapter.mutex.Lock()
+	adapter.startsCount++
+	reached, release := adapter.startReached, adapter.startRelease
+	adapter.mutex.Unlock()
+	if release != nil {
+		reached <- struct{}{}
+		<-release
+	}
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	if adapter.startError != nil {
+		return nil, adapter.startError
+	}
+	adapter.stateByID[request.GetSandboxId()] = pb.SandboxState_SANDBOX_STATE_RUNNING
+	return &pb.StartSandboxResponse{DaemonEndpoint: adapter.endpoint(), Kept: adapter.kept}, nil
+}
+
 func (adapter *fakeAdapter) ListSandboxes(_ context.Context, request *pb.ListSandboxesRequest) (*pb.ListSandboxesResponse, error) {
 	adapter.mutex.Lock()
 	defer adapter.mutex.Unlock()
@@ -133,6 +191,25 @@ func (adapter *fakeAdapter) ListSandboxes(_ context.Context, request *pb.ListSan
 		}
 	}
 	return response, nil
+}
+
+func (adapter *fakeAdapter) countCall(ctx context.Context, request any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	adapter.mutex.Lock()
+	adapter.callsCount++
+	adapter.mutex.Unlock()
+	return handler(ctx, request)
+}
+
+func (adapter *fakeAdapter) callCount() int {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	return adapter.callsCount
+}
+
+func (adapter *fakeAdapter) startCount() int {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	return adapter.startsCount
 }
 
 func (adapter *fakeAdapter) seen() (creates []*pb.CreateSandboxRequest, deletes []string) {
@@ -153,30 +230,36 @@ func capacityRefusal() error {
 	return refusal.Err()
 }
 
-// startFakeDaemon answers /healthz with healthStatus and records the request headers.
-func startFakeDaemon(t *testing.T, healthStatus int) (server *httptest.Server, requestHeaders func() []http.Header) {
+// startFakeDaemon answers every path with healthStatus and records the headers and paths of the requests.
+func startFakeDaemon(t *testing.T, healthStatus int) (server *httptest.Server, requestHeaders func() []http.Header, requestPaths func() []string) {
 	t.Helper()
 	var mutex sync.Mutex
 	var seen []http.Header
+	var seenPaths []string
 	server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		mutex.Lock()
 		seen = append(seen, request.Header.Clone())
+		seenPaths = append(seenPaths, request.URL.Path)
 		mutex.Unlock()
 		writer.WriteHeader(healthStatus)
 	}))
 	t.Cleanup(server.Close)
 	return server, func() []http.Header {
-		mutex.Lock()
-		defer mutex.Unlock()
-		return append([]http.Header(nil), seen...)
-	}
+			mutex.Lock()
+			defer mutex.Unlock()
+			return append([]http.Header(nil), seen...)
+		}, func() []string {
+			mutex.Lock()
+			defer mutex.Unlock()
+			return append([]string(nil), seenPaths...)
+		}
 }
 
 // newTestRuntime connects a runtime to adapter in process. It is not prepared.
 func newTestRuntime(t *testing.T, adapter *fakeAdapter) *Runtime {
 	t.Helper()
 	listener := bufconn.Listen(1 << 20) // 1 MiB buffer
-	server := grpc.NewServer()
+	server := grpc.NewServer(grpc.UnaryInterceptor(adapter.countCall))
 	pb.RegisterRemoteRuntimeServer(server, adapter)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)

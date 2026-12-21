@@ -7,8 +7,8 @@ option go_package = "github.com/n8n-io/sandbox-service/internal/runner/runtime/r
 // RemoteRuntime lets a company run n8n sandboxes on a sandbox platform that it
 // already has and trusts, instead of the runtimes that n8n ships
 // (Docker-in-Docker or Firecracker). The company implements this service in a
-// "runtime adapter". Our runner "runner-remote" calls it to create, stop and
-// delete sandboxes. The sandboxes run the n8n sandbox image, and the runner
+// "runtime adapter". Our runner "runner-remote" calls it to create, stop, start
+// and delete sandboxes. The sandboxes run the n8n sandbox image, and the runner
 // talks to its daemon directly. So new n8n features, such as volumes and code
 // tasks, need no work in the adapter.
 //
@@ -50,17 +50,25 @@ service RemoteRuntime {
   rpc CreateSandbox(CreateSandboxRequest) returns (CreateSandboxResponse);
 
   // GetSandbox returns the state. An unknown sandbox is GONE, not an error.
-  // The runner calls it when the daemon of a sandbox does not answer. GONE, or
-  // NOT_FOUND, means the platform lost the sandbox: the runner forgets it, and
-  // n8n creates a new one.
+  // The runner calls it when the daemon of a sandbox does not answer, and for a
+  // stopped sandbox that gets a request. GONE, or NOT_FOUND, means the platform
+  // lost the sandbox: the runner forgets it, and n8n creates a new one.
   rpc GetSandbox(GetSandboxRequest) returns (GetSandboxResponse);
 
-  // StopSandbox is idempotent. The runner does not call it yet: it calls
-  // DeleteSandbox, and a later request finds the sandbox gone.
+  // StopSandbox is idempotent. The runner calls it only when stop_keeps is not
+  // NOTHING. With NOTHING, it calls DeleteSandbox instead, and a later request
+  // finds the sandbox gone. NOT_FOUND: unknown sandbox_id. The runner treats
+  // the sandbox as gone.
   rpc StopSandbox(StopSandboxRequest) returns (StopSandboxResponse);
 
   // StartSandbox starts a stopped sandbox, and returns when port 8081 accepts
-  // connections. It succeeds for a running one. The runner does not call it yet.
+  // connections. It succeeds for a running one. A repeat call, for example after
+  // a deadline, waits for the first start and reports its kept until the next
+  // stop. It is never refused for capacity, because a stopped sandbox keeps its
+  // place. NOT_FOUND: unknown sandbox_id. The runner treats the sandbox as gone.
+  // Calls for one sandbox_id can overlap. Apply them one at a time. The state
+  // after is that of the last one applied, and a start after a stop starts the
+  // sandbox again.
   rpc StartSandbox(StartSandboxRequest) returns (StartSandboxResponse);
 
   // DeleteSandbox deletes a running or stopped sandbox. An unknown ID succeeds.
@@ -84,6 +92,9 @@ service RemoteRuntime {
 }
 
 enum StopKeeps {
+  // Not a valid answer. The runner does not use an adapter that reports it in
+  // GetInfoResponse.stop_keeps, and fails a start that reports it in
+  // StartSandboxResponse.kept.
   STOP_KEEPS_UNSPECIFIED = 0;
   STOP_KEEPS_NOTHING = 1;
   // The files, but not the processes.
@@ -109,6 +120,8 @@ enum Egress {
 }
 
 enum SandboxState {
+  // Not a valid answer. The runner fails a request to a stopped sandbox when
+  // GetSandbox reports it.
   SANDBOX_STATE_UNSPECIFIED = 0;
   SANDBOX_STATE_RUNNING = 1;
   SANDBOX_STATE_STOPPED = 2;
@@ -209,7 +222,9 @@ message StartSandboxRequest { string sandbox_id = 1; }
 
 message StartSandboxResponse {
   DaemonEndpoint daemon_endpoint = 1;
-  // What survived. At most stop_keeps; MEMORY for a sandbox that was running.
+  // What survived. A stopped sandbox keeps at most stop_keeps. A sandbox that
+  // was running and not stopped reports MEMORY. A repeat of a start, with no
+  // stop in between, reports the same value as the first start.
   StopKeeps kept = 2;
 }
 
