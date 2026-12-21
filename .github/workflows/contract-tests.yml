@@ -1,0 +1,80 @@
+name: Contract Tests
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit to build the service and the suite from"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  contract-tests:
+    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version-file: contract-tests/package.json
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          package_json_file: contract-tests/package.json
+
+      - name: Install, lint, check formatting, typecheck
+        working-directory: contract-tests
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm fmt:check
+          pnpm typecheck
+
+      - name: Load br_netfilter
+        # The Docker runner refuses to start without bridge netfilter. Blacksmith
+        # kernels build it in and ship no /lib/modules, so modprobe only if absent.
+        run: |
+          if [ ! -e /proc/sys/net/bridge/bridge-nf-call-iptables ]; then
+            sudo modprobe br_netfilter
+          fi
+
+      # The service under test is built from this commit, as by make up. Hosted
+      # runners have no Sysbox, so the runners run privileged.
+      - name: Start the local stack
+        env:
+          PRIVILEGED: "1"
+        run: |
+          bash scripts/run-locally.sh -d
+          # up -d returns when runner-1 is healthy. runner-2 starts only then.
+          for _ in $(seq 1 60); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' n8n-sandbox-service-runner-dind-local-2 || true)
+            if [[ "$status" == healthy ]]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::runner-2 did not become healthy within 120s"
+          exit 1
+
+      - name: Run the contract suite
+        working-directory: contract-tests
+        env:
+          SANDBOX_API_KEY: test
+        run: pnpm test
+
+      - name: Show service logs
+        if: failure()
+        env:
+          PRIVILEGED: "1"
+        run: bash scripts/docker-compose-local.sh logs --no-color api runner-1 runner-2
+
+      - name: Stop the local stack
+        if: always()
+        env:
+          PRIVILEGED: "1"
+        run: bash scripts/docker-compose-local.sh down -v

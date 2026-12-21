@@ -1,6 +1,6 @@
 # Release Process
 
-Two release pipelines: the service release, which publishes every deployable image under one version, and the SDK.
+Three release pipelines: the service release, which publishes every deployable image under one version, the SDK, and the Task API v1 contract suite.
 
 One version — `VERSION`, mirrored into the chart's `appVersion` — covers the API, both runners, the sandbox image and the code base image. The five images are built from the same commit and only supported together: the sandbox image embeds `cmd/daemon` and the code base image embeds `cmd/code-daemon`, the runners speak an internal contract to those daemons, and the Firecracker guest rootfs is packed from the sandbox image pinned in the golden-build bundle. The SDK is versioned independently in `sdk/package.json` because its consumers do not deploy this service.
 
@@ -108,9 +108,14 @@ Publishes `@n8n/sandbox-client`. Version in `sdk/package.json`, independent of `
 2. Merge the release PR. **SDK Publish** publishes to npm, creates the `sdk/v{version}` tag and GitHub Release, and opens a post-release PR.
 3. Merge the post-release PR.
 
+## Contract suite release (GitHub Release)
+
+Attaches `n8n-sandbox-contract-tests-{version}.tgz` to the `contract-tests/v{version}` GitHub Release. It is not published to npm. Version in `contract-tests/package.json`, independent of `VERSION`. The publish workflow releases only after the suite passes against the service built from the merge commit. Steps are in [contract-tests/README.md](../contract-tests/README.md#release).
+
 ## Git tag namespaces
 
 - Service: `service/v{version}` — covers all five images
 - SDK: `sdk/v{version}`
+- Contract suite: `contract-tests/v{version}`
 
-Release tags are immutable. Both are created unforced with the release GitHub App's token, so a tag always points at the commit its images and assets were built from, which is what makes the `git_sha` check in [BUNDLE.md](../BUNDLE.md) meaningful. A tag ruleset on `service/v*` and `sdk/v*` blocks moving and deleting them and only lets the app create them, and release immutability is enabled on the repository: a published release or prerelease keeps its assets and tag for good, and its tag name can never be reused, so the tarball is attached in the `gh release create` call itself. Releases made before the setting was enabled stay mutable. `sandbox/v{version}` tags predate version unification and are no longer created.
+Release tags are immutable. All three are created without force with the release GitHub App's token, so a tag always points at the commit its images and assets were built from, which is what makes the `git_sha` check in [BUNDLE.md](../BUNDLE.md) meaningful. A tag ruleset on `service/v*` and `sdk/v*` blocks moving and deleting them and only lets the app create them, and release immutability is enabled on the repository: a published release or prerelease keeps its assets and tag for good, and its tag name can never be reused, so the tarball is attached in the `gh release create` call itself. Releases made before the setting was enabled stay mutable. `sandbox/v{version}` tags predate version unification and are no longer created.

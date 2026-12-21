@@ -1,0 +1,150 @@
+name: Contract Tests Publish
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - 'contract-tests/release/**'
+
+# The tag, release and post-release PR are created with the release app's
+# token, so GITHUB_TOKEN only needs to read the checkout.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-contract-tests-publish
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - name: Read version
+        id: version
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          VERSION="${BASE_REF#contract-tests/release/}"
+          FILE_VERSION=$(node -p "require('./contract-tests/package.json').version")
+          if [[ ! "$VERSION" =~ ^[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || "$VERSION" != "$FILE_VERSION" ]]; then
+            echo "::error::Release branch ${BASE_REF} claims v${VERSION} but contract-tests/package.json reads ${FILE_VERSION}. Refusing to publish under either version."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check release order
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          refs=$(git ls-remote --refs origin 'refs/tags/contract-tests/v*')
+          latest=$(sed -nE 's#.*/contract-tests/v##; /^[0-9]+\.[0-9]+\.[0-9]+$/p' <<< "$refs" | sort -V | tail -1)
+          if [[ -z "$latest" ]]; then
+            if [[ "$VERSION" != 1.0.0 ]]; then
+              echo "::error::The first release must be 1.0.0."
+              exit 1
+            fi
+          elif [[ "$(printf '%s\n%s\n' "$VERSION" "$latest" | sort -V | head -1)" == "$VERSION" ]]; then
+            echo "::error::Version $VERSION must be newer than $latest."
+            exit 1
+          fi
+
+  # The release is made only from a commit whose suite passed against the
+  # service built from that same commit.
+  contract-tests:
+    needs: version
+    uses: ./.github/workflows/contract-tests.yml
+    with:
+      ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+  release:
+    needs: [version, contract-tests]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version-file: contract-tests/package.json
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          package_json_file: contract-tests/package.json
+
+      - name: Pack
+        working-directory: contract-tests
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm pack --pack-destination ../dist
+          test -f "../dist/n8n-sandbox-contract-tests-${VERSION}.tgz"
+
+      - name: Generate GitHub App Token
+        id: generate-token
+        uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # v2.2.1
+        with:
+          app-id: ${{ secrets.N8N_ASSISTANT_APP_ID }}
+          private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
+
+      - name: Create git tag
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: |
+          # Creating a ref fails even if an existing tag points at this commit.
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/contract-tests/v${VERSION}" -f sha="$(git rev-parse HEAD)"
+
+      # The tarball must go in this one call: releases are immutable once
+      # published, so assets cannot be added or replaced afterwards.
+      # --latest=false keeps the service release as the repository's latest.
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: |
+          URL="https://github.com/${{ github.repository }}/releases/download/contract-tests/v${VERSION}/n8n-sandbox-contract-tests-${VERSION}.tgz"
+          gh release create "contract-tests/v${VERSION}" \
+            --verify-tag \
+            --latest=false \
+            --title "@n8n/sandbox-contract-tests v${VERSION}" \
+            --notes "Task API v1 contract suite. Install it as a dev dependency:
+
+          \`\`\`sh
+          pnpm add -D ${URL}
+          \`\`\`
+
+          See [contract-tests/README.md](https://github.com/${{ github.repository }}/blob/contract-tests/v${VERSION}/contract-tests/README.md) for how to use it." \
+            "dist/n8n-sandbox-contract-tests-${VERSION}.tgz"
+
+      - name: Check the tarball installs from its release URL
+        run: |
+          URL="https://github.com/${{ github.repository }}/releases/download/contract-tests/v${VERSION}/n8n-sandbox-contract-tests-${VERSION}.tgz"
+          cd "$(mktemp -d)"
+          pnpm init >/dev/null
+          pnpm add -D "$URL"
+          test -f node_modules/@n8n/sandbox-contract-tests/dist/v1.js
+
+      - name: Open version-bump PR against main
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+        run: |
+          git fetch origin main
+          git checkout --detach FETCH_HEAD
+          (cd contract-tests && npm version "${VERSION}" --no-git-tag-version --allow-same-version)
+
+          npm ci --ignore-scripts --prefix .github/scripts
+          node .github/scripts/create-signed-commit-pr.mjs \
+            --base main \
+            --branch "contract-tests/post-release/${VERSION}" \
+            --title "contract-tests: bump version to v${VERSION}" \
+            --body "Automated post-release PR to update the version on main after releasing @n8n/sandbox-contract-tests@${VERSION}." \
+            --message "contract-tests: bump version to v${VERSION}" \
+            -- contract-tests/package.json
