@@ -18,6 +18,7 @@
 - [Limits](limits.md) — every limit on requests, sandboxes, executions, sizes and time, in one place
 - [Volume store helper](volume-store-helper.md) — the protocol between the API and a `remote` volume store
 - [Remote runtime](remote-runtime.md) — run sandboxes on your own platform through a gRPC runtime adapter
+- [Remote runtime adapter guide](remote-runtime-adapter-guide.md) — the steps to write an adapter, and how to test it
 - [Code runtime volume](code-runtime-volume.md) — the contract of the shared volume that holds the runtime of a code sandbox
 - [TypeScript SDK](../sdk/README.md) — client library
 - Runtime internals: [Docker/Sysbox](../internal/runner/runtime/docker/README.md) · [Firecracker](../internal/runner/runtime/firecracker.ee/README.md)
