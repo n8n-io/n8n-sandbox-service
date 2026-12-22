@@ -134,10 +134,14 @@ message GetInfoResponse {
   // 1. The runner refuses another version.
   int32 protocol_version = 1;
   StopKeeps stop_keeps = 2;
-  // When false, CreateSandbox gets no volumes: the runner copies them in. When
-  // true, it gets them, and the adapter mounts them. The runner does not upload
-  // volumes yet: the adapter must already have each one, or a required volume
-  // fails the create and an optional one is left out.
+  // When true, CreateSandbox may carry volumes, and the adapter mounts them. The
+  // runner sends tar volumes only, and does not upload them yet: the adapter
+  // must already have each one. A volume that is not a tar is refused if it is
+  // required, and left out if it is optional. When the adapter answers
+  // VOLUMES_MISSING, a required volume fails the create, and the runner repeats
+  // it without the optional volumes that the adapter lacks. When false,
+  // CreateSandbox carries none: the runner refuses a required volume and leaves
+  // out an optional one.
   bool mounts_volumes = 3;
   bool code_sandboxes = 4;
   // The most sandboxes that one runner has at one time. The runner counts only

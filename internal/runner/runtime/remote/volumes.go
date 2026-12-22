@@ -28,6 +28,9 @@ var (
 // in CreateOptions.Volumes.
 type createVolumes struct {
 	volumes []runnerruntime.Volume
+	// mountsVolumes is mounts_volumes of the adapter. Without it, nothing is sent
+	// and the adapter's volumes_attached is not read.
+	mountsVolumes bool
 	// sentIndices are the volumes in the request to the adapter, in order.
 	sentIndices []int
 	// leftOutReasonsByIndex maps the index of each optional volume that is not attached to why.
@@ -38,15 +41,14 @@ type createVolumes struct {
 // volume that is not a tar, it refuses a required volume and leaves out an
 // optional one.
 func (r *Runtime) planVolumes(opts *runnerruntime.CreateOptions) (*createVolumes, error) {
-	plan := &createVolumes{}
+	plan := &createVolumes{mountsVolumes: r.info.Load().GetMountsVolumes()}
 	if opts == nil {
 		return plan, nil
 	}
 	plan.volumes = opts.Volumes
-	mountsVolumes := r.info.Load().GetMountsVolumes()
 	for index, vol := range opts.Volumes {
 		switch {
-		case !mountsVolumes:
+		case !plan.mountsVolumes:
 			if !vol.Optional {
 				return nil, runnerruntime.ErrVolumesUnsupported
 			}
@@ -80,11 +82,13 @@ func (plan *createVolumes) mounts() []*pb.VolumeMount {
 }
 
 // createOnAdapter calls CreateSandbox, and reads which volumes it attached. When
-// the adapter lacks volumes, it fails for a required one. It leaves out the
-// optional ones, and repeats the call once without them.
+// the adapter answers VOLUMES_MISSING, a required volume that it names fails the
+// create. The optional ones it names are left out, and the call repeats without
+// them. An answer that names none of the volumes of the request is an error.
 func (r *Runtime) createOnAdapter(ctx context.Context, request *pb.CreateSandboxRequest, plan *createVolumes) (*pb.CreateSandboxResponse, error) {
-	const maxRounds = 2
-	for round := 1; ; round++ {
+	// Each repeat leaves out at least one volume, so the loop ends after the
+	// number of volumes plus one calls. The create budget in ctx ends it sooner.
+	for range len(plan.sentIndices) + 1 {
 		request.Volumes = plan.mounts()
 		response, err := callWithRetry(ctx, r, createAttemptTimeout, r.client.CreateSandbox, request)
 		info, isMissing := findErrorInfo(err, codes.FailedPrecondition, volumesMissingCause)
@@ -94,18 +98,16 @@ func (r *Runtime) createOnAdapter(ctx context.Context, request *pb.CreateSandbox
 			}
 			return response, plan.applyAttached(response.GetVolumesAttached())
 		}
-		if round == maxRounds {
-			return nil, fmt.Errorf("%w: %w", errVolumesStillMissing, err)
-		}
 		leftOutCount, leaveOutErr := plan.leaveOutMissing(strings.Split(info.GetMetadata()[missingVolumesKey], ","))
 		if leaveOutErr != nil {
 			return nil, leaveOutErr
 		}
-		// Digests that the runner did not send can't change the answer.
+		// Digests that the request does not carry can't change the answer.
 		if leftOutCount == 0 {
 			return nil, fmt.Errorf("%w: %w", errVolumesStillMissing, err)
 		}
 	}
+	return nil, errVolumesStillMissing
 }
 
 // leaveOutMissing leaves out the optional volumes of the request whose digest
@@ -129,10 +131,10 @@ func (plan *createVolumes) leaveOutMissing(missingDigests []string) (int, error)
 }
 
 // applyAttached reads the adapter's answer for the volumes sent: one value each,
-// in order. It fails for a required volume that is not attached, and leaves out
-// an optional one.
+// in order, and none when the request carried none. It fails for a required
+// volume that is not attached, and leaves out an optional one.
 func (plan *createVolumes) applyAttached(attached []bool) error {
-	if len(plan.sentIndices) == 0 {
+	if !plan.mountsVolumes {
 		return nil
 	}
 	if len(attached) != len(plan.sentIndices) {
