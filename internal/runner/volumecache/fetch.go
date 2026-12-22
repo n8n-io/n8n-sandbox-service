@@ -225,11 +225,11 @@ func (c *Cache) fetchObject(ctx context.Context, key Key, src Source, sourceURL 
 // file's path and allocated bytes. The file is closed and read-only, and on
 // error it is gone.
 func (c *Cache) download(ctx context.Context, sourceURL *url.URL, size int64, digest string) (string, int64, error) {
-	resp, err := c.openObject(ctx, sourceURL, size)
+	response, err := c.openObject(ctx, sourceURL, size)
 	if err != nil {
 		return "", 0, err
 	}
-	defer resp.Body.Close()
+	defer response.Body.Close()
 
 	tmp, err := os.CreateTemp(c.config.Dir, ".download-*")
 	if err != nil {
@@ -244,7 +244,7 @@ func (c *Cache) download(ctx context.Context, sourceURL *url.URL, size int64, di
 	}()
 
 	sum := sha256.New()
-	written, err := copySparse(tmp, io.LimitReader(resp.Body, size+1), sum, bufferSize(size))
+	written, err := copySparse(tmp, io.LimitReader(response.Body, size+1), sum, bufferSize(size))
 	if err != nil {
 		var fe *fetchError
 		if !errors.As(err, &fe) {
@@ -277,23 +277,23 @@ func (c *Cache) download(ctx context.Context, sourceURL *url.URL, size int64, di
 // refusing any status but 200 and a content length other than size. The caller
 // closes the body.
 func (c *Cache) openObject(ctx context.Context, sourceURL *url.URL, size int64) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL.String(), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL.String(), nil)
 	if err != nil {
 		return nil, failed(metrics.VolumeFetchHTTP, "build request")
 	}
-	resp, err := c.transportFor(sourceURL).RoundTrip(req)
+	response, err := c.transportFor(sourceURL).RoundTrip(request)
 	if err != nil {
 		return nil, networkFailure(ctx, err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		_ = resp.Body.Close()
-		return nil, failed(metrics.VolumeFetchHTTP, "status %d", resp.StatusCode)
+	if response.StatusCode != http.StatusOK {
+		_ = response.Body.Close()
+		return nil, failed(metrics.VolumeFetchHTTP, "status %d", response.StatusCode)
 	}
-	if resp.ContentLength >= 0 && resp.ContentLength != size {
-		_ = resp.Body.Close()
-		return nil, failed(metrics.VolumeFetchSize, "content length %d, want %d", resp.ContentLength, size)
+	if response.ContentLength >= 0 && response.ContentLength != size {
+		_ = response.Body.Close()
+		return nil, failed(metrics.VolumeFetchSize, "content length %d, want %d", response.ContentLength, size)
 	}
-	return resp, nil
+	return response, nil
 }
 
 // checkBody refuses a body that is not exactly size bytes with the given
