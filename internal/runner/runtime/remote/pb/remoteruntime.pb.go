@@ -275,8 +275,10 @@ type GetInfoResponse struct {
 	// 1. The runner refuses another version.
 	ProtocolVersion int32     `protobuf:"varint,1,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
 	StopKeeps       StopKeeps `protobuf:"varint,2,opt,name=stop_keeps,json=stopKeeps,proto3,enum=remoteruntime.v1.StopKeeps" json:"stop_keeps,omitempty"`
-	// When false, CreateSandbox gets no volumes: the runner copies them in. The
-	// runner does not send volumes yet, whatever this says.
+	// When false, CreateSandbox gets no volumes: the runner copies them in. When
+	// true, it gets them, and the adapter mounts them. The runner does not upload
+	// volumes yet: the adapter must already have each one, or a required volume
+	// fails the create and an optional one is left out.
 	MountsVolumes bool `protobuf:"varint,3,opt,name=mounts_volumes,json=mountsVolumes,proto3" json:"mounts_volumes,omitempty"`
 	CodeSandboxes bool `protobuf:"varint,4,opt,name=code_sandboxes,json=codeSandboxes,proto3" json:"code_sandboxes,omitempty"`
 	// The most sandboxes that one runner has at one time. The runner counts only

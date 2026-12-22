@@ -134,8 +134,10 @@ message GetInfoResponse {
   // 1. The runner refuses another version.
   int32 protocol_version = 1;
   StopKeeps stop_keeps = 2;
-  // When false, CreateSandbox gets no volumes: the runner copies them in. The
-  // runner does not send volumes yet, whatever this says.
+  // When false, CreateSandbox gets no volumes: the runner copies them in. When
+  // true, it gets them, and the adapter mounts them. The runner does not upload
+  // volumes yet: the adapter must already have each one, or a required volume
+  // fails the create and an optional one is left out.
   bool mounts_volumes = 3;
   bool code_sandboxes = 4;
   // The most sandboxes that one runner has at one time. The runner counts only

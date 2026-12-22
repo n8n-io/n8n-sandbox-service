@@ -272,8 +272,8 @@ func (r *Runtime) deleteOwnSandboxes(ctx context.Context) error {
 	return nil
 }
 
-// CreateSandbox returns when the daemon answers. It refuses code sandboxes and
-// required volumes, and leaves out optional ones.
+// CreateSandbox returns when the daemon answers. It refuses code sandboxes, and
+// sends volumes only to an adapter that mounts them.
 func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *runnerruntime.CreateOptions) (*runnerruntime.SandboxInfo, error) {
 	if opts.Kind() == sandboxkind.Code {
 		return nil, runnerruntime.ErrCodeSandboxesUnsupported
@@ -285,17 +285,9 @@ func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *run
 		return nil, fmt.Errorf("sandbox %s already exists on this runner", sandboxID)
 	}
 	defer r.finishCreating(sandboxID)
-	var volumesLeftOut map[int]string
-	if opts != nil {
-		for index, volume := range opts.Volumes {
-			if !volume.Optional {
-				return nil, runnerruntime.ErrVolumesUnsupported
-			}
-			if volumesLeftOut == nil {
-				volumesLeftOut = map[int]string{}
-			}
-			volumesLeftOut[index] = runnerruntime.VolumeLeftOutMount
-		}
+	plan, err := r.planVolumes(opts)
+	if err != nil {
+		return nil, err
 	}
 
 	request := &pb.CreateSandboxRequest{
@@ -314,7 +306,7 @@ func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *run
 
 	ctx, cancel := context.WithTimeout(ctx, runnerruntime.CreateBudget)
 	defer cancel()
-	endpoint, err := r.createAndWait(ctx, request)
+	endpoint, err := r.createAndWait(ctx, request, plan)
 	if err != nil {
 		// A refused create made nothing. Any other failure may have, even a
 		// create that ran out of budget, so the adapter is told to delete it.
@@ -327,11 +319,11 @@ func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *run
 	r.mutex.Lock()
 	r.sandboxesByID[sandboxID] = sandbox{endpoint: endpoint}
 	r.mutex.Unlock()
-	return &runnerruntime.SandboxInfo{ID: sandboxID, Name: sandboxID, VolumesLeftOut: volumesLeftOut}, nil
+	return &runnerruntime.SandboxInfo{ID: sandboxID, Name: sandboxID, VolumesLeftOut: plan.leftOutReasonsByIndex}, nil
 }
 
-func (r *Runtime) createAndWait(ctx context.Context, request *pb.CreateSandboxRequest) (*daemonEndpoint, error) {
-	response, err := callWithRetry(ctx, r, createAttemptTimeout, r.client.CreateSandbox, request)
+func (r *Runtime) createAndWait(ctx context.Context, request *pb.CreateSandboxRequest, plan *createVolumes) (*daemonEndpoint, error) {
+	response, err := r.createOnAdapter(ctx, request, plan)
 	if isCapacityRefusal(err) {
 		return nil, fmt.Errorf("%w: %w", runnerruntime.ErrCapacityExhausted, err)
 	}
