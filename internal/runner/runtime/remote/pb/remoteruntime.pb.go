@@ -593,21 +593,19 @@ func (x *Resources) GetPidsLimit() int32 {
 	return 0
 }
 
-// The content of a volume, mounted in a sandbox. Mount it read-only, nosuid and
-// nodev, but not noexec: code sandboxes run Node.js from a volume. The mount is
-// in place before the entrypoint of the image starts.
+// A volume to mount. Mount it read-only, nosuid and nodev, but not noexec (code
+// sandboxes run Node.js from it), before the entrypoint of the image starts.
 type VolumeMount struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 64 lowercase hex characters, with no prefix (Image.digest has "sha256:").
 	// The volume was sent with PutVolume.
 	Sha256 string `protobuf:"bytes,1,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	// An absolute, clean path below /mnt/ of at most 255 bytes. No two paths of
-	// one create are the same, or one below the other. The mount point and its
-	// parents are owned by root, and the sandbox user must not be able to write
-	// to or replace them.
+	// Absolute and clean, below /mnt/, at most 255 bytes. Paths of one create do
+	// not overlap. The mount point and its parents are owned by root: the sandbox
+	// user must not be able to write to or replace them.
 	MountPath string `protobuf:"bytes,2,opt,name=mount_path,json=mountPath,proto3" json:"mount_path,omitempty"`
-	// May be left out if it cannot be attached, but not if it is missing: a
-	// volume that the adapter lacks is VOLUMES_MISSING, whether optional or not.
+	// May be left out if it cannot be attached. A missing volume is
+	// VOLUMES_MISSING, optional or not.
 	Optional      bool `protobuf:"varint,3,opt,name=optional,proto3" json:"optional,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -667,10 +665,7 @@ func (x *VolumeMount) GetOptional() bool {
 type CreateSandboxResponse struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	DaemonEndpoint *DaemonEndpoint        `protobuf:"bytes,1,opt,name=daemon_endpoint,json=daemonEndpoint,proto3" json:"daemon_endpoint,omitempty"`
-	// One value for each volume in the request, in order. Only optional can be
-	// false, and never for a missing volume. After a failed upload, the runner
-	// may repeat the create without an optional volume: the list then matches the
-	// repeated request.
+	// One value for each volume in the request, in order. Only optional can be false.
 	VolumesAttached []bool `protobuf:"varint,2,rep,packed,name=volumes_attached,json=volumesAttached,proto3" json:"volumes_attached,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -1368,12 +1363,11 @@ func (*PutVolumeRequest_Chunk) isPutVolumeRequest_Part() {}
 
 type PutVolumeMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 64 lowercase hex characters, with no prefix. The digest and size_bytes are
-	// those of the data as sent, so of the compressed tar if it is gzip.
+	// Same form as VolumeMount.sha256. It and size_bytes are those of the data as
+	// sent: the compressed tar, if it is gzip.
 	Sha256    string `protobuf:"bytes,1,opt,name=sha256,proto3" json:"sha256,omitempty"`
 	SizeBytes int64  `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	// The volume is a tar. Unpack it within these counts, by the tar rules of
-	// PutVolume.
+	// The volume is a tar. Unpack it within these counts.
 	TarCounts     *TarCounts `protobuf:"bytes,3,opt,name=tar_counts,json=tarCounts,proto3" json:"tar_counts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
