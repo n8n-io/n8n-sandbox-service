@@ -206,7 +206,9 @@ e2e_ssh_proxy_command() {
 e2e_ssh_firecracker_host() {
 	local ssh_key=$1 admin=$2 host=$3 jump_host=$4
 	shift 4
-	local -a opts=(-o StrictHostKeyChecking=no -o ServerAliveInterval=30 -o ServerAliveCountMax=6 -i "$ssh_key")
+	# ConnectTimeout keeps the retries of e2e_wait_for_firecracker_host short while
+	# a host drops packets.
+	local -a opts=(-o StrictHostKeyChecking=no -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=6 -i "$ssh_key")
 	if [[ -n "$jump_host" ]]; then
 		opts+=(-o "ProxyCommand=$(e2e_ssh_proxy_command "$ssh_key" "$admin" "$jump_host")")
 	fi
@@ -233,25 +235,56 @@ e2e_scp_dir_to_firecracker_host() {
 	scp "${opts[@]}" "$local_path" "${admin}@${host}:${remote_path}"
 }
 
-# Wait for SSH, transfer the repo, and run setup-firecracker-e2e-vm.sh on one host.
+# Runs a command on a Firecracker e2e host until it succeeds, at most 60 times.
+e2e_wait_for_firecracker_host() {
+	local label=$1 ssh_key=$2 admin=$3 ssh_host=$4 jump_host=$5 remote_command=$6
+	local attempt
+	for attempt in $(seq 1 60); do
+		if e2e_ssh_firecracker_host "$ssh_key" "$admin" "$ssh_host" "$jump_host" "$remote_command" 2>/dev/null; then
+			echo "==> [${label}] Host is ready."
+			return 0
+		fi
+		echo "==> [${label}] Waiting for the host... ($attempt/60)"
+		sleep 3
+	done
+	echo "==> [${label}] Gave up after 60 attempts of: ${remote_command}" >&2
+	e2e_ssh_firecracker_host "$ssh_key" "$admin" "$ssh_host" "$jump_host" "$remote_command" || true
+	return 1
+}
+
+# Installs the latest linux-azure and reboots into it, so the tests run on a
+# newer kernel than the one of the marketplace image.
+e2e_upgrade_firecracker_host_kernel() {
+	local label=$1 ssh_key=$2 admin=$3 ssh_host=$4 jump_host=$5
+	local previous_boot_id
+
+	echo "==> [${label}] Installing the latest linux-azure..."
+	# cloud-init also exits non-zero for errors it recovered from.
+	e2e_ssh_firecracker_host "$ssh_key" "$admin" "$ssh_host" "$jump_host" \
+		"cloud-init status --wait >/dev/null || true
+		sudo apt-get update -qq --error-on=any &&
+		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o DPkg::Lock::Timeout=300 linux-azure"
+
+	echo "==> [${label}] Rebooting..."
+	previous_boot_id=$(e2e_ssh_firecracker_host "$ssh_key" "$admin" "$ssh_host" "$jump_host" cat /proc/sys/kernel/random/boot_id)
+	# The reboot can close the connection before ssh gets an exit status.
+	e2e_ssh_firecracker_host "$ssh_key" "$admin" "$ssh_host" "$jump_host" sudo systemctl reboot || true
+	e2e_wait_for_firecracker_host "$label" "$ssh_key" "$admin" "$ssh_host" "$jump_host" \
+		"test \"\$(cat /proc/sys/kernel/random/boot_id)\" != '${previous_boot_id}'"
+
+	# Fails when the host did not boot the newest installed kernel.
+	e2e_ssh_firecracker_host "$ssh_key" "$admin" "$ssh_host" "$jump_host" \
+		"uname -r && test \"\$(uname -r)\" = \"\$(linux-version list | linux-version sort --reverse | head -n 1)\""
+}
+
+# Wait for SSH, upgrade the kernel, transfer the repo, and run
+# setup-firecracker-e2e-vm.sh on one host.
 e2e_setup_firecracker_host() {
 	local label=$1 ssh_key=$2 admin=$3 ssh_host=$4 jump_host=$5 repo_tgz=$6 remote_env=$7
 
 	echo "==> [${label}] Waiting for SSH on ${ssh_host}..."
-	local i
-	for i in $(seq 1 60); do
-		if e2e_ssh_firecracker_host "$ssh_key" "$admin" "$ssh_host" "$jump_host" echo ready 2>/dev/null; then
-			echo "==> [${label}] SSH is available."
-			break
-		fi
-		if [[ "$i" -eq 60 ]]; then
-			echo "==> [${label}] SSH failed after 3 minutes. Last attempt:" >&2
-			e2e_ssh_firecracker_host "$ssh_key" "$admin" "$ssh_host" "$jump_host" echo ready || true
-			return 1
-		fi
-		echo "==> [${label}] Waiting for SSH... ($i/60)"
-		sleep 3
-	done
+	e2e_wait_for_firecracker_host "$label" "$ssh_key" "$admin" "$ssh_host" "$jump_host" "echo ready"
+	e2e_upgrade_firecracker_host_kernel "$label" "$ssh_key" "$admin" "$ssh_host" "$jump_host"
 
 	echo "==> [${label}] Transferring code..."
 	e2e_scp_to_firecracker_host "$ssh_key" "$admin" "$repo_tgz" "/tmp/repo.tar.gz" "$ssh_host" "$jump_host"

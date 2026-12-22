@@ -232,7 +232,7 @@ func newLifecycleHarness(t *testing.T) *lifecycleHarness {
 		deleteFailedByID:          make(map[string]bool),
 	}
 	for slot := range lifecycleSlots {
-		harness.scriptKindsByText[fcnetwork.SetupScript(slot, rt.config.HostTapDeviceName, rt.config.HostTapIPCIDR)] = scriptKind{faultSetupNetwork, slot}
+		harness.scriptKindsByText[fcnetwork.SetupScript(slot, rt.config.HostTapDeviceName, rt.config.HostTapIPCIDR, jailerUID)] = scriptKind{faultSetupNetwork, slot}
 		harness.scriptKindsByText[fcnetwork.BlockEgressScript(slot, rt.config.HostTapDeviceName)] = scriptKind{faultBlockEgress, slot}
 		harness.scriptKindsByText[fcnetwork.CleanupScript(slot)] = scriptKind{faultClearSlotNetwork, slot}
 	}

@@ -434,7 +434,7 @@ func volumeBuildJailScript(cfg Config, files volumeBuildFiles, runnerGID int) st
 	script.WriteString(volumeBuildCleanupScript(files))
 	fmt.Fprintf(&script, "chown root:root %s %s\n", quote(files.drives[volumebuild.DriveRootfs]), quote(files.drives[volumebuild.DriveTar]))
 	fmt.Fprintf(&script, "chmod 0444 %s %s\n", quote(files.drives[volumebuild.DriveRootfs]), quote(files.drives[volumebuild.DriveTar]))
-	fmt.Fprintf(&script, "chown 1000:%d %s %s\n", runnerGID, quote(files.drives[volumebuild.DriveOutput]), quote(files.drives[volumebuild.DriveStatus]))
+	fmt.Fprintf(&script, "chown %s:%d %s %s\n", jailerUID, runnerGID, quote(files.drives[volumebuild.DriveOutput]), quote(files.drives[volumebuild.DriveStatus]))
 	fmt.Fprintf(&script, "chmod 0660 %s %s\n", quote(files.drives[volumebuild.DriveOutput]), quote(files.drives[volumebuild.DriveStatus]))
 	fmt.Fprintf(&script, "mkdir -p %s\n", quote(files.jailRoot))
 

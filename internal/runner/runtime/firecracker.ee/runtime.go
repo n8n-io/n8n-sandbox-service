@@ -31,6 +31,10 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
+// jailerUID is the user jailer runs Firecracker as. Firecracker has no
+// CAP_NET_ADMIN, so the files and the TAP it opens must be open to this user.
+const jailerUID = "1000"
+
 // Runtime manages Firecracker microVM sandboxes using the same runner-facing
 // contract as the Docker/sysbox backend.
 type Runtime struct {
@@ -854,7 +858,7 @@ mount --bind %[2]s %[1]s/snapshot_mem
 mount --bind %[3]s %[1]s/snapshot_state
 mount --bind %[4]s %[6]s
 mount --bind -o ro %[7]s %[9]s
-chown 1000:1000 %[1]s/snapshot_mem %[1]s/snapshot_state %[6]s
+chown `+jailerUID+`:1000 %[1]s/snapshot_mem %[1]s/snapshot_state %[6]s
 chmod 0664 %[1]s/snapshot_mem %[1]s/snapshot_state %[6]s
 `, shellquote.Quote(jailRoot), shellquote.Quote(state.snapshotMemPath), shellquote.Quote(state.snapshotStatePath),
 		shellquote.Quote(state.rootfsPath), shellquote.Quote(filepath.Dir(rootfsTarget)), shellquote.Quote(rootfsTarget),
@@ -881,7 +885,7 @@ func (r *Runtime) startJailer(ctx context.Context, state *sandboxState, onExit f
 		r.config.JailerBin,
 		"--id", state.vmID,
 		"--exec-file", r.config.FirecrackerBin,
-		"--uid", "1000",
+		"--uid", jailerUID,
 		"--gid", "1000",
 		"--chroot-base-dir", r.config.JailerBaseDir,
 		"--netns", filepath.Join("/run/netns", state.netnsName),
