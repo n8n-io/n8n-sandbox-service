@@ -27,6 +27,9 @@ VOLUME_DRIVES="${VOLUME_DRIVES:-8}"
 # later cold boot can reproduce this VM without guessing.
 KERNEL_JAIL_PATH="/vmlinux"
 ROOTFS_JAIL_PATH="/rootfs.ext4"
+# Jailer runs Firecracker as this user. Firecracker has no CAP_NET_ADMIN, so the
+# files and the TAP it opens must be open to the user.
+JAILER_UID=1000
 VM_ID="snapshot-$RANDOM-$$"
 NETNS="fc-snapshot-$$"
 JAIL_ROOT=""
@@ -148,7 +151,7 @@ ROOTFS_MOUNT=""
 echo "==> Preparing snapshot network namespace..."
 ip netns add "$NETNS"
 ip netns exec "$NETNS" ip link set lo up
-ip netns exec "$NETNS" ip tuntap add name "$HOST_TAP_DEVICE_NAME" mode tap
+ip netns exec "$NETNS" ip tuntap add name "$HOST_TAP_DEVICE_NAME" mode tap user "$JAILER_UID"
 ip netns exec "$NETNS" ip addr add "$HOST_TAP_IP_CIDR" dev "$HOST_TAP_DEVICE_NAME"
 ip netns exec "$NETNS" ip link set "$HOST_TAP_DEVICE_NAME" up
 
@@ -163,7 +166,7 @@ touch "$SNAPSHOT_MEM" "$SNAPSHOT_STATE"
 # Jailer runs Firecracker as uid/gid 1000; virtio block needs RW on rootfs. The
 # kernel is only read, and the runner binds the same file into every jail, so it
 # keeps its owner and is bound read-only.
-chown 1000:1000 "$ROOTFS" "$SNAPSHOT_MEM" "$SNAPSHOT_STATE"
+chown "$JAILER_UID:1000" "$ROOTFS" "$SNAPSHOT_MEM" "$SNAPSHOT_STATE"
 touch "${JAIL_ROOT}/vmlinux" "${JAIL_ROOT}/rootfs.ext4" "${JAIL_ROOT}/snapshot_mem" "${JAIL_ROOT}/snapshot_state"
 mount --bind -o ro "$KERNEL" "${JAIL_ROOT}/vmlinux"
 mount --bind "$ROOTFS" "${JAIL_ROOT}/rootfs.ext4"
@@ -180,7 +183,7 @@ echo "==> Starting Firecracker for snapshot creation..."
 "$JAILER_BIN" \
 	--id "$VM_ID" \
 	--exec-file "$FIRECRACKER_BIN" \
-	--uid 1000 \
+	--uid "$JAILER_UID" \
 	--gid 1000 \
 	--chroot-base-dir "$JAILER_BASE_DIR" \
 	--netns "/run/netns/${NETNS}" \

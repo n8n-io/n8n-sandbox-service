@@ -86,6 +86,10 @@ Firecracker e2e provisioning allows overriding:
   for Firecracker two-runner e2e. Both hosts are set up in parallel via
   `e2e_setup_firecracker_host` (repo transfer + `setup-firecracker-e2e-vm.sh`).
 
+Every Firecracker host, the peer included, first installs the latest
+`linux-azure` and reboots into it, so a kernel update can fail the lane without a
+code change.
+
 The Firecracker e2e setup builds the bootable template locally on the VM:
 
 1. Install the configured Firecracker release and jailer.

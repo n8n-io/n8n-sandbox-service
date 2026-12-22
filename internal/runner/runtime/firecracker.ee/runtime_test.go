@@ -264,6 +264,10 @@ func TestRuntimeCreateSandboxStartsFirecrackerAndProxy(t *testing.T) {
 	if !containsArg(started[0].args, "--netns") || !containsArg(started[0].args, "/run/netns/fc-sb-0") {
 		t.Fatalf("jailer args = %v, want per-slot netns", started[0].args)
 	}
+	jailerUser := started[0].args[slices.Index(started[0].args, "--uid")+1]
+	if !strings.Contains(networkScript, "mode tap user '"+jailerUser+"'\n") {
+		t.Fatalf("network script = %q, want the TAP owned by jailer uid %s", networkScript, jailerUser)
+	}
 	if loadedSocket != "/srv/jailer/firecracker/"+info.Name+"/root/firecracker.socket" {
 		t.Fatalf("loaded socket = %s", loadedSocket)
 	}

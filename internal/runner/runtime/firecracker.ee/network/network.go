@@ -59,7 +59,8 @@ iptables -C FORWARD -i fc-veth+ -j ACCEPT 2>/dev/null \
 }
 
 // SetupScript builds a shell script that creates a per-slot netns, TAP, veth
-// uplink, routing, NAT, and egress policy.
+// uplink, routing, NAT, and egress policy. The TAP belongs to tapOwnerUID, so
+// that user can open it without CAP_NET_ADMIN.
 //
 // It clears the slot before building it, which is what lets a slot be handed back
 // for reuse even when the teardown that released it failed. Both names it creates
@@ -75,7 +76,7 @@ iptables -C FORWARD -i fc-veth+ -j ACCEPT 2>/dev/null \
 // wirer builds namespaces concurrently with inline builds, and without it a
 // contended /run/xtables.lock fails the script outright. The wait is bounded so
 // a lock held by something stuck fails the build rather than stalling it.
-func SetupScript(slot int, tapDevice, tapCIDR string) string {
+func SetupScript(slot int, tapDevice, tapCIDR, tapOwnerUID string) string {
 	quote := shellquote.Quote
 	if tapDevice == "" {
 		tapDevice = defaultTapIface
@@ -97,7 +98,8 @@ func SetupScript(slot int, tapDevice, tapCIDR string) string {
 		quote(netnsName), quote(netnsIP), prefix, quote(uplinkIfaceName))
 	fmt.Fprintf(&script, "ip netns exec %s ip link set %s up\n", quote(netnsName), quote(uplinkIfaceName))
 	fmt.Fprintf(&script, "ip netns exec %s ip link set lo up\n", quote(netnsName))
-	fmt.Fprintf(&script, "ip netns exec %s ip tuntap add name %s mode tap\n", quote(netnsName), quote(tapDevice))
+	fmt.Fprintf(&script, "ip netns exec %s ip tuntap add name %s mode tap user %s\n",
+		quote(netnsName), quote(tapDevice), quote(tapOwnerUID))
 	fmt.Fprintf(&script, "ip netns exec %s ip addr add %s dev %s\n", quote(netnsName), quote(tapCIDR), quote(tapDevice))
 	fmt.Fprintf(&script, "ip netns exec %s ip link set %s up\n", quote(netnsName), quote(tapDevice))
 	fmt.Fprintf(&script, "ip netns exec %s ip route add default via %s dev %s\n",
