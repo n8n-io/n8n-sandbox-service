@@ -45,8 +45,9 @@ service RemoteRuntime {
   // its result. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
   // honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
   // lacks volumes, required or optional. The ErrorInfo metadata "missing_volumes"
-  // lists their SHA-256 digests, separated by commas. The runner sends them
-  // with PutVolume, and repeats the call.
+  // lists their SHA-256 digests, separated by commas. The runner does not upload
+  // volumes yet: a missing required volume fails the create, and for a missing
+  // optional one the runner repeats the call without it.
   rpc CreateSandbox(CreateSandboxRequest) returns (CreateSandboxResponse);
 
   // GetSandbox returns the state. An unknown sandbox is GONE, not an error.

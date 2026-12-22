@@ -75,8 +75,9 @@ type RemoteRuntimeClient interface {
 	// its result. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
 	// honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
 	// lacks volumes, required or optional. The ErrorInfo metadata "missing_volumes"
-	// lists their SHA-256 digests, separated by commas. The runner sends them
-	// with PutVolume, and repeats the call.
+	// lists their SHA-256 digests, separated by commas. The runner does not upload
+	// volumes yet: a missing required volume fails the create, and for a missing
+	// optional one the runner repeats the call without it.
 	CreateSandbox(ctx context.Context, in *CreateSandboxRequest, opts ...grpc.CallOption) (*CreateSandboxResponse, error)
 	// GetSandbox returns the state. An unknown sandbox is GONE, not an error.
 	// The runner calls it when the daemon of a sandbox does not answer, and for a
@@ -252,8 +253,9 @@ type RemoteRuntimeServer interface {
 	// its result. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
 	// honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
 	// lacks volumes, required or optional. The ErrorInfo metadata "missing_volumes"
-	// lists their SHA-256 digests, separated by commas. The runner sends them
-	// with PutVolume, and repeats the call.
+	// lists their SHA-256 digests, separated by commas. The runner does not upload
+	// volumes yet: a missing required volume fails the create, and for a missing
+	// optional one the runner repeats the call without it.
 	CreateSandbox(context.Context, *CreateSandboxRequest) (*CreateSandboxResponse, error)
 	// GetSandbox returns the state. An unknown sandbox is GONE, not an error.
 	// The runner calls it when the daemon of a sandbox does not answer, and for a
