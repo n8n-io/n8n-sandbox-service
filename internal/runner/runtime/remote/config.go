@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"github.com/n8n-io/sandbox-service/internal/envvar"
@@ -53,6 +54,11 @@ type Config struct {
 	// and SANDBOX_RUNNER_REMOTE_ADAPTER_KEY_FILE.
 	AdapterCertFile string
 	AdapterKeyFile  string
+	// DaemonCAFile, DaemonCertFile and DaemonKeyFile are mTLS for the daemon
+	// endpoint, all or none. Set by SANDBOX_RUNNER_REMOTE_DAEMON_{CA,CERT,KEY}_FILE.
+	DaemonCAFile   string
+	DaemonCertFile string
+	DaemonKeyFile  string
 	// SandboxImage is the sandbox image, pinned as name@sha256:<digest>.
 	// Parsed from SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE (required).
 	SandboxImage string
@@ -72,6 +78,9 @@ func LoadConfig() (Config, error) {
 		AdapterCAFile:     envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_CA_FILE"),
 		AdapterCertFile:   envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_CERT_FILE"),
 		AdapterKeyFile:    envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_KEY_FILE"),
+		DaemonCAFile:      envvar.Get("SANDBOX_RUNNER_REMOTE_DAEMON_CA_FILE"),
+		DaemonCertFile:    envvar.Get("SANDBOX_RUNNER_REMOTE_DAEMON_CERT_FILE"),
+		DaemonKeyFile:     envvar.Get("SANDBOX_RUNNER_REMOTE_DAEMON_KEY_FILE"),
 		SandboxImage:      envvar.Get("SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE"),
 		DefaultMemoryMB:   defaultMemoryMB,
 		DefaultCPUPercent: defaultCPUPercent,
@@ -98,6 +107,10 @@ func (cfg Config) validate() error {
 	}
 	if (cfg.AdapterCertFile == "") != (cfg.AdapterKeyFile == "") {
 		return errors.New("SANDBOX_RUNNER_REMOTE_ADAPTER_CERT_FILE and SANDBOX_RUNNER_REMOTE_ADAPTER_KEY_FILE must be set together")
+	}
+	daemonFileIsSet := []bool{cfg.DaemonCAFile != "", cfg.DaemonCertFile != "", cfg.DaemonKeyFile != ""}
+	if slices.Contains(daemonFileIsSet, true) && slices.Contains(daemonFileIsSet, false) {
+		return errors.New("SANDBOX_RUNNER_REMOTE_DAEMON_CA_FILE, SANDBOX_RUNNER_REMOTE_DAEMON_CERT_FILE and SANDBOX_RUNNER_REMOTE_DAEMON_KEY_FILE must be set together, or none of them")
 	}
 	if !pinnedImagePattern.MatchString(cfg.SandboxImage) {
 		return errors.New("SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE must be pinned as name@sha256:<64 hex characters>")

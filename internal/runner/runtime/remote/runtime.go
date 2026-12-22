@@ -97,13 +97,18 @@ type Runtime struct {
 }
 
 var (
-	_ runnerruntime.Runtime                = (*Runtime)(nil)
-	_ runnerruntime.EndpointHeaderProvider = (*Runtime)(nil)
+	_ runnerruntime.Runtime                 = (*Runtime)(nil)
+	_ runnerruntime.EndpointHeaderProvider  = (*Runtime)(nil)
+	_ runnerruntime.DaemonTransportProvider = (*Runtime)(nil)
 )
 
 // New connects to the adapter. It does not call it: Prepare does.
 func New(runnerCfg *config.Config, cfg Config) (*Runtime, error) {
 	tlsConfig, err := cfg.tlsConfig()
+	if err != nil {
+		return nil, err
+	}
+	daemonTransport, err := cfg.newDaemonTransport()
 	if err != nil {
 		return nil, err
 	}
@@ -113,12 +118,12 @@ func New(runnerCfg *config.Config, cfg Config) (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect to adapter: %w", err)
 	}
-	runtime := newRuntime(pb.NewRemoteRuntimeClient(connection), runnerCfg, cfg)
+	runtime := newRuntime(pb.NewRemoteRuntimeClient(connection), runnerCfg, cfg, daemonTransport)
 	runtime.connection = connection
 	return runtime, nil
 }
 
-func newRuntime(client pb.RemoteRuntimeClient, runnerCfg *config.Config, cfg Config) *Runtime {
+func newRuntime(client pb.RemoteRuntimeClient, runnerCfg *config.Config, cfg Config, daemonTransport http.RoundTripper) *Runtime {
 	parts := pinnedImagePattern.FindStringSubmatch(cfg.SandboxImage)
 	return &Runtime{
 		client:        client,
@@ -131,7 +136,7 @@ func newRuntime(client pb.RemoteRuntimeClient, runnerCfg *config.Config, cfg Con
 		},
 		image:         &pb.Image{Reference: parts[1], Digest: parts[2]},
 		retryDelay:    retryDelay,
-		daemonClient:  &http.Client{Transport: runnerruntime.NoProxyTransport, CheckRedirect: runnerruntime.RefuseRedirect, Timeout: daemonProbeTimeout},
+		daemonClient:  &http.Client{Transport: daemonTransport, CheckRedirect: runnerruntime.RefuseRedirect, Timeout: daemonProbeTimeout},
 		readyCh:       make(chan struct{}),
 		sandboxesByID: map[string]sandbox{},
 		creatingIDs:   map[string]struct{}{},
@@ -197,6 +202,12 @@ func (r *Runtime) Ready(ctx context.Context) error {
 		return errors.New("remote runtime adapter unavailable")
 	}
 	return nil
+}
+
+// DaemonTransport is the transport of the health check, which the runner's
+// proxies use for their calls to a daemon too.
+func (r *Runtime) DaemonTransport() http.RoundTripper {
+	return r.daemonClient.Transport
 }
 
 func (r *Runtime) ReadyCh() <-chan struct{} {
@@ -308,6 +319,7 @@ func (r *Runtime) CreateSandbox(ctx context.Context, sandboxID string, opts *run
 		// A refused create made nothing. Any other failure may have, even a
 		// create that ran out of budget, so the adapter is told to delete it.
 		if !errors.Is(err, runnerruntime.ErrCapacityExhausted) {
+			slog.WarnContext(ctx, "remote runtime: create failed", "sandbox_id", sandboxID, "error", err)
 			r.deleteBestEffort(ctx, sandboxID, "remote runtime: delete after a failed create")
 		}
 		return nil, err
@@ -362,6 +374,9 @@ func (r *Runtime) waitForDaemon(ctx context.Context, endpoint *daemonEndpoint) e
 			lastResult = err
 			if urlErr, ok := errors.AsType[*url.Error](err); ok {
 				lastResult = urlErr.Err
+			}
+			if errors.Is(lastResult, errDaemonNotHTTPS) {
+				return lastResult
 			}
 		}
 		select {
@@ -524,6 +539,7 @@ func (r *Runtime) startSandbox(ctx context.Context, sandboxID string) (runnerrun
 		return wake, err
 	}
 	if err := r.waitForDaemon(ctx, endpoint); err != nil {
+		slog.WarnContext(ctx, "remote runtime: daemon wait after wake failed", "sandbox_id", sandboxID, "error", err)
 		return wake, err
 	}
 	return wake, r.cacheEndpoint(sandboxID, endpoint, current.stopGeneration)
