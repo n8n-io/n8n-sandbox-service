@@ -88,8 +88,10 @@ service RemoteRuntime {
   // (DATA_LOSS if it does not). A stream that ends early, or fails a check,
   // keeps nothing. If the adapter already has the volume, it answers OK after
   // the metadata message and may stop reading. A second PutVolume for a digest
-  // that is being stored, also one from another runner, waits for the first
-  // and returns its result.
+  // that is being stored, also one from another runner, waits for the first.
+  // If the first succeeds, the second returns OK. If the first fails, because
+  // its stream ended early or failed a check, the second does not inherit that
+  // failure: it stores its own data.
   //
   // Accept what the API allows for a shared volume (docs/limits.md):
   // size_bytes up to 4 GiB, and in tar_counts up to 1,000,000 entries, 4 GiB
@@ -107,6 +109,9 @@ service RemoteRuntime {
   //     and sparse files.
   //   - Refuse an absolute path, a ".." element, and a path or link target of
   //     more than 4,095 bytes.
+  //   - A PAX global header (type g) is not a file: it counts as an entry
+  //     toward the entries limit. Skip it when you unpack, and refuse a tar
+  //     that has nothing but global headers.
   //   - Refuse an entry that goes through, or replaces, a symbolic link that
   //     the tar made. Follow no link when you unpack, measure or delete on the
   //     host.
@@ -192,8 +197,7 @@ message CreateSandboxRequest {
   map<string, string> env = 7;
   // Includes "runner_id".
   map<string, string> labels = 8;
-  // At most 8: INVALID_ARGUMENT for more. The runner does not send volumes yet:
-  // it refuses a required one and leaves out an optional one.
+  // At most 8: INVALID_ARGUMENT for more.
   repeated VolumeMount volumes = 9;
 }
 
