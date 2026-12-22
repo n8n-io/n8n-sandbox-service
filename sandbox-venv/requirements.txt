@@ -268,5 +268,6 @@ python-pptx==1.0.2 \
     --hash=sha256:160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba
 typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
-xlsxwriter==3.3.6 \
-    --hash=sha256:685797489e0a88470efa96c433ff463e0991edd136ca85f99811f549947efe0b
+xlsxwriter==3.3.7 \
+    --hash=sha256:2ccfa028fba09a864806f78894f3b225fe8691cf7cdad01c377fbefffafab97e \
+    --hash=sha256:84de3a3305e003b4d5a8dfaa48af9b62dc0f3c8a216bda967d032e9e6ec738ae
