@@ -76,7 +76,7 @@ Set the [remote variables](configuration.md#remote-runner-backend-config) and th
 
 ## Test your adapter
 
-Call the adapter with any gRPC client that has the proto, TLS and the token. The last two rows need the runner. Skip the stop and start rows when `stop_keeps` is `NOTHING`.
+Call the adapter with any gRPC client that has the proto, TLS and the token. The last two rows need the runner. Skip the stop and start rows when `stop_keeps` is `NOTHING`. The rows that create two sandboxes need at least two free slots.
 
 | Try | Expect |
 | --- | --- |
@@ -90,5 +90,7 @@ Call the adapter with any gRPC client that has the proto, TLS and the token. The
 | Send a stop and a start at once. | One runs after the other. The state is that of the last one applied. |
 | Delete twice. | Both succeed. `GetSandbox` says `GONE`. |
 | Delete while a create runs. | The create fails or ends, and the sandbox is not there afterwards. |
-| Delete a running sandbox on your platform by hand, then send a request to it through the runner. | The client gets `404`: the runner saw `GONE` and forgot it. |
+| Create a sandbox through the runner. Delete it on your platform by hand, then send a request to it through the runner. | Your adapter log shows `GetSandbox` for that ID, answered `GONE`, and the client gets `404`. |
 | Restart the runner with the same `SANDBOX_RUNNER_ID`, with sandboxes running. | The adapter sees `ListSandboxes` with `runner_id`, then a `DeleteSandbox` for each. Sandboxes with another `runner_id` stay. |
+
+For a request to a running sandbox, the runner calls `GetSandbox` only when it cannot connect to the daemon. It passes on a status that your gateway answers itself, such as `404` or `502`, and it answers `404` for an ID it does not know. Neither reaches the adapter, so only the log line proves `GONE`.
