@@ -19,7 +19,7 @@ The contract is [`remoteruntime.proto`](../proto/remoteruntime/v1/remoteruntime.
 
 Not supported yet: code sandboxes are refused. The runner sends only workspace sandboxes, and does not read `code_sandboxes` from `GetInfo`. It reads `mounts_volumes` at start.
 
-With `mounts_volumes` true, `CreateSandbox` may carry volumes, and the adapter mounts them. The runner sends tar volumes only, and does not upload them yet: the adapter must already have each one. A volume that is not a tar is refused if it is required, and left out if it is optional. When the adapter answers `VOLUMES_MISSING`, a required volume fails the create, and the runner repeats it without the optional volumes that the adapter lacks. With `mounts_volumes` false, `CreateSandbox` carries none: the runner refuses a required volume and leaves out an optional one.
+Set `mounts_volumes` to receive tar volumes in `CreateSandbox` and mount them. The runner does not upload volumes yet, so each one must already be on the adapter; see `VOLUMES_MISSING` below. Without the flag, the runner sends none.
 
 ## The smallest working adapter
 

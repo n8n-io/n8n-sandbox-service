@@ -49,11 +49,9 @@ type fakeAdapter struct {
 	deleteErrors []error
 	// ignoreLabelFilter makes ListSandboxes return every sandbox.
 	ignoreLabelFilter bool
-	// storedDigests are the volumes the adapter has. A create for another one is
-	// refused with VOLUMES_MISSING.
+	// storedDigests are the volumes the adapter has; a create for another gets VOLUMES_MISSING.
 	storedDigests map[string]struct{}
-	// attachedAnswer is the volumes_attached of a create when set. Otherwise it
-	// says that every volume of the request is attached.
+	// attachedAnswer is volumes_attached when set; otherwise every volume is attached.
 	attachedAnswer []bool
 
 	stateByID map[string]pb.SandboxState
@@ -93,7 +91,7 @@ func newFakeAdapter(daemonBaseURL string) *fakeAdapter {
 	}
 }
 
-// mountVolumes makes the adapter report mounts_volumes. Call it before Prepare.
+// mountVolumes sets mounts_volumes. Call it before Prepare.
 func (adapter *fakeAdapter) mountVolumes() {
 	adapter.mutex.Lock()
 	defer adapter.mutex.Unlock()

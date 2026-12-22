@@ -12,9 +12,7 @@ The contract is [`proto/remoteruntime/v1/remoteruntime.proto`](../proto/remoteru
 
 Build the image with `make docker-runner-remote-amd64` (or `-arm64`). It reads the [shared runner variables](configuration.md#shared-runner-config) and the [remote variables](configuration.md#remote-runner-backend-config): the adapter address, token and CA, an optional client certificate, optional mTLS to the daemons, and the sandbox image pinned by digest. Give each runner a stable, unique `SANDBOX_RUNNER_ID`: a restarted runner deletes the sandboxes with its ID, because it keeps no record of them. The default is the hostname, so use a StatefulSet. The adapter token is sent only over TLS 1.3.
 
-Not supported yet: code sandboxes are refused.
-
-With `mounts_volumes` true, `CreateSandbox` may carry volumes, and the adapter mounts them. The runner sends tar volumes only, and does not upload them yet: the adapter must already have each one. A volume that is not a tar is refused if it is required, and left out if it is optional. When the adapter answers `VOLUMES_MISSING`, a required volume fails the create, and the runner repeats it without the optional volumes that the adapter lacks. With `mounts_volumes` false, `CreateSandbox` carries none: the runner refuses a required volume and leaves out an optional one.
+Not supported yet: code sandboxes are refused, and volumes are not uploaded. The comment on `mounts_volumes` in the proto says what the runner sends.
 
 ## Rules for the adapter
 

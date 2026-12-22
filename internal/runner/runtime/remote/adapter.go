@@ -17,8 +17,7 @@ const (
 	adapterErrorDomain     = "remote-runtime.n8n.io"
 	capacityExhaustedCause = "CAPACITY_EXHAUSTED"
 	volumesMissingCause    = "VOLUMES_MISSING"
-	// missingVolumesKey is the ErrorInfo metadata key with the digests of the
-	// volumes the adapter lacks, separated by commas.
+	// missingVolumesKey holds SHA-256 digests, separated by commas.
 	missingVolumesKey = "missing_volumes"
 )
 
@@ -73,7 +72,6 @@ func isCapacityRefusal(err error) bool {
 	return found
 }
 
-// findErrorInfo returns the adapter's ErrorInfo of an error with this code and reason.
 func findErrorInfo(err error, code codes.Code, reason string) (*errdetails.ErrorInfo, bool) {
 	if status.Code(err) != code {
 		return nil, false

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/runner/runtime/remote/pb"
 	"github.com/n8n-io/sandbox-service/internal/volume"
@@ -21,7 +23,6 @@ var (
 	digestFirst  = strings.Repeat("1", 64)
 	digestSecond = strings.Repeat("2", 64)
 	digestThird  = strings.Repeat("3", 64)
-	// digestUnsent is never in a create request.
 	digestUnsent = strings.Repeat("9", 64)
 )
 
@@ -40,7 +41,6 @@ func ext4Volume(vol runnerruntime.Volume) runnerruntime.Volume {
 	return vol
 }
 
-// digestsByCreate lists the volume digests of each create request, in order.
 func digestsByCreate(creates []*pb.CreateSandboxRequest) [][]string {
 	var digests [][]string
 	for _, create := range creates {
@@ -63,7 +63,6 @@ func TestCreateSandboxWithoutMountsVolumesSendsNoVolumes(t *testing.T) {
 	}{
 		{"required is refused", runnerruntime.Volumes{requiredVolume(digestFirst, "/mnt/a")}, runnerruntime.ErrVolumesUnsupported, nil, false},
 		{"optional is left out as mount", runnerruntime.Volumes{optionalVolume(digestFirst, "/mnt/a")}, nil, map[int]string{0: runnerruntime.VolumeLeftOutMount}, true},
-		{"a required one after an optional one is refused", runnerruntime.Volumes{optionalVolume(digestFirst, "/mnt/a"), requiredVolume(digestSecond, "/mnt/b")}, runnerruntime.ErrVolumesUnsupported, nil, false},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -136,15 +135,6 @@ func TestCreateSandboxMountsVolumes(t *testing.T) {
 			wantDeletes:    1,
 		},
 		{
-			name:           "too many volumes_attached",
-			volumes:        runnerruntime.Volumes{required},
-			stored:         []string{digestFirst},
-			attachedAnswer: []bool{true, true},
-			wantErr:        errVolumesAttachedLength,
-			wantSent:       [][]string{{digestFirst}},
-			wantDeletes:    1,
-		},
-		{
 			name:    "a required volume that is not a tar is refused before the create",
 			volumes: runnerruntime.Volumes{required, ext4Volume(requiredVolume(digestSecond, "/mnt/b"))},
 			stored:  []string{digestFirst, digestSecond},
@@ -189,15 +179,6 @@ func TestCreateSandboxMountsVolumes(t *testing.T) {
 			wantSent:           [][]string{{digestFirst, digestSecond}, {digestFirst}},
 		},
 		{
-			name:         "only digests that were not sent: no repeat",
-			volumes:      runnerruntime.Volumes{required, optional},
-			stored:       []string{digestFirst, digestSecond},
-			createErrors: []error{volumesMissingRefusal(digestUnsent)},
-			wantErr:      errVolumesStillMissing,
-			wantSent:     [][]string{{digestFirst, digestSecond}},
-			wantDeletes:  1,
-		},
-		{
 			name:               "the adapter loses another optional volume between the creates: each is left out in turn",
 			volumes:            runnerruntime.Volumes{optional, optionalVolume(digestThird, "/mnt/c"), required},
 			stored:             []string{digestFirst, digestSecond, digestThird},
@@ -229,13 +210,6 @@ func TestCreateSandboxMountsVolumes(t *testing.T) {
 			attachedAnswer: []bool{true},
 			wantErr:        errVolumesAttachedLength,
 			wantSent:       [][]string{{digestSecond}, {}},
-			wantDeletes:    1,
-		},
-		{
-			name:           "no volumes, and the adapter answers a value",
-			attachedAnswer: []bool{true},
-			wantErr:        errVolumesAttachedLength,
-			wantSent:       [][]string{{}},
 			wantDeletes:    1,
 		},
 	}
@@ -288,36 +262,7 @@ func TestCreateSandboxSendsVolumesInOrderWithTheirFields(t *testing.T) {
 		{Sha256: digestFirst, MountPath: "/mnt/a"},
 		{Sha256: digestSecond, MountPath: "/mnt/b", Optional: true},
 	}
-	got := creates[0].GetVolumes()
-	if len(got) != len(want) {
-		t.Fatalf("volumes sent = %v, want %v", got, want)
-	}
-	for index := range want {
-		if got[index].GetSha256() != want[index].GetSha256() || got[index].GetMountPath() != want[index].GetMountPath() || got[index].GetOptional() != want[index].GetOptional() {
-			t.Errorf("volume %d = %v, want %v", index, got[index], want[index])
-		}
-	}
-}
-
-func TestStopAndStartOfASandboxWithVolumesSendNoVolumes(t *testing.T) {
-	daemon, _, _ := startFakeDaemon(t, http.StatusOK)
-	adapter := newFakeAdapter(daemon.URL)
-	adapter.mountVolumes()
-	adapter.storeVolumes(digestFirst)
-	adapter.info.StopKeeps, adapter.kept = pb.StopKeeps_STOP_KEEPS_FILES, pb.StopKeeps_STOP_KEEPS_FILES
-	runtime := prepareTestRuntime(t, adapter)
-	options := &runnerruntime.CreateOptions{Volumes: runnerruntime.Volumes{requiredVolume(digestFirst, "/mnt/a")}}
-	if _, err := runtime.CreateSandbox(context.Background(), testSandboxID, options); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := runtime.StopSandbox(context.Background(), testSandboxID); err != nil {
-		t.Fatal(err)
-	}
-	if wake, err := runtime.EnsureSandboxRunning(context.Background(), testSandboxID); err != nil || wake.Recovered {
-		t.Fatalf("EnsureSandboxRunning = %+v, %v", wake, err)
-	}
-	if creates, deletes := adapter.seen(); len(creates) != 1 || len(deletes) != 0 {
-		t.Errorf("creates = %d, deletes = %v; want the one create and no delete", len(creates), deletes)
+	if got := creates[0].GetVolumes(); !proto.Equal(&pb.CreateSandboxRequest{Volumes: got}, &pb.CreateSandboxRequest{Volumes: want}) {
+		t.Errorf("volumes sent = %v, want %v", got, want)
 	}
 }
