@@ -2,7 +2,7 @@
 
 Two release pipelines: the service release, which publishes every deployable image under one version, and the SDK.
 
-One version — `VERSION`, mirrored into the chart's `appVersion` — covers the API, both runners, the sandbox image and the code base image. The five images are built from the same commit and only supported together: the sandbox image embeds `cmd/daemon` and the code base image embeds `cmd/code-daemon`, the runners speak an internal contract to those daemons, and the Firecracker guest rootfs is packed from the sandbox image pinned in the golden-build bundle. The SDK is versioned independently in `sdk/package.json` because its consumers do not deploy this service.
+One version — `VERSION`, mirrored into the chart's `appVersion` — covers the API, the three runners, the sandbox image and the code base image. The six images are built from the same commit and only supported together: the sandbox image embeds `cmd/daemon` and the code base image embeds `cmd/code-daemon`, the runners speak an internal contract to those daemons, and the Firecracker guest rootfs is packed from the sandbox image pinned in the golden-build bundle. The SDK is versioned independently in `sdk/package.json` because its consumers do not deploy this service.
 
 ```mermaid
 flowchart TD
@@ -46,12 +46,13 @@ Publishes to Docker Hub under the version in `VERSION`, tagged `{version}`, `lat
 - `n8nio/n8n-sandbox-service-api`
 - `n8nio/n8n-sandbox-service-runner-dind`
 - `n8nio/n8n-sandbox-service-runner-firecracker` (`linux/amd64` only; needs KVM on the host)
+- `n8nio/n8n-sandbox-service-runner-remote`
 - `n8nio/n8n-sandbox-service-sandbox`
 - `n8nio/n8n-sandbox-service-code-base`
 
 Every tag is also pushed to `ghcr.io/n8n-io/` under the same image name, without the `n8nio/` prefix.
 
-Deploy the same `{version}` for all five. There is no compatibility matrix; the runner/daemon contract can change on any commit.
+Deploy the same `{version}` for all six. There is no compatibility matrix; the runner/daemon contract can change on any commit.
 
 ### Steps
 
@@ -59,7 +60,7 @@ Deploy the same `{version}` for all five. There is no compatibility matrix; the 
 2. The workflow bumps `VERSION` and the chart `appVersion` (`scripts/set-release-version.sh`), then rejects the version unless it is unused (no `service/v{version}` tag, no `service/release/{version}` branch) and strictly newer than every version already released or in flight — the highest of all `service/v*` tags and `service/release/*` branches. Releases build from the tip of `main`, so a lower number would ship newer code while moving `latest`/`stable` backwards. Staging candidates carry a suffix and do not raise the floor. It then creates `service/release/{version}` and opens a PR.
 
    This orders the *starts* of releases, not their merges. If two release PRs are open, merge them in ascending version order.
-3. **Service Release Validate** fails if `VERSION` and `appVersion` disagree, runs the Go and SDK checks and tests, builds the five amd64 images, runs the code base image contract test, and runs the Sysbox and Firecracker e2e suites on Azure VMs (the same workflows the `e2e-sysbox` / `e2e-firecracker` PR labels trigger). The main `CI` workflow does not run on release PRs. CI on `main` only exercises the privileged-Docker lane, so this is where both shipped runners are covered. Allow about an hour; re-run a flaky lane from the validate run rather than re-prepping.
+3. **Service Release Validate** fails if `VERSION` and `appVersion` disagree, runs the Go and SDK checks and tests, builds the six amd64 images, runs the code base image contract test, and runs the Sysbox and Firecracker e2e suites on Azure VMs (the same workflows the `e2e-sysbox` / `e2e-firecracker` PR labels trigger). The main `CI` workflow does not run on release PRs. CI on `main` only exercises the privileged-Docker lane, so this is where the Docker (Sysbox) and Firecracker runners get e2e. The remote runner is only built. Allow about an hour; re-run a flaky lane from the validate run rather than re-prepping.
 4. Merge the PR. **Service Publish** runs tests, then builds and pushes the multi-arch images to Docker Hub.
 
    Jobs build from the PR's merge commit and take the version from the branch name (`service/release/{version}`), cross-checked against `VERSION`, so a PR that bumps to a different number fails before anything is pushed. Publishing also aborts up front if `service/v{version}` already exists.
@@ -110,7 +111,7 @@ Publishes `@n8n/sandbox-client`. Version in `sdk/package.json`, independent of `
 
 ## Git tag namespaces
 
-- Service: `service/v{version}` — covers all five images
+- Service: `service/v{version}` — covers all six images
 - SDK: `sdk/v{version}`
 
 Release tags are immutable. Both are created unforced with the release GitHub App's token, so a tag always points at the commit its images and assets were built from, which is what makes the `git_sha` check in [BUNDLE.md](../BUNDLE.md) meaningful. A tag ruleset on `service/v*` and `sdk/v*` blocks moving and deleting them and only lets the app create them, and release immutability is enabled on the repository: a published release or prerelease keeps its assets and tag for good, and its tag name can never be reused, so the tarball is attached in the `gh release create` call itself. Releases made before the setting was enabled stay mutable. `sandbox/v{version}` tags predate version unification and are no longer created.
