@@ -1,6 +1,6 @@
 # Remote runtime
 
-The remote runtime runs sandboxes on a platform you already trust, instead of Docker or Firecracker. You implement a small gRPC service, the runtime adapter, on your platform. `runner-remote` calls it to create, stop, start and delete sandboxes. The sandboxes run n8n's sandbox image, and the runner talks to the daemon in each one directly, so new features need no work in the adapter. To write an adapter, start with the [adapter guide](remote-runtime-adapter-guide.md).
+The remote runtime runs sandboxes on a platform you already trust, instead of Docker or Firecracker. You implement a small gRPC service, the runtime adapter, on your platform. `runner-remote` calls it to create, stop, start and delete sandboxes. The sandboxes run n8n's sandbox image, and the runner talks to the daemon in each one directly, so new features need no work in the adapter. To write an adapter, start with the [adapter guide](remote-runtime-adapter-guide.md). To run the runner in production, see [Remote runtime operations](remote-runtime-operations.md).
 
 The remote runtime and its contract are experimental, and can still change in incompatible ways until they are marked stable.
 
