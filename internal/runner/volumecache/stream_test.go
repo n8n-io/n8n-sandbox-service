@@ -25,19 +25,30 @@ func volumeFor(data []byte, baseURL string) runnerruntime.Volume {
 	}
 }
 
-// serveHalf sends half of data and then waits for the client to go away, which
-// it reports on gone.
-func serveHalf(t *testing.T, data []byte) (baseURL string, gone <-chan struct{}) {
+// stallPoint is where a test server stops sending.
+type stallPoint int
+
+const (
+	beforeHeaders stallPoint = iota
+	midBody
+)
+
+// serveStalled stops at point and waits for the client to go away, which it
+// reports on gone. reached is closed when the request arrives.
+func serveStalled(t *testing.T, data []byte, point stallPoint) (baseURL string, reached, gone <-chan struct{}) {
 	t.Helper()
-	closed := make(chan struct{})
+	arrived, left := make(chan struct{}), make(chan struct{})
 	server := serveTLS(t, func(writer http.ResponseWriter, request *http.Request) {
-		writer.Header().Set("Content-Length", strconv.Itoa(len(data)))
-		_, _ = writer.Write(data[:len(data)/2])
-		writer.(http.Flusher).Flush()
+		close(arrived)
+		if point == midBody {
+			writer.Header().Set("Content-Length", strconv.Itoa(len(data)))
+			_, _ = writer.Write(data[:len(data)/2])
+			writer.(http.Flusher).Flush()
+		}
 		<-request.Context().Done()
-		close(closed)
+		close(left)
 	})
-	return server.URL, closed
+	return server.URL, arrived, left
 }
 
 func wantNoSource(t *testing.T, err error, baseURL string) {
@@ -120,37 +131,32 @@ func TestOpenVolumeRefusesRedirectsAndKeepsSecrets(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
-	target := serve(t, []byte("x"))
 	redirect := serveTLS(t, func(writer http.ResponseWriter, _ *http.Request) {
-		writer.Header().Set("Location", target.URL+"/elsewhere?"+token)
+		writer.Header().Set("Location", "https://elsewhere.invalid/a?"+token)
 		writer.WriteHeader(http.StatusFound)
 	})
 	cache, _ := newTestCache(t, 1<<30) // 1 GiB
 
-	_, err := cache.OpenVolume(context.Background(), volumeFor(target.data, redirect.URL))
+	_, err := cache.OpenVolume(context.Background(), volumeFor([]byte("x"), redirect.URL))
 	if err == nil || !strings.Contains(err.Error(), "status 302") {
 		t.Fatalf("OpenVolume() error = %v, want status 302", err)
 	}
 	wantNoSource(t, err, redirect.URL)
-	if out := logs.String(); !strings.Contains(out, redirect.URL+"/objects/a") || strings.Contains(out, "secret-token") {
-		t.Errorf("logs do not name the source without its token:\n%s", out)
-	}
-	if hits := target.hits.Load(); hits != 0 {
-		t.Errorf("redirect target served %d requests, want 0", hits)
+	out := logs.String()
+	if !strings.Contains(out, "volume cache stream failed") || !strings.Contains(out, redirect.URL+"/objects/a") || strings.Contains(out, "secret-token") {
+		t.Errorf("the warning does not name the source without its token:\n%s", out)
 	}
 }
 
+// Acquire's tests cover the rest of the validation, which OpenVolume shares.
 func TestOpenVolumeRefusesAnInvalidVolume(t *testing.T) {
 	cache, _ := newTestCache(t, 1<<30) // 1 GiB
-	data := []byte("x")
-	for name, change := range map[string]func(*runnerruntime.Volume){
-		"bad digest": func(testVolume *runnerruntime.Volume) { testVolume.SHA256 = "abc" },
-		"no size":    func(testVolume *runnerruntime.Volume) { testVolume.Size = 0 },
-		"http URL":   func(testVolume *runnerruntime.Volume) { testVolume.URL = "http://storage.invalid/a?" + token },
-	} {
+	badDigest := volumeFor([]byte("x"), "https://storage.invalid")
+	badDigest.SHA256 = "abc"
+	plainHTTP := volumeFor([]byte("x"), "https://storage.invalid")
+	plainHTTP.URL = "http://storage.invalid/a?" + token
+	for name, testVolume := range map[string]runnerruntime.Volume{"bad digest": badDigest, "http URL": plainHTTP} {
 		t.Run(name, func(t *testing.T) {
-			testVolume := volumeFor(data, "https://storage.invalid")
-			change(&testVolume)
 			if _, err := cache.OpenVolume(context.Background(), testVolume); err == nil || strings.Contains(err.Error(), "secret-token") {
 				t.Errorf("OpenVolume() error = %v, want a refusal without the token", err)
 			}
@@ -161,7 +167,7 @@ func TestOpenVolumeRefusesAnInvalidVolume(t *testing.T) {
 func TestOpenVolumeCloseEndsTheDownload(t *testing.T) {
 	cache, _ := newTestCache(t, 1<<30) // 1 GiB
 	data := randomBytes(t, 3*sparseBlock)
-	baseURL, gone := serveHalf(t, data)
+	baseURL, _, gone := serveStalled(t, data, midBody)
 
 	body, err := cache.OpenVolume(context.Background(), volumeFor(data, baseURL))
 	if err != nil {
@@ -173,6 +179,9 @@ func TestOpenVolumeCloseEndsTheDownload(t *testing.T) {
 	if err := body.Close(); err != nil {
 		t.Errorf("Close() failed: %v", err)
 	}
+	if body.(*verifiedBody).ctx.Err() == nil {
+		t.Error("Close() leaves the fetch timeout running")
+	}
 	select {
 	case <-gone:
 	case <-time.After(5 * time.Second):
@@ -180,87 +189,62 @@ func TestOpenVolumeCloseEndsTheDownload(t *testing.T) {
 	}
 }
 
-// openShortTimeoutCache builds a cache whose fetch timeout ends quickly.
-func openShortTimeoutCache(t *testing.T) *Cache {
-	t.Helper()
+func TestOpenVolumeStopsWhenTheContextEnds(t *testing.T) {
+	data := randomBytes(t, 3*sparseBlock)
 	root := t.TempDir()
 	cacheConfig := testConfig(filepath.Join(root, "cache"), filepath.Join(root, "data"))
 	cacheConfig.FetchTimeout = 500 * time.Millisecond
 	cache, _ := openCache(t, cacheConfig)
-	return cache
-}
 
-func TestOpenVolumeStopsWhenTheContextEnds(t *testing.T) {
-	data := randomBytes(t, 3*sparseBlock)
-	cache := openShortTimeoutCache(t)
-
-	for name, cancelsContext := range map[string]bool{"cancelled": true, "fetch timeout": false} {
-		t.Run(name, func(t *testing.T) {
-			baseURL, gone := serveHalf(t, data)
+	for _, testCase := range []struct {
+		name    string
+		point   stallPoint
+		cancels bool
+	}{
+		{"cancel before headers", beforeHeaders, true},
+		{"timeout before headers", beforeHeaders, false},
+		{"cancel mid body", midBody, true},
+		{"timeout mid body", midBody, false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			baseURL, reached, gone := serveStalled(t, data, testCase.point)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			body, err := cache.OpenVolume(ctx, volumeFor(data, baseURL))
-			if err != nil {
-				t.Fatalf("OpenVolume() failed: %v", err)
-			}
-			defer body.Close()
-			result := make(chan error, 1)
+			opened, result := make(chan struct{}), make(chan error, 1)
 			go func() {
-				_, err := io.ReadAll(body)
-				result <- err
-			}()
-			want := "timed out"
-			if cancelsContext {
-				cancel()
-				want = "canceled"
-			}
-			select {
-			case err := <-result:
-				if err == nil || !strings.Contains(err.Error(), want) {
-					t.Errorf("read error = %v, want %q", err, want)
+				body, err := cache.OpenVolume(ctx, volumeFor(data, baseURL))
+				close(opened)
+				if err == nil {
+					defer body.Close()
+					_, err = io.ReadAll(body)
 				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("the read did not stop")
-			}
-			<-gone
-		})
-	}
-}
-
-// The server holds the response headers, so OpenVolume itself is waiting.
-func TestOpenVolumeStopsWhileWaitingForTheResponse(t *testing.T) {
-	data := []byte("x")
-	cache := openShortTimeoutCache(t)
-
-	for name, cancelsContext := range map[string]bool{"cancelled": true, "fetch timeout": false} {
-		t.Run(name, func(t *testing.T) {
-			reached := make(chan struct{})
-			server := serveTLS(t, func(_ http.ResponseWriter, request *http.Request) {
-				close(reached)
-				<-request.Context().Done()
-			})
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			result := make(chan error, 1)
-			go func() {
-				_, err := cache.OpenVolume(ctx, volumeFor(data, server.URL))
 				result <- err
 			}()
-			<-reached
-			if cancelsContext {
+			// Cancel while OpenVolume waits for the headers, or once it has them.
+			if testCase.point == beforeHeaders {
+				<-reached
+			} else {
+				<-opened
+			}
+			if testCase.cancels {
 				cancel()
 			}
 			select {
 			case err := <-result:
 				timedOut := err != nil && strings.Contains(err.Error(), "timed out")
-				if cancelsContext && (!errors.Is(err, context.Canceled) || timedOut) {
-					t.Errorf("OpenVolume() error = %v, want context.Canceled and no timeout", err)
+				if testCase.cancels && (!errors.Is(err, context.Canceled) || timedOut) {
+					t.Errorf("error = %v, want context.Canceled and no timeout", err)
 				}
-				if !cancelsContext && !timedOut {
-					t.Errorf("OpenVolume() error = %v, want a timeout", err)
+				if !testCase.cancels && !timedOut {
+					t.Errorf("error = %v, want a timeout", err)
 				}
 			case <-time.After(5 * time.Second):
-				t.Fatal("OpenVolume() did not stop")
+				t.Fatal("the stream did not stop")
+			}
+			select {
+			case <-gone:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the server still sees the connection")
 			}
 		})
 	}

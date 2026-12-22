@@ -16,13 +16,8 @@ import (
 
 var _ runnerruntime.VolumeOpener = (*Cache)(nil)
 
-// OpenVolume fetches volume's object like a download does, with the same
-// transport, https only and no redirects, but hands out its bytes as they
-// arrive and keeps nothing in the cache. Read returns at most volume.Size
-// bytes and an error at the end unless they have volume's size and sha256, so
-// the bytes can be trusted only after Read has returned io.EOF. The fetch
-// timeout bounds the whole read, and Close ends it. Errors name neither the URL
-// nor the host.
+// OpenVolume fetches like a download, with the same transport, no redirects and
+// the fetch timeout over the whole read, and keeps nothing in the cache.
 func (c *Cache) OpenVolume(ctx context.Context, volume runnerruntime.Volume) (io.ReadCloser, error) {
 	if err := (Key{Scope: volume.Scope, SHA256: volume.SHA256, Kind: volume.Kind}).validate(); err != nil {
 		return nil, err
