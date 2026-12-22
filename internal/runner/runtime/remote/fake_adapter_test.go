@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/runner/runtime/remote/pb"
 )
 
@@ -270,7 +271,7 @@ func newTestRuntime(t *testing.T, adapter *fakeAdapter) *Runtime {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = connection.Close() })
-	runtime := newRuntime(pb.NewRemoteRuntimeClient(connection), &config.Config{RunnerID: testRunnerID, CapacityTotal: 7}, Config{SandboxImage: testImage, DefaultMemoryMB: 256, DefaultCPUPercent: 150, DefaultPidsMax: 99})
+	runtime := newRuntime(pb.NewRemoteRuntimeClient(connection), &config.Config{RunnerID: testRunnerID, CapacityTotal: 7}, Config{SandboxImage: testImage, DefaultMemoryMB: 256, DefaultCPUPercent: 150, DefaultPidsMax: 99}, runnerruntime.NoProxyTransport)
 	runtime.retryDelay = time.Millisecond
 	return runtime
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -206,6 +207,12 @@ type EndpointHeaderProvider interface {
 	// headers of a newer endpoint to the URL of an older one. It must not block,
 	// and the caller must not change the map.
 	FindEndpointHeaders(sandboxID, baseURL string) map[string]string
+}
+
+// DaemonTransportProvider is a runtime whose daemons need their own HTTP
+// transport (a client certificate, say). It must ignore the environment's proxy.
+type DaemonTransportProvider interface {
+	DaemonTransport() http.RoundTripper
 }
 
 // Runtime is the sandbox backend contract used by the shared runner process.

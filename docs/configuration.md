@@ -231,6 +231,7 @@ Read by `runner-remote` ([Remote runtime](remote-runtime.md)), together with `SA
 | `SANDBOX_RUNNER_REMOTE_ADAPTER_TOKEN` | *(required)* | Bearer token sent to the adapter with each call |
 | `SANDBOX_RUNNER_REMOTE_ADAPTER_CA_FILE` | *(required)* | CA (PEM) of the adapter's server certificate, the only CA trusted for it |
 | `SANDBOX_RUNNER_REMOTE_ADAPTER_CERT_FILE` / `_KEY_FILE` | *(unset)* | Client certificate and key (PEM) for mTLS to the adapter; set both or neither |
+| `SANDBOX_RUNNER_REMOTE_DAEMON_CA_FILE` / `_CERT_FILE` / `_KEY_FILE` | *(unset)* | mTLS (TLS 1.3) to the daemon endpoint: the CA (PEM) its certificate must chain to, and the runner's client certificate and key (PEM). All three or none; the endpoint must then be `https`. Not used for the adapter. For a CA alone, set `SSL_CERT_FILE` |
 | `SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE` | *(required)* | Sandbox image pinned as `name@sha256:<digest>`; a tag alone is refused |
 
 ## Sandbox daemon

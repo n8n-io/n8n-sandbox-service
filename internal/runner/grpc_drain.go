@@ -24,10 +24,6 @@ import (
 // daemon until the daemon has drained or the grace period ends.
 const maxDrainWaitsPerSandbox = 1
 
-// daemonDrainClient sends the drain request to a code daemon. It has no
-// timeout: the grace period of each call bounds its request.
-var daemonDrainClient = &http.Client{Transport: runnerruntime.NoProxyTransport, CheckRedirect: runnerruntime.RefuseRedirect}
-
 func (s *SandboxControlGRPC) drainWaitLimiter() *limits.KeyedLimiter {
 	s.drainWaitsOnce.Do(func() {
 		s.drainWaits = limits.NewKeyedLimiter(maxDrainWaitsPerSandbox)
@@ -65,7 +61,7 @@ func (s *SandboxControlGRPC) awaitDrain(ctx context.Context, sandboxID string, g
 		slog.WarnContext(ctx, "delete sandbox: daemon lookup failed", "sandbox_id", sandboxID, "err", err)
 		return false, status.Error(codes.Unavailable, "sandbox daemon unavailable")
 	}
-	return drainDaemon(ctx, sandboxID, daemonURL, gracePeriod)
+	return s.drainDaemon(ctx, sandboxID, daemonURL, gracePeriod)
 }
 
 // drainDaemon asks the code daemon at daemonURL to drain, and waits at most
@@ -73,7 +69,7 @@ func (s *SandboxControlGRPC) awaitDrain(ctx context.Context, sandboxID string, g
 // false answer with no error means the grace period ended first. The request
 // carries no header of the caller. A caller that leaves ends the wait with an
 // error, and the daemon stays draining.
-func drainDaemon(ctx context.Context, sandboxID, daemonURL string, gracePeriod time.Duration) (bool, error) {
+func (s *SandboxControlGRPC) drainDaemon(ctx context.Context, sandboxID, daemonURL string, gracePeriod time.Duration) (bool, error) {
 	target, err := url.Parse(daemonURL)
 	if err != nil {
 		return false, status.Error(codes.Internal, "invalid daemon url")
@@ -85,7 +81,9 @@ func drainDaemon(ctx context.Context, sandboxID, daemonURL string, gracePeriod t
 	if err != nil {
 		return false, status.Error(codes.Internal, "invalid daemon url")
 	}
-	response, err := daemonDrainClient.Do(request)
+	// No timeout: the grace period of each call bounds its request.
+	client := &http.Client{Transport: daemonTransport(s.Runtime), CheckRedirect: runnerruntime.RefuseRedirect}
+	response, err := client.Do(request)
 	if err != nil {
 		if callerErr := ctx.Err(); callerErr != nil {
 			return false, toGRPCError(callerErr)
