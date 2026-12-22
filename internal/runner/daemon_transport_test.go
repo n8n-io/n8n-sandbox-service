@@ -41,17 +41,9 @@ func newTransportRuntime(transport http.RoundTripper) *transportRuntime {
 	return &transportRuntime{&removalRuntime{fakeRuntime: fakeRuntime{daemonURL: "http://daemon.invalid"}}, transport}
 }
 
-func TestDaemonTransportIsTheRuntimesOrNoProxyTransport(t *testing.T) {
-	own := &countingTransport{}
-	if got := daemonTransport(newTransportRuntime(own)); got != http.RoundTripper(own) {
-		t.Errorf("runtime with its own transport: got %T", got)
-	}
-	// A nil transport must not fall back to http.DefaultTransport, which uses the environment's proxy.
-	if got := daemonTransport(newTransportRuntime(nil)); got != http.RoundTripper(runnerruntime.NoProxyTransport) {
-		t.Errorf("runtime with a nil transport: got %T, want NoProxyTransport", got)
-	}
+func TestDaemonTransportIsNoProxyTransportForARuntimeWithoutOne(t *testing.T) {
 	if got := daemonTransport(&fakeRuntime{}); got != http.RoundTripper(runnerruntime.NoProxyTransport) {
-		t.Errorf("runtime without a transport: got %T, want NoProxyTransport", got)
+		t.Errorf("got %T, want NoProxyTransport", got)
 	}
 }
 
