@@ -8,7 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/url"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -67,20 +67,17 @@ func (s *SandboxControlGRPC) awaitDrain(ctx context.Context, sandboxID string, g
 // drainDaemon asks the code daemon at daemonURL to drain, and waits at most
 // gracePeriod for its answer. It reports whether the daemon has drained. A
 // false answer with no error means the grace period ended first. The request
-// carries no header of the caller. A caller that leaves ends the wait with an
-// error, and the daemon stays draining.
+// goes to the root below the path prefix of daemonURL, and carries the headers
+// of its endpoint and no header of the caller. A caller that leaves ends the
+// wait with an error, and the daemon stays draining.
 func (s *SandboxControlGRPC) drainDaemon(ctx context.Context, sandboxID, daemonURL string, gracePeriod time.Duration) (bool, error) {
-	target, err := url.Parse(daemonURL)
-	if err != nil {
-		return false, status.Error(codes.Internal, "invalid daemon url")
-	}
-	target.Path = "/"
 	graceCtx, cancel := context.WithTimeout(ctx, gracePeriod)
 	defer cancel()
-	request, err := http.NewRequestWithContext(graceCtx, http.MethodDelete, target.String(), nil)
+	request, err := http.NewRequestWithContext(graceCtx, http.MethodDelete, strings.TrimSuffix(daemonURL, "/")+"/", nil)
 	if err != nil {
 		return false, status.Error(codes.Internal, "invalid daemon url")
 	}
+	setEndpointRequestHeaders(request.Header, findEndpointHeaders(s.Runtime, sandboxID, daemonURL))
 	// No timeout: the grace period of each call bounds its request.
 	client := &http.Client{Transport: daemonTransport(s.Runtime), CheckRedirect: runnerruntime.RefuseRedirect}
 	response, err := client.Do(request)
