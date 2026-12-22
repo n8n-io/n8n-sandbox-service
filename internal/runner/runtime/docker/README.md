@@ -11,7 +11,7 @@ containers direct access to the host Docker daemon.
   `SANDBOX_RUNNER_DOCKER_HOST`, which must be a `unix://` socket.
 - Starts sandbox containers from `SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE`.
 - Connects containers to a runner bridge network by egress mode:
-  `runner-bridge` for `public`, `runner-no-egress` for `none` (a Docker
+  `runner-bridge` for `public`, `runner-no-egress` for `none` and `bifrost` (a Docker
   `--internal` network; its bridge device is `br-no-egress`, the name being
   over the 15-character interface limit). The host must have `br_netfilter`
   loaded with `bridge-nf-call-iptables=1`, or bridged sandbox traffic bypasses

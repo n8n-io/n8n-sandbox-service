@@ -22,10 +22,11 @@ import (
 )
 
 const (
+	sandboxUID = 1000
 	// runnerBridgeNetwork carries egress "public" sandboxes; its bridge device
 	// shares the name.
 	runnerBridgeNetwork = "runner-bridge"
-	// runnerNoEgressNetwork carries egress "none" sandboxes. A Docker internal
+	// runnerNoEgressNetwork carries "none" and "bifrost" sandboxes. A Docker internal
 	// network, with netrules' interface-keyed DROP on top.
 	runnerNoEgressNetwork = "runner-no-egress"
 	// runnerNoEgressBridge is that network's bridge device: the network name is
@@ -190,17 +191,17 @@ func (dc *dockerClient) ping(ctx context.Context) error {
 
 // containerSpec describes a sandbox container to create.
 type containerSpec struct {
-	bifrostSocket string
-	sandboxID     string
-	name          string
-	image         string
-	network       string
+	sandboxID string
+	name      string
+	image     string
+	network   string
 	// limits are applied only when enableCgroups is true. The disk quota is
 	// always applied.
 	limits        *ResourceLimits
 	enableCgroups bool
 	kind          sandboxkind.Kind
 	mounts        []volumeMount
+	bifrostSocket string
 }
 
 func (dc *dockerClient) createContainer(ctx context.Context, spec containerSpec) (string, error) {
@@ -223,7 +224,7 @@ func dockerContainerCreateArgs(spec containerSpec, dnsServers []string, onlyIPv4
 		"--label", containerLabelManaged + "=" + containerLabelManagedVal,
 		"--label", containerLabelSandboxID + "=" + spec.sandboxID,
 		"--label", containerLabelKind + "=" + string(spec.kind),
-		"--user", "1000:1000",
+		"--user", fmt.Sprintf("%d:%d", sandboxUID, sandboxUID),
 		// The daemon process only. internal/daemon/exec.go sets the environment
 		// user commands see.
 		"--env", "HOME=/home/user",

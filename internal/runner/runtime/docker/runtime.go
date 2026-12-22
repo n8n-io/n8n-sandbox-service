@@ -52,15 +52,15 @@ type CreateOptions = runnerruntime.CreateOptions
 // ContainerInfo represents information about a created container.
 type ContainerInfo = runnerruntime.SandboxInfo
 
-// runnerNetwork is a Docker network sandboxes attach to, one per egress mode. A
-// sandbox joins one at creation and stays there for life.
+// runnerNetwork is a Docker network a sandbox joins for its lifetime.
+// Bifrost sandboxes use the same isolated bridge as sandboxes with no egress.
 type runnerNetwork struct {
 	// Docker network name; what containers are attached to.
 	networkName string
 	// Host bridge device to create the network with. Interface names are capped
 	// at 15 characters, so it cannot always equal the network name.
 	bridgeName string
-	// Docker internal network with a DROP policy: egress none.
+	// Docker internal network with a DROP policy.
 	blockEgress bool
 	// Read back from Docker by New: the device the network actually has
 	// (bridgeName, unless an earlier runner version created the network without
@@ -70,7 +70,6 @@ type runnerNetwork struct {
 
 // Runtime orchestrates container lifecycle without persistent state.
 type Runtime struct {
-	bifrostSocket   string
 	runnerConfig    *config.Config
 	config          Config
 	publicNetwork   runnerNetwork
@@ -88,6 +87,9 @@ type Runtime struct {
 	imagesReadyCh chan struct{}
 	metrics       *metrics.RunnerRecorder
 	watchBackoff  time.Duration
+
+	bifrostSocket string
+	bifrostServer *http.Server
 
 	volumeCache runnerruntime.VolumeCache
 	// sandboxLocks serializes, per sandbox ID, a create with volumes and the
@@ -153,6 +155,12 @@ func New(runnerConfig *config.Config, cfg Config) (*Runtime, error) {
 	}
 	if unverified {
 		slog.Warn("kernel before 5.3: bridge netfilter cannot be checked, trusting " + envAckBridgeNetfilter + "; without br_netfilter loaded and bridge-nf-call-iptables=1 on the host, bridged sandbox traffic bypasses the network rules")
+	}
+
+	if cfg.EnableBifrost {
+		if err := runtime.startBifrost(); err != nil {
+			slog.Error("Bifrost egress unavailable", "error", err)
+		}
 	}
 
 	return runtime, nil
@@ -282,13 +290,6 @@ func (m *Runtime) pullImageWithRetry(ctx context.Context, image string) bool {
 // forever, and a runner that served a sandbox while not watching would restart
 // it silently.
 func (m *Runtime) Prepare(ctx context.Context) {
-	if m.config.EnableBifrost {
-		socket, err := startBifrost(ctx)
-		if err != nil {
-			slog.Error("Bifrost egress unavailable", "error", err)
-		}
-		m.bifrostSocket = socket
-	}
 	go m.watchGuestDeaths(ctx)
 	m.pullImages(ctx)
 	if m.imagesReady.Load() && m.config.PruneOldImages {
@@ -435,11 +436,11 @@ func (m *Runtime) createContainer(ctx context.Context, sandboxID string, opts *C
 		name:          containerName,
 		image:         image,
 		network:       network.networkName,
-		bifrostSocket: socket,
 		limits:        limits,
 		enableCgroups: m.config.EnableCgroups,
 		kind:          kind,
 		mounts:        mounts,
+		bifrostSocket: socket,
 	})
 	if err != nil {
 		return nil, false, fmt.Errorf("create container: %w", err)
@@ -759,6 +760,11 @@ func (m *Runtime) removeContainerAndTeardownRules(ctx context.Context, container
 func (m *Runtime) Shutdown(ctx context.Context) {
 	if err := m.reconcileContainers(ctx); err != nil {
 		slog.Warn("shutdown container cleanup", "err", err)
+	}
+	if m.bifrostServer != nil {
+		if err := m.bifrostServer.Close(); err != nil {
+			slog.Warn("shutdown Bifrost relay", "error", err)
+		}
 	}
 }
 

@@ -5,61 +5,70 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
-func TestBifrostRequiresEnabledRunner(t *testing.T) {
-	runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, nil)
-	runtime.imagesReady.Store(true)
-	if err := runtime.checkCreate("sandbox-id-1234", &CreateOptions{Egress: runnerruntime.EgressBifrost}); err == nil {
-		t.Fatal("accepted bifrost without a relay")
-	}
-}
+type bifrostUpstream struct{ request *http.Request }
 
-type captureBifrost func(*http.Request) (*http.Response, error)
-
-func (capture captureBifrost) RoundTrip(request *http.Request) (*http.Response, error) {
-	return capture(request)
+func (upstream *bifrostUpstream) RoundTrip(request *http.Request) (*http.Response, error) {
+	upstream.request = request
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"text/event-stream"}},
+		Body:       io.NopCloser(strings.NewReader("data: result\n\n")),
+	}, nil
 }
 
 func TestBifrostRelay(t *testing.T) {
-	calls := 0
-	relay := bifrostHandler(captureBifrost(func(request *http.Request) (*http.Response, error) {
-		calls++
-		if request.URL.String() != "https://bifrost.n8n.cloud/openai/v1/responses" ||
-			request.Host != "bifrost.n8n.cloud" ||
-			request.Header.Get("Authorization") != "Bearer test" ||
-			request.Header.Get("X-Forwarded-Host") != "" ||
-			request.Header.Get("X-Bf-Url") != "" {
-			t.Fatal("expected a fixed origin and only inference headers")
-		}
-		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("data: result\n\n"))}, nil
-	}))
-	for _, target := range []string{
-		"/admin", "/openai/v1/responses?url=other", "/openai/v1/%72esponses",
-		"https://other.invalid/openai/v1/responses", "/openai/v1/responses",
+	for _, tc := range []struct {
+		method, target string
+		status         int
+	}{
+		{http.MethodGet, "/openai/v1/models", http.StatusOK},
+		{http.MethodPost, "/openai/v1/responses", http.StatusOK},
+		{http.MethodPost, "/openai/v1/chat/completions", http.StatusOK},
+		{http.MethodPost, "/anthropic/v1/messages", http.StatusOK},
+		{http.MethodGet, "/openai/v1/responses", http.StatusForbidden},
+		{http.MethodPost, "/admin", http.StatusForbidden},
+		{http.MethodPost, "/openai/v1/responses?url=other", http.StatusForbidden},
+		{http.MethodPost, "/openai/v1/%72esponses", http.StatusForbidden},
+		{http.MethodPost, "https://other.invalid/openai/v1/responses", http.StatusForbidden},
 	} {
-		request := httptest.NewRequestWithContext(t.Context(), "POST", target, strings.NewReader("{}"))
-		request.Host = "other.invalid"
-		request.Header.Set("Authorization", "Bearer test")
-		request.Header.Set("X-Forwarded-Host", "other.invalid")
-		request.Header.Set("X-Bf-Url", "https://other.invalid")
-		recorder := httptest.NewRecorder()
-		relay.ServeHTTP(recorder, request)
-		if target == "/openai/v1/responses" {
-			if recorder.Code != 200 || recorder.Body.String() != "data: result\n\n" {
-				t.Fatal("missing response")
+		t.Run(tc.method+" "+tc.target, func(t *testing.T) {
+			upstream := &bifrostUpstream{}
+			request := httptest.NewRequestWithContext(t.Context(), tc.method, tc.target, strings.NewReader("{}"))
+			request.Host = "other.invalid"
+			request.Header.Set("Authorization", "Bearer test")
+			request.Header.Set("X-Forwarded-Host", request.Host)
+			request.Header.Set("X-Bf-Url", "https://other.invalid")
+			recorder := httptest.NewRecorder()
+			bifrostHandler(upstream).ServeHTTP(recorder, request)
+			sent := upstream.request
+			if recorder.Code != tc.status || (sent != nil) != (tc.status == http.StatusOK) {
+				t.Fatalf("status %d, forwarded %v; want %d", recorder.Code, sent != nil, tc.status)
 			}
-		} else if recorder.Code != http.StatusForbidden {
-			t.Errorf("accepted %s", target)
-		}
-	}
-	if calls != 1 {
-		t.Errorf("upstream calls = %d", calls)
+			if sent == nil {
+				return
+			}
+			if sent.Method != tc.method || sent.URL.String() != "https://bifrost.n8n.cloud"+tc.target || sent.Host != "bifrost.n8n.cloud" {
+				t.Fatal("wrong upstream destination")
+			}
+			if sent.Header.Get("Authorization") != "Bearer test" || sent.Header.Get("X-Forwarded-Host") != "" || sent.Header.Get("X-Bf-Url") != "" {
+				t.Fatal("unexpected inference headers")
+			}
+			if deadline, ok := sent.Context().Deadline(); !ok || time.Until(deadline) > bifrostRequestTimeout {
+				t.Fatal("missing upstream deadline")
+			}
+			if recorder.Body.String() != "data: result\n\n" || !recorder.Flushed {
+				t.Fatal("missing streamed response")
+			}
+		})
 	}
 }
 
@@ -74,21 +83,13 @@ func TestBifrostDialPolicy(t *testing.T) {
 	}
 }
 
-func TestBifrostMount(t *testing.T) {
-	args := dockerContainerCreateArgs(containerSpec{bifrostSocket: "/private/relay.sock", network: runnerNoEgressNetwork}, nil, false)
-	if !strings.Contains(strings.Join(args, " "), "--mount type=bind,source=/private/relay.sock,target=/run/bifrost.sock,readonly") {
-		t.Fatalf("missing read-only socket mount in %v", args)
-	}
-}
-
 func TestBifrostStartupFailureKeepsOtherModesAvailable(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir()+"/missing")
-	backend := &pullRecorder{fakeDockerBackend: &fakeDockerBackend{events: &[]string{}}}
-	runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{EnableBifrost: true, SandboxImage: "sandbox-image"}, backend)
-	runtime.Prepare(t.Context())
-	if err := runtime.Ready(t.Context()); err != nil {
-		t.Fatalf("runner unavailable: %v", err)
+	runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, nil)
+	if err := runtime.startBifrost(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("relay startup error = %v, want missing temporary directory", err)
 	}
+	runtime.imagesReady.Store(true)
 	for _, mode := range []runnerruntime.Egress{runnerruntime.EgressPublic, runnerruntime.EgressNone} {
 		if err := runtime.checkCreate("sandbox-id-1234", &CreateOptions{Egress: mode}); err != nil {
 			t.Fatalf("%s: %v", mode, err)

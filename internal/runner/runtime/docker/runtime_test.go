@@ -179,7 +179,7 @@ func TestDockerContainerCreateArgs(t *testing.T) {
 		DiskMB:     1024,
 	}
 
-	got := dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerNoEgressNetwork, limits: limits, enableCgroups: true, kind: sandboxkind.General}, []string{"1.1.1.1", "8.8.8.8"}, false)
+	got := dockerContainerCreateArgs(containerSpec{sandboxID: "sandbox-id", name: "sandbox-name", image: "sandbox-image", network: runnerNoEgressNetwork, limits: limits, enableCgroups: true, kind: sandboxkind.General, bifrostSocket: "/private/relay.sock"}, []string{"1.1.1.1", "8.8.8.8"}, false)
 	want := []string{
 		"container", "create",
 		"--name", "sandbox-name",
@@ -204,6 +204,7 @@ func TestDockerContainerCreateArgs(t *testing.T) {
 		"--cpus", "1.50",
 		"--pids-limit", "128",
 		"--storage-opt", "size=1024m",
+		"--mount", "type=bind,source=/private/relay.sock,target=/run/bifrost.sock,readonly",
 		"sandbox-image",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -561,6 +562,7 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 		bridgeIface, gatewayIP string
 		blockEgress            bool
 	}
+	const bifrostSocket = "/tmp/example.sock"
 	for _, tc := range []struct {
 		name        string
 		opts        *runnerruntime.CreateOptions
@@ -575,10 +577,10 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 			wantPolicy:  policyCall{"runner-bridge", "172.18.0.1", false},
 		},
 		{
-			name:        "bifrost only adds the inference socket to the isolated bridge",
-			opts:        &CreateOptions{Egress: runnerruntime.EgressBifrost},
+			name:        "bifrost uses the no-egress bridge and inference socket",
+			opts:        &runnerruntime.CreateOptions{Egress: runnerruntime.EgressBifrost},
 			wantNetwork: runnerNoEgressNetwork,
-			wantSocket:  "/tmp/example.sock",
+			wantSocket:  bifrostSocket,
 			wantPolicy:  policyCall{runnerNoEgressBridge, "172.19.0.1", true},
 		},
 		{
@@ -594,7 +596,7 @@ func TestCreateAndWakeApplyTheNetworkPolicyOfTheSandboxEgress(t *testing.T) {
 			runtime := newRuntime(&config.Config{SandboxKinds: generalKind}, Config{}, backend)
 			runtime.publicNetwork.iface, runtime.publicNetwork.gatewayIP = "runner-bridge", "172.18.0.1"
 			runtime.noEgressNetwork.iface, runtime.noEgressNetwork.gatewayIP = runnerNoEgressBridge, "172.19.0.1"
-			runtime.bifrostSocket = "/tmp/example.sock"
+			runtime.bifrostSocket = bifrostSocket
 			runtime.imagesReady.Store(true)
 			var policies []policyCall
 			runtime.applyPolicy = func(bridgeIface, _, _, gatewayIP string, _ int, blockEgress bool) error {

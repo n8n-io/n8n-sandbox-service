@@ -20,27 +20,27 @@ import (
 )
 
 const (
-	bifrostHost         = "bifrost.n8n.cloud"
-	sandboxUID          = 1000
-	maxRelayConnections = 64
+	bifrostHost           = "bifrost.n8n.cloud"
+	bifrostRequestTimeout = 45 * time.Minute
+	maxRelayConnections   = 64
 )
 
-func startBifrost(ctx context.Context) (string, error) {
+func (m *Runtime) startBifrost() error {
 	// Only the socket is mounted. The directory stays private to the runner.
 	dir, err := os.MkdirTemp("", "bifrost-")
 	if err != nil {
-		return "", err
+		return err
 	}
 	socket := filepath.Join(dir, "relay.sock")
-	listener, err := new(net.ListenConfig).Listen(ctx, "unix", socket)
+	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		_ = os.Remove(dir)
-		return "", err
+		return err
 	}
 	if err := os.Chown(socket, sandboxUID, -1); err != nil {
 		_ = listener.Close()
 		_ = os.Remove(dir)
-		return "", err
+		return err
 	}
 	dialer := &net.Dialer{Timeout: 10 * time.Second, ControlContext: checkBifrostAddress}
 	transport := &http.Transport{
@@ -53,20 +53,20 @@ func startBifrost(ctx context.Context) (string, error) {
 		Handler:           bifrostHandler(transport),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       time.Minute,
-		WriteTimeout:      45 * time.Minute,
+		WriteTimeout:      bifrostRequestTimeout,
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    16 << 10, // 16 KiB
 	}
+	m.bifrostSocket = socket
+	m.bifrostServer = server
 	go func() {
 		defer transport.CloseIdleConnections()
 		defer func() { _ = os.Remove(dir) }()
-		stop := context.AfterFunc(ctx, func() { _ = server.Close() })
-		defer stop()
 		if err := server.Serve(netutil.LimitListener(listener, maxRelayConnections)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("Bifrost relay stopped", "error", err)
 		}
 	}()
-	return socket, nil
+	return nil
 }
 
 // Check the resolved address at connect time, including on DNS rotation.
@@ -102,7 +102,9 @@ func bifrostHandler(transport http.RoundTripper) http.Handler {
 		switch request.Method + " " + request.RequestURI {
 		case "GET /openai/v1/models", "POST /openai/v1/responses", "POST /openai/v1/chat/completions", "POST /anthropic/v1/messages":
 			request.Body = http.MaxBytesReader(writer, request.Body, 16<<20) // 16 MiB
-			relay.ServeHTTP(writer, request)
+			ctx, cancel := context.WithTimeout(request.Context(), bifrostRequestTimeout)
+			defer cancel()
+			relay.ServeHTTP(writer, request.WithContext(ctx))
 		default:
 			writer.WriteHeader(http.StatusForbidden)
 		}
