@@ -225,21 +225,11 @@ func (c *Cache) fetchObject(ctx context.Context, key Key, src Source, sourceURL 
 // file's path and allocated bytes. The file is closed and read-only, and on
 // error it is gone.
 func (c *Cache) download(ctx context.Context, sourceURL *url.URL, size int64, digest string) (string, int64, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL.String(), nil)
+	resp, err := c.openObject(ctx, sourceURL, size)
 	if err != nil {
-		return "", 0, failed(metrics.VolumeFetchHTTP, "build request")
-	}
-	resp, err := c.transportFor(sourceURL).RoundTrip(req)
-	if err != nil {
-		return "", 0, networkFailure(ctx, err)
+		return "", 0, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", 0, failed(metrics.VolumeFetchHTTP, "status %d", resp.StatusCode)
-	}
-	if resp.ContentLength >= 0 && resp.ContentLength != size {
-		return "", 0, failed(metrics.VolumeFetchSize, "content length %d, want %d", resp.ContentLength, size)
-	}
 
 	tmp, err := os.CreateTemp(c.config.Dir, ".download-*")
 	if err != nil {
@@ -262,11 +252,8 @@ func (c *Cache) download(ctx context.Context, sourceURL *url.URL, size int64, di
 		}
 		return "", 0, err
 	}
-	if written != size {
-		return "", 0, failed(metrics.VolumeFetchSize, "body is %s than the recorded %d bytes", longerOrShorter(written, size), size)
-	}
-	if got := hex.EncodeToString(sum.Sum(nil)); got != digest {
-		return "", 0, failed(metrics.VolumeFetchDigest, "sha256 %s, want %s", got, digest)
+	if err := checkBody(written, size, sum, digest); err != nil {
+		return "", 0, err
 	}
 	// Extends the file over trailing zeros, which were never written.
 	if err := tmp.Truncate(size); err != nil {
@@ -284,6 +271,41 @@ func (c *Cache) download(ctx context.Context, sourceURL *url.URL, size int64, di
 	}
 	verified = true
 	return tmp.Name(), allocatedBytes(info), nil
+}
+
+// openObject sends the GET for sourceURL's object and returns the response,
+// refusing any status but 200 and a content length other than size. The caller
+// closes the body.
+func (c *Cache) openObject(ctx context.Context, sourceURL *url.URL, size int64) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL.String(), nil)
+	if err != nil {
+		return nil, failed(metrics.VolumeFetchHTTP, "build request")
+	}
+	resp, err := c.transportFor(sourceURL).RoundTrip(req)
+	if err != nil {
+		return nil, networkFailure(ctx, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		return nil, failed(metrics.VolumeFetchHTTP, "status %d", resp.StatusCode)
+	}
+	if resp.ContentLength >= 0 && resp.ContentLength != size {
+		_ = resp.Body.Close()
+		return nil, failed(metrics.VolumeFetchSize, "content length %d, want %d", resp.ContentLength, size)
+	}
+	return resp, nil
+}
+
+// checkBody refuses a body that is not exactly size bytes with the given
+// sha256. written is the bytes read, at most size+1.
+func checkBody(written, size int64, sum hash.Hash, digest string) error {
+	if written != size {
+		return failed(metrics.VolumeFetchSize, "body is %s than the recorded %d bytes", longerOrShorter(written, size), size)
+	}
+	if got := hex.EncodeToString(sum.Sum(nil)); got != digest {
+		return failed(metrics.VolumeFetchDigest, "sha256 %s, want %s", got, digest)
+	}
+	return nil
 }
 
 func longerOrShorter(got, size int64) string {

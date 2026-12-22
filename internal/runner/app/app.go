@@ -155,6 +155,9 @@ func Run(cfg *config.Config, rt runnerruntime.Runtime) {
 	if attacher, ok := rt.(runnerruntime.VolumeAttacher); ok {
 		attacher.SetVolumeCache(volumeCache{cache})
 	}
+	if streamer, ok := rt.(runnerruntime.VolumeStreamer); ok {
+		streamer.SetVolumeOpener(cache)
+	}
 
 	handler := runner.NewRouter(rt, cfg, mrec)
 
