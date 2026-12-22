@@ -45,8 +45,9 @@ service RemoteRuntime {
   // its result. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
   // honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
   // lacks volumes, required or optional. The ErrorInfo metadata "missing_volumes"
-  // lists their SHA-256 digests, separated by commas. The runner sends them
-  // with PutVolume, and repeats the call.
+  // lists their digests, separated by commas, each in the form of
+  // VolumeMount.sha256. The runner sends them with PutVolume, and repeats the
+  // call. The repeat is a new create, because a refusal creates nothing.
   rpc CreateSandbox(CreateSandboxRequest) returns (CreateSandboxResponse);
 
   // GetSandbox returns the state. An unknown sandbox is GONE, not an error.
@@ -66,6 +67,7 @@ service RemoteRuntime {
   // a deadline, waits for the first start and reports its kept until the next
   // stop. It is never refused for capacity, because a stopped sandbox keeps its
   // place. NOT_FOUND: unknown sandbox_id. The runner treats the sandbox as gone.
+  // The sandbox gets the same volumes again (see PutVolume).
   // Calls for one sandbox_id can overlap. Apply them one at a time. The state
   // after is that of the last one applied, and a start after a stop starts the
   // sandbox again.
@@ -78,16 +80,46 @@ service RemoteRuntime {
   // uses it at start to delete its sandboxes from an earlier run.
   rpc ListSandboxes(ListSandboxesRequest) returns (ListSandboxesResponse);
 
-  // PutVolume keeps a volume by its SHA-256, only when mounts_volumes is true.
-  // The runner does not call it yet.
+  // PutVolume keeps a volume by its SHA-256. An adapter with mounts_volumes
+  // false answers UNIMPLEMENTED. The runner does not call it yet.
+  //
   // The first message is the metadata, each later one a chunk. The adapter
-  // keeps the volume only if the data matches sha256 and size_bytes. It
-  // succeeds if it already has the volume. DATA_LOSS: the data does not match.
-  // The tar can be gzip-compressed. Do not follow symlinks when unpacking or
-  // deleting on the host. Mount it read-only but not noexec: code sandboxes run
-  // Node.js from it. The adapter may drop a volume that no sandbox uses: the
-  // next CreateSandbox then reports it missing. Full storage is
-  // RESOURCE_EXHAUSTED (CAPACITY_EXHAUSTED).
+  // keeps the volume only if the data matches sha256 and size_bytes
+  // (DATA_LOSS if it does not). A stream that ends early, or fails a check,
+  // keeps nothing. If the adapter already has the volume, it answers OK after
+  // the metadata message and may stop reading. A second PutVolume for a digest
+  // that is being stored, also one from another runner, waits for the first
+  // and returns its result.
+  //
+  // Accept what the API allows for a shared volume (docs/limits.md):
+  // size_bytes up to 4 GiB, and in tar_counts up to 1,000,000 entries, 4 GiB
+  // of content_bytes and 8 GiB of decompressed_bytes. INVALID_ARGUMENT: more
+  // than the adapter can ever store, or a tar that is over its counts or
+  // breaks a tar rule. RESOURCE_EXHAUSTED (CAPACITY_EXHAUSTED): full now.
+  //
+  // The call has a deadline, unpack included. While data arrives, keep reading:
+  // do not end the call on a timeout of your own.
+  //
+  // Tar rules. The data is a tar, gzip-compressed if it starts with the bytes
+  // 1f 8b.
+  //   - Only regular files, directories and symbolic links. A link may point
+  //     anywhere, but not to an empty target. Refuse hard links, devices, FIFOs
+  //     and sparse files.
+  //   - Refuse an absolute path, a ".." element, and a path or link target of
+  //     more than 4,095 bytes.
+  //   - Refuse an entry that goes through, or replaces, a symbolic link that
+  //     the tar made. Follow no link when you unpack, measure or delete on the
+  //     host.
+  //   - Ignore the owners, groups and modes of the tar. A file gets 0644, or
+  //     0755 if the tar sets any exec bit, and a directory 0755. No setuid,
+  //     setgid or sticky bit, and nothing owned by the sandbox user (1000).
+  //
+  // Keep a volume while any sandbox that mounts it exists, running or stopped,
+  // and for at least 10 minutes after a PutVolume for it returned OK. That is
+  // how long the read URL that the API gives the runner for it lives: a
+  // repeated or retried create then finds it. The adapter may drop any other
+  // volume: the next CreateSandbox then reports it missing. StartSandbox
+  // mounts the same content again, or reports kept NOTHING.
   rpc PutVolume(stream PutVolumeRequest) returns (PutVolumeResponse);
 }
 
@@ -160,8 +192,8 @@ message CreateSandboxRequest {
   map<string, string> env = 7;
   // Includes "runner_id".
   map<string, string> labels = 8;
-  // The runner does not send volumes yet: it refuses a required one and leaves
-  // out an optional one.
+  // At most 8: INVALID_ARGUMENT for more. The runner does not send volumes yet:
+  // it refuses a required one and leaves out an optional one.
   repeated VolumeMount volumes = 9;
 }
 
@@ -182,18 +214,29 @@ message Resources {
   int32 pids_limit = 4;
 }
 
+// The content of a volume, mounted in a sandbox. Mount it read-only, nosuid and
+// nodev, but not noexec: code sandboxes run Node.js from a volume. The mount is
+// in place before the entrypoint of the image starts.
 message VolumeMount {
-  // Lowercase hex. The volume was sent with PutVolume.
+  // 64 lowercase hex characters, with no prefix (Image.digest has "sha256:").
+  // The volume was sent with PutVolume.
   string sha256 = 1;
-  // Read-only in the sandbox.
+  // An absolute, clean path below /mnt/ of at most 255 bytes. No two paths of
+  // one create are the same, or one below the other. The mount point and its
+  // parents are owned by root, and the sandbox user must not be able to write
+  // to or replace them.
   string mount_path = 2;
-  // May be left out if it cannot be attached, but not if it is missing.
+  // May be left out if it cannot be attached, but not if it is missing: a
+  // volume that the adapter lacks is VOLUMES_MISSING, whether optional or not.
   bool optional = 3;
 }
 
 message CreateSandboxResponse {
   DaemonEndpoint daemon_endpoint = 1;
-  // One value for each volume in the request, in order. Only optional can be false.
+  // One value for each volume in the request, in order. Only optional can be
+  // false, and never for a missing volume. After a failed upload, the runner
+  // may repeat the create without an optional volume: the list then matches the
+  // repeated request.
   repeated bool volumes_attached = 2;
 }
 
@@ -256,10 +299,12 @@ message PutVolumeRequest {
 }
 
 message PutVolumeMetadata {
-  // Lowercase hex.
+  // 64 lowercase hex characters, with no prefix. The digest and size_bytes are
+  // those of the data as sent, so of the compressed tar if it is gzip.
   string sha256 = 1;
   int64 size_bytes = 2;
-  // The volume is a tar. Unpack it within these counts.
+  // The volume is a tar. Unpack it within these counts, by the tar rules of
+  // PutVolume.
   TarCounts tar_counts = 3;
 }
 

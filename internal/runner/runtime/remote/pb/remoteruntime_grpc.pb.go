@@ -75,8 +75,9 @@ type RemoteRuntimeClient interface {
 	// its result. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
 	// honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
 	// lacks volumes, required or optional. The ErrorInfo metadata "missing_volumes"
-	// lists their SHA-256 digests, separated by commas. The runner sends them
-	// with PutVolume, and repeats the call.
+	// lists their digests, separated by commas, each in the form of
+	// VolumeMount.sha256. The runner sends them with PutVolume, and repeats the
+	// call. The repeat is a new create, because a refusal creates nothing.
 	CreateSandbox(ctx context.Context, in *CreateSandboxRequest, opts ...grpc.CallOption) (*CreateSandboxResponse, error)
 	// GetSandbox returns the state. An unknown sandbox is GONE, not an error.
 	// The runner calls it when the daemon of a sandbox does not answer, and for a
@@ -93,6 +94,7 @@ type RemoteRuntimeClient interface {
 	// a deadline, waits for the first start and reports its kept until the next
 	// stop. It is never refused for capacity, because a stopped sandbox keeps its
 	// place. NOT_FOUND: unknown sandbox_id. The runner treats the sandbox as gone.
+	// The sandbox gets the same volumes again (see PutVolume).
 	// Calls for one sandbox_id can overlap. Apply them one at a time. The state
 	// after is that of the last one applied, and a start after a stop starts the
 	// sandbox again.
@@ -102,16 +104,46 @@ type RemoteRuntimeClient interface {
 	// ListSandboxes returns the sandboxes that have all the labels. The runner
 	// uses it at start to delete its sandboxes from an earlier run.
 	ListSandboxes(ctx context.Context, in *ListSandboxesRequest, opts ...grpc.CallOption) (*ListSandboxesResponse, error)
-	// PutVolume keeps a volume by its SHA-256, only when mounts_volumes is true.
-	// The runner does not call it yet.
+	// PutVolume keeps a volume by its SHA-256. An adapter with mounts_volumes
+	// false answers UNIMPLEMENTED. The runner does not call it yet.
+	//
 	// The first message is the metadata, each later one a chunk. The adapter
-	// keeps the volume only if the data matches sha256 and size_bytes. It
-	// succeeds if it already has the volume. DATA_LOSS: the data does not match.
-	// The tar can be gzip-compressed. Do not follow symlinks when unpacking or
-	// deleting on the host. Mount it read-only but not noexec: code sandboxes run
-	// Node.js from it. The adapter may drop a volume that no sandbox uses: the
-	// next CreateSandbox then reports it missing. Full storage is
-	// RESOURCE_EXHAUSTED (CAPACITY_EXHAUSTED).
+	// keeps the volume only if the data matches sha256 and size_bytes
+	// (DATA_LOSS if it does not). A stream that ends early, or fails a check,
+	// keeps nothing. If the adapter already has the volume, it answers OK after
+	// the metadata message and may stop reading. A second PutVolume for a digest
+	// that is being stored, also one from another runner, waits for the first
+	// and returns its result.
+	//
+	// Accept what the API allows for a shared volume (docs/limits.md):
+	// size_bytes up to 4 GiB, and in tar_counts up to 1,000,000 entries, 4 GiB
+	// of content_bytes and 8 GiB of decompressed_bytes. INVALID_ARGUMENT: more
+	// than the adapter can ever store, or a tar that is over its counts or
+	// breaks a tar rule. RESOURCE_EXHAUSTED (CAPACITY_EXHAUSTED): full now.
+	//
+	// The call has a deadline, unpack included. While data arrives, keep reading:
+	// do not end the call on a timeout of your own.
+	//
+	// Tar rules. The data is a tar, gzip-compressed if it starts with the bytes
+	// 1f 8b.
+	//   - Only regular files, directories and symbolic links. A link may point
+	//     anywhere, but not to an empty target. Refuse hard links, devices, FIFOs
+	//     and sparse files.
+	//   - Refuse an absolute path, a ".." element, and a path or link target of
+	//     more than 4,095 bytes.
+	//   - Refuse an entry that goes through, or replaces, a symbolic link that
+	//     the tar made. Follow no link when you unpack, measure or delete on the
+	//     host.
+	//   - Ignore the owners, groups and modes of the tar. A file gets 0644, or
+	//     0755 if the tar sets any exec bit, and a directory 0755. No setuid,
+	//     setgid or sticky bit, and nothing owned by the sandbox user (1000).
+	//
+	// Keep a volume while any sandbox that mounts it exists, running or stopped,
+	// and for at least 10 minutes after a PutVolume for it returned OK. That is
+	// how long the read URL that the API gives the runner for it lives: a
+	// repeated or retried create then finds it. The adapter may drop any other
+	// volume: the next CreateSandbox then reports it missing. StartSandbox
+	// mounts the same content again, or reports kept NOTHING.
 	PutVolume(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PutVolumeRequest, PutVolumeResponse], error)
 }
 
@@ -252,8 +284,9 @@ type RemoteRuntimeServer interface {
 	// its result. A refusal creates nothing. INVALID_ARGUMENT: the platform cannot
 	// honour the request. FAILED_PRECONDITION (VOLUMES_MISSING): the adapter
 	// lacks volumes, required or optional. The ErrorInfo metadata "missing_volumes"
-	// lists their SHA-256 digests, separated by commas. The runner sends them
-	// with PutVolume, and repeats the call.
+	// lists their digests, separated by commas, each in the form of
+	// VolumeMount.sha256. The runner sends them with PutVolume, and repeats the
+	// call. The repeat is a new create, because a refusal creates nothing.
 	CreateSandbox(context.Context, *CreateSandboxRequest) (*CreateSandboxResponse, error)
 	// GetSandbox returns the state. An unknown sandbox is GONE, not an error.
 	// The runner calls it when the daemon of a sandbox does not answer, and for a
@@ -270,6 +303,7 @@ type RemoteRuntimeServer interface {
 	// a deadline, waits for the first start and reports its kept until the next
 	// stop. It is never refused for capacity, because a stopped sandbox keeps its
 	// place. NOT_FOUND: unknown sandbox_id. The runner treats the sandbox as gone.
+	// The sandbox gets the same volumes again (see PutVolume).
 	// Calls for one sandbox_id can overlap. Apply them one at a time. The state
 	// after is that of the last one applied, and a start after a stop starts the
 	// sandbox again.
@@ -279,16 +313,46 @@ type RemoteRuntimeServer interface {
 	// ListSandboxes returns the sandboxes that have all the labels. The runner
 	// uses it at start to delete its sandboxes from an earlier run.
 	ListSandboxes(context.Context, *ListSandboxesRequest) (*ListSandboxesResponse, error)
-	// PutVolume keeps a volume by its SHA-256, only when mounts_volumes is true.
-	// The runner does not call it yet.
+	// PutVolume keeps a volume by its SHA-256. An adapter with mounts_volumes
+	// false answers UNIMPLEMENTED. The runner does not call it yet.
+	//
 	// The first message is the metadata, each later one a chunk. The adapter
-	// keeps the volume only if the data matches sha256 and size_bytes. It
-	// succeeds if it already has the volume. DATA_LOSS: the data does not match.
-	// The tar can be gzip-compressed. Do not follow symlinks when unpacking or
-	// deleting on the host. Mount it read-only but not noexec: code sandboxes run
-	// Node.js from it. The adapter may drop a volume that no sandbox uses: the
-	// next CreateSandbox then reports it missing. Full storage is
-	// RESOURCE_EXHAUSTED (CAPACITY_EXHAUSTED).
+	// keeps the volume only if the data matches sha256 and size_bytes
+	// (DATA_LOSS if it does not). A stream that ends early, or fails a check,
+	// keeps nothing. If the adapter already has the volume, it answers OK after
+	// the metadata message and may stop reading. A second PutVolume for a digest
+	// that is being stored, also one from another runner, waits for the first
+	// and returns its result.
+	//
+	// Accept what the API allows for a shared volume (docs/limits.md):
+	// size_bytes up to 4 GiB, and in tar_counts up to 1,000,000 entries, 4 GiB
+	// of content_bytes and 8 GiB of decompressed_bytes. INVALID_ARGUMENT: more
+	// than the adapter can ever store, or a tar that is over its counts or
+	// breaks a tar rule. RESOURCE_EXHAUSTED (CAPACITY_EXHAUSTED): full now.
+	//
+	// The call has a deadline, unpack included. While data arrives, keep reading:
+	// do not end the call on a timeout of your own.
+	//
+	// Tar rules. The data is a tar, gzip-compressed if it starts with the bytes
+	// 1f 8b.
+	//   - Only regular files, directories and symbolic links. A link may point
+	//     anywhere, but not to an empty target. Refuse hard links, devices, FIFOs
+	//     and sparse files.
+	//   - Refuse an absolute path, a ".." element, and a path or link target of
+	//     more than 4,095 bytes.
+	//   - Refuse an entry that goes through, or replaces, a symbolic link that
+	//     the tar made. Follow no link when you unpack, measure or delete on the
+	//     host.
+	//   - Ignore the owners, groups and modes of the tar. A file gets 0644, or
+	//     0755 if the tar sets any exec bit, and a directory 0755. No setuid,
+	//     setgid or sticky bit, and nothing owned by the sandbox user (1000).
+	//
+	// Keep a volume while any sandbox that mounts it exists, running or stopped,
+	// and for at least 10 minutes after a PutVolume for it returned OK. That is
+	// how long the read URL that the API gives the runner for it lives: a
+	// repeated or retried create then finds it. The adapter may drop any other
+	// volume: the next CreateSandbox then reports it missing. StartSandbox
+	// mounts the same content again, or reports kept NOTHING.
 	PutVolume(grpc.ClientStreamingServer[PutVolumeRequest, PutVolumeResponse]) error
 	mustEmbedUnimplementedRemoteRuntimeServer()
 }
