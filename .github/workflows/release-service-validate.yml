@@ -36,6 +36,7 @@ jobs:
           make docker-api-amd64
           make docker-runner-amd64
           make docker-firecracker-runner-amd64
+          make docker-runner-remote-amd64
           make docker-sandbox-amd64
           make docker-code-base-amd64
           bash scripts/test-code-base-image.sh n8n-code-base:latest-amd64
