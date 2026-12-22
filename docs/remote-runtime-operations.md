@@ -4,7 +4,7 @@ For the team that runs `runner-remote` with a finished adapter. The contract is 
 
 ## Deploy
 
-- Run a StatefulSet, or one replica, with a fixed and unique `SANDBOX_RUNNER_ID` per runner. The rules are in the [guide](remote-runtime-adapter-guide.md#rules-that-cost-people-time).
+- Run a StatefulSet, or a Deployment with one replica and `strategy.type: Recreate`, with a fixed and unique `SANDBOX_RUNNER_ID` per runner. A rolling update starts the new pod before the old one stops, and two pods with one ID delete each other's sandboxes. The rules are in the [guide](remote-runtime-adapter-guide.md#rules-that-cost-people-time).
 - The runner keeps its sandboxes in memory only. At start and at shutdown it lists the sandboxes with its `runner_id` label on the adapter and deletes them. Shutdown can take up to 70 seconds (30 for HTTP, 10 for gRPC, 30 for the deletes).
 - A sandbox that the runner failed to delete, after a failed create or after a start that lost its files, stays on the platform and counts toward capacity until the next restart deletes it. The log lines are `remote runtime: delete after a failed create` and `remote runtime: delete after lost files`.
 
