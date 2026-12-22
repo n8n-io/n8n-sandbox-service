@@ -753,6 +753,7 @@ func TestCreateSandboxReconnectRefusesOtherEgress(t *testing.T) {
 		egress   string // mode a 200 must report
 	}{
 		{name: "same mode", existing: "public", body: `{"id":"` + sid + `","egress":"public"}`, want: http.StatusOK, egress: "public"},
+		{name: "same bifrost mode", existing: "bifrost", body: `{"id":"` + sid + `","egress":"bifrost"}`, want: http.StatusOK, egress: "bifrost"},
 		{name: "no mode", existing: "none", body: `{"id":"` + sid + `"}`, want: http.StatusOK, egress: "none"},
 		{name: "empty mode", existing: "none", body: `{"id":"` + sid + `","egress":""}`, want: http.StatusConflict},
 		{name: "other mode", existing: "public", body: `{"id":"` + sid + `","egress":"none"}`, want: http.StatusConflict},
@@ -803,6 +804,10 @@ func TestCreateSandboxRefusesUnconfirmedEgress(t *testing.T) {
 		want    int
 	}{
 		{name: "old runner, none", applied: func(string) string { return "" }, body: `{"egress":"none"}`, want: http.StatusBadGateway},
+		{name: "old runner, bifrost", applied: func(string) string { return "" }, body: `{"egress":"bifrost"}`, want: http.StatusBadGateway},
+		{name: "runner applied public for bifrost", applied: func(string) string { return `{"egress":"public"}` }, body: `{"egress":"bifrost"}`, want: http.StatusBadGateway},
+		{name: "runner applied none for bifrost", applied: func(string) string { return `{"egress":"none"}` }, body: `{"egress":"bifrost"}`, want: http.StatusBadGateway},
+		{name: "runner echoed empty egress for bifrost", applied: func(string) string { return `{"egress":""}` }, body: `{"egress":"bifrost"}`, want: http.StatusBadGateway},
 		{name: "old runner, public", applied: func(string) string { return "" }, body: `{"egress":"public"}`, want: http.StatusCreated},
 		{name: "runner applied public for none", applied: func(string) string { return `{"egress":"public"}` }, body: `{"egress":"none"}`, want: http.StatusBadGateway},
 		{name: "runner applied none for public", applied: func(string) string { return `{"egress":"none"}` }, body: `{"egress":"public"}`, want: http.StatusBadGateway},
@@ -864,16 +869,5 @@ func TestGetSandboxFencesEphemeralAtStopWindow(t *testing.T) {
 	}
 	if rr := get(staleRegular); rr.Code != http.StatusOK {
 		t.Fatalf("stale regular GET: got %d body=%s, want 200 (only past the stop window)", rr.Code, rr.Body.String())
-	}
-}
-
-func TestBifrostRejectsDowngrade(t *testing.T) {
-	for _, mode := range []string{"public", "none", ""} {
-		control := &fakeSandboxControl{applied: func(string) string { return `{"egress":"` + mode + `"}` }}
-		router, _, _ := newIdleTestGateway(t, "admin-key", control)
-		response := postCreateSandbox(t, router, "admin-key", `{"egress":"bifrost"}`)
-		if response.Code != http.StatusBadGateway {
-			t.Errorf("accepted %q for bifrost: %d %s", mode, response.Code, response.Body.String())
-		}
 	}
 }

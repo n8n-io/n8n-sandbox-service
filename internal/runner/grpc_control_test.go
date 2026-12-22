@@ -216,6 +216,7 @@ func TestSandboxControlGRPCCreateSandboxErrorCodes(t *testing.T) {
 		{name: "deadline", err: context.DeadlineExceeded, want: codes.DeadlineExceeded},
 		{name: "volumes unsupported", err: fmt.Errorf("no volume cache: %w", runnerruntime.ErrVolumesUnsupported), want: codes.FailedPrecondition},
 		{name: "code unsupported", err: fmt.Errorf("firecracker: %w", runnerruntime.ErrCodeSandboxesUnsupported), want: codes.FailedPrecondition},
+		{name: "bifrost unsupported", err: fmt.Errorf("docker: %w", runnerruntime.ErrBifrostUnsupported), want: codes.FailedPrecondition},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := &SandboxControlGRPC{

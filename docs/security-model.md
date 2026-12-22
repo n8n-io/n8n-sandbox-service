@@ -331,22 +331,17 @@ nobody, so only the API may reach it.
 
 ## Bifrost egress
 
-A general Docker sandbox with `egress: "bifrost"` uses the same internal bridge
-and drop rules as `none`. Only these containers get a read-only bind mount of
-the runner's Unix socket at `/run/bifrost.sock`. The runner forwards HTTP over
-that socket to `https://bifrost.n8n.cloud` with TLS verification. It checks the
-resolved IPv4 address against the private ranges before connecting. It ignores
-the supplied host, passes only inference headers and never follows redirects.
+General Docker sandboxes with `egress: "bifrost"` use the bridge and drop rules
+of `none`. Only these guests get the read-only socket mount `/run/bifrost.sock`.
+The relay fixes the destination to `https://bifrost.n8n.cloud`, verifies TLS,
+blocks private IPv4 ranges, filters headers and never follows redirects.
+It accepts `GET /openai/v1/models` and POST requests to `/openai/v1/responses`,
+`/openai/v1/chat/completions` and `/anthropic/v1/messages` without query strings.
 
-The relay accepts `GET /openai/v1/models` and POST requests to
-`/openai/v1/responses`, `/openai/v1/chat/completions` and
-`/anthropic/v1/messages`. No query strings. The caller supplies its own
-scoped Bifrost key. Guest processes can read keys given to the guest and
-send data to Bifrost. The runner supplies no credentials.
-
-Enable this only on a dedicated Docker runner pool with a local daemon.
-All tenants in the pool can request the relay and share its connection limit.
-The API does not select runners by egress capability.
+The runner supplies no credentials. Guests can read keys given to them and
+send data to Bifrost. Use scoped keys and a dedicated Docker pool with local
+daemons. Placement ignores relay availability. All tenants share 64 connections
+per runner. Each request has a 45-minute deadline.
 
 ## Guest to host and network
 

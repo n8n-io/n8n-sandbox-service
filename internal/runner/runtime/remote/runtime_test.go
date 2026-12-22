@@ -120,6 +120,9 @@ func TestCreateSandboxRefusesWhatIsNotSupportedYet(t *testing.T) {
 	if _, err := runtime.CreateSandbox(context.Background(), testSandboxID, &runnerruntime.CreateOptions{Volumes: runnerruntime.Volumes{{Optional: false}}}); !errors.Is(err, runnerruntime.ErrVolumesUnsupported) {
 		t.Errorf("required volume: %v", err)
 	}
+	if _, err := runtime.CreateSandbox(t.Context(), testSandboxID, &runnerruntime.CreateOptions{Egress: runnerruntime.EgressBifrost}); !errors.Is(err, runnerruntime.ErrBifrostUnsupported) {
+		t.Errorf("bifrost: %v", err)
+	}
 	info, err := runtime.CreateSandbox(context.Background(), testSandboxID, &runnerruntime.CreateOptions{Volumes: runnerruntime.Volumes{{Optional: true}}})
 	if err != nil || len(info.VolumesLeftOut) != 1 {
 		t.Errorf("optional volume: %v, %v", info, err)
@@ -229,12 +232,5 @@ func TestGetSandboxInfoForgetsASandboxTheAdapterLost(t *testing.T) {
 				t.Errorf("runner has the sandbox = %v, want %v", found, !testCase.wantGone)
 			}
 		})
-	}
-}
-
-func TestBifrostUnavailable(t *testing.T) {
-	opts := &runnerruntime.CreateOptions{Egress: runnerruntime.EgressBifrost}
-	if _, err := new(Runtime).CreateSandbox(t.Context(), "sandbox-id-1234", opts); !errors.Is(err, runnerruntime.ErrBifrostUnsupported) {
-		t.Fatalf("bifrost: %v", err)
 	}
 }

@@ -145,7 +145,7 @@ Each API replica uses at most 25 database connections, 1 with SQLite, and a requ
 | CPU | 1 core, `SANDBOX_RUNNER_DEFAULT_CPU_PERCENT` | 1 vCPU, fixed when the golden snapshot is built |
 | Processes | 256, `SANDBOX_RUNNER_DEFAULT_PIDS_MAX` | no limit set |
 | Disk | no quota, unless `SANDBOX_RUNNER_DEFAULT_DISK_QUOTA_MB` and a [quota pool](configuration.md#disk-quotas) | 2 GiB root filesystem, fixed when the template is built |
-| Network | egress `public` or `none`, chosen at create; no bandwidth limit | the same |
+| Network | `public` or `none` egress, plus [`bifrost`](security-model.md#bifrost-egress) on Docker only. Chosen at create. No bandwidth limit. | `public` or `none` egress, chosen at create. No bandwidth limit. |
 
 On Docker, memory, CPU and process limits apply only with `SANDBOX_RUNNER_ENABLE_CGROUPS=true` (the default).
 

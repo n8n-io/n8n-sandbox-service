@@ -74,7 +74,7 @@ func toGRPCError(err error) error {
 		return runnerctl.CapacityRefusal(err.Error())
 	}
 	if errors.Is(err, runnerruntime.ErrVolumesUnsupported) || errors.Is(err, runnerruntime.ErrCodeSandboxesUnsupported) ||
-		errors.Is(err, runnerruntime.ErrGeneralSandboxesUnsupported) {
+		errors.Is(err, runnerruntime.ErrGeneralSandboxesUnsupported) || errors.Is(err, runnerruntime.ErrBifrostUnsupported) {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
 	return status.Errorf(codes.Internal, "%v", err)
