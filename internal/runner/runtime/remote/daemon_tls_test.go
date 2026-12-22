@@ -31,6 +31,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/metrics"
 	"github.com/n8n-io/sandbox-service/internal/runner"
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
+	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/runner/runtime/remote/pb"
 )
 
@@ -228,6 +229,57 @@ func TestDaemonTransportIgnoresTheEnvironmentProxy(t *testing.T) {
 	}
 	if transport.(daemonTLSTransport).Proxy != nil {
 		t.Error("the transport uses a proxy from the environment")
+	}
+}
+
+// newTestConfigWithDaemonTLS returns a Config for New with daemon TLS settings.
+func newTestConfigWithDaemonTLS(t *testing.T) Config {
+	t.Helper()
+	cfg := writeDaemonSettings(t, newTestCertificate(t, "test CA", nil), "runner")
+	cfg.AdapterAddr, cfg.AdapterToken, cfg.AdapterCAFile, cfg.SandboxImage = "adapter.example:443", "token", cfg.DaemonCAFile, testImage
+	return cfg
+}
+
+func TestNewBuildsTheDaemonTransportFromTheSettings(t *testing.T) {
+	newRuntimeFrom := func(cfg Config) *Runtime {
+		runtime, err := New(&config.Config{RunnerID: testRunnerID}, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = runtime.connection.Close() })
+		return runtime
+	}
+	cfg := newTestConfigWithDaemonTLS(t)
+	withDaemonTLS := newRuntimeFrom(cfg)
+	cfg.DaemonCAFile, cfg.DaemonCertFile, cfg.DaemonKeyFile = "", "", ""
+	withoutDaemonTLS := newRuntimeFrom(cfg)
+	if _, ok := withDaemonTLS.DaemonTransport().(daemonTLSTransport); !ok {
+		t.Errorf("with daemon TLS settings: DaemonTransport = %T, want daemonTLSTransport", withDaemonTLS.DaemonTransport())
+	}
+	if withoutDaemonTLS.DaemonTransport() != http.RoundTripper(runnerruntime.NoProxyTransport) {
+		t.Errorf("without daemon TLS settings: DaemonTransport = %T, want NoProxyTransport", withoutDaemonTLS.DaemonTransport())
+	}
+}
+
+func TestInvalidDaemonTLSFilesFailStartup(t *testing.T) {
+	for name, breakSettings := range map[string]func(*Config){
+		"a CA file that is not PEM": func(cfg *Config) {
+			cfg.DaemonCAFile = filepath.Join(t.TempDir(), "ca.pem") // not the adapter's CA file
+			_ = os.WriteFile(cfg.DaemonCAFile, []byte("not PEM"), 0o600)
+		},
+		"a key that does not match the certificate": func(cfg *Config) { cfg.DaemonKeyFile = newTestConfigWithDaemonTLS(t).DaemonKeyFile },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := newTestConfigWithDaemonTLS(t)
+			breakSettings(&cfg)
+			_, transportErr := cfg.newDaemonTransport()
+			_, newErr := New(&config.Config{RunnerID: testRunnerID}, cfg)
+			for _, err := range []error{transportErr, newErr} {
+				if err == nil || !strings.Contains(err.Error(), "load the daemon TLS settings") {
+					t.Errorf("error = %v, want one about the daemon TLS settings", err)
+				}
+			}
+		})
 	}
 }
 
