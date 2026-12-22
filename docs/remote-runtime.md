@@ -1,8 +1,10 @@
 # Remote runtime
 
-The remote runtime runs sandboxes on a platform you already trust, instead of Docker or Firecracker. You implement a small gRPC service, the runtime adapter, on your platform. `runner-remote` calls it to create, stop, start and delete sandboxes. The sandboxes run n8n's sandbox image, and the runner talks to the daemon in each one directly, so new features need no work in the adapter.
+The remote runtime runs sandboxes on a platform you already trust, instead of Docker or Firecracker. You implement a small gRPC service, the runtime adapter, on your platform. `runner-remote` calls it to create, stop, start and delete sandboxes. The sandboxes run n8n's sandbox image, and the runner talks to the daemon in each one directly, so new features need no work in the adapter. To write an adapter, start with the [adapter guide](remote-runtime-adapter-guide.md).
 
 The remote runtime and its contract are experimental, and can still change in incompatible ways until they are marked stable.
+
+`protocol_version` in `GetInfo` is the version of the contract. The package `remoteruntime.v1` is version 1, and the runner refuses an adapter that reports a version it does not support. A new field, call or feature does not change the version. An adapter ignores a field it does not know, without an error, so a new limit or rule in a field alone is not safe: the runner could not tell whether the adapter keeps it. So a new feature that an adapter must understand gets a flag in `GetInfo`, and the runner uses the feature only with an adapter that sets the flag. `mounts_volumes` and `code_sandboxes` are such flags, and the runner does not read them yet. A breaking change gets a new package, `remoteruntime.v2`, and version 2.
 
 The contract is [`proto/remoteruntime/v1/remoteruntime.proto`](../proto/remoteruntime/v1/remoteruntime.proto); its comments are normative. Its `go_package` points into `internal/` of this repository, so generate your own bindings from the proto file and set your own `go_package`.
 
