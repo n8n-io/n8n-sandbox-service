@@ -179,10 +179,10 @@ func TestCancelUnknownTask(t *testing.T) {
 	daemon := testDaemon(t, Config{})
 	recorder := httptest.NewRecorder()
 	daemon.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodDelete, "/tasks/unknown", nil))
-	var body taskRejection
-	if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil || recorder.Code != http.StatusNotFound || body.Code != "not_found" {
-		t.Fatalf("status = %d, body = %+v, %v", recorder.Code, body, err)
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("unexpected status: %d", recorder.Code)
 	}
+	expectTaskRejection(t, recorder.Body, recorder.Code, "not_found", "task not running")
 }
 
 func TestCancelFinishedTaskRemovesOutputsAfterPublication(t *testing.T) {

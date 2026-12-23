@@ -141,7 +141,7 @@ func TestCodeTaskDeleteIsProxiedToRunner(t *testing.T) {
 // The daemon answers 202 for a cancel, 204 for an output deletion, and 404
 // for an unknown task. The API relays each one as it is.
 func TestCodeTaskDeleteRelaysDaemonStatus(t *testing.T) {
-	const notFoundBody = `{"code":"not_found","message":"task not running"}`
+	const notFoundBody = `{"error":"task not running","code":404,"reason":"not_found"}`
 	statusByTaskID := map[string]int{"running": http.StatusAccepted, "finished": http.StatusNoContent, "unknown": http.StatusNotFound}
 	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		status := statusByTaskID[path.Base(request.URL.Path)]
@@ -494,7 +494,7 @@ func TestDrainingCodeSandboxRefusesOnlyNewTasks(t *testing.T) {
 
 	logs := captureLogs(t)
 	rr := postTask(router, codeProxySandboxID, tenant.Key.APIKey, "parts")
-	if want := `{"error":"sandbox is draining","code":410}` + "\n"; rr.Code != http.StatusGone || rr.Body.String() != want {
+	if want := `{"error":"sandbox is draining","code":410,"reason":"draining"}` + "\n"; rr.Code != http.StatusGone || rr.Body.String() != want {
 		t.Fatalf("new task: got %d %q, want 410 %q", rr.Code, rr.Body.String(), want)
 	}
 	if events := logs(); len(events) != 1 || events[0]["sandbox_id"] != codeProxySandboxID {
@@ -604,7 +604,7 @@ func TestCodeTaskCapsBody(t *testing.T) {
 // A full sandbox's 429 is the client's signal to try the next shard, so it
 // reaches the client as the runner sent it.
 func TestCodeTaskRelaysRunnerRejection(t *testing.T) {
-	const body = `{"error":"sandbox is full","reason":"sandbox_full"}`
+	const body = `{"error":"no free lane","code":429,"reason":"sandbox_full"}`
 	runner := newTestRunnerServer(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		writer.Header().Set("Retry-After", "1")

@@ -28,7 +28,7 @@ export interface TaskEvent {
   taskId: string;
 }
 
-/** Reject pre-stream errors with status and the API's code or reason. */
+/** Reject pre-stream errors with status and the API's numeric code and reason. */
 export interface TaskApiClient {
   createSandbox(request: SandboxRequest): Promise<Sandbox>;
   deleteByName(name: string, gracePeriodSeconds?: number): Promise<void>;
@@ -145,7 +145,8 @@ export function taskApiV1Contract(createClient: () => TaskApiClient, runtimeVers
       const first = await accepted(client, id, task(running));
       await expect(client.submit(id, task())).rejects.toMatchObject({
         status: 429,
-        code: "sandbox_full",
+        code: 429,
+        reason: "sandbox_full",
       });
       await client.cancel(id, first.taskId);
       await first.expectTerminal({ type: "error", code: "cancelled" });

@@ -68,7 +68,7 @@ func (d *Daemon) handleDrain(writer http.ResponseWriter, request *http.Request) 
 	if closesBefore(request.Context(), d.gate.drain()) && closesBefore(request.Context(), d.outputs.whenEmpty()) {
 		writer.WriteHeader(http.StatusNoContent)
 	} else {
-		http.Error(writer, "drain interrupted", http.StatusServiceUnavailable)
+		writeTaskRejection(writer, http.StatusServiceUnavailable, "drain_interrupted", "drain interrupted")
 	}
 }
 

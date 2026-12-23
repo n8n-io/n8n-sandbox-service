@@ -192,12 +192,12 @@ func (o *retainedOutputs) cleanup() {
 func (d *Daemon) handleOutput(writer http.ResponseWriter, request *http.Request) {
 	id, path := request.PathValue("taskId"), request.PathValue("path")
 	if !codetask.ValidTaskID(id) || !codetask.ValidFilePath(path) {
-		http.NotFound(writer, request)
+		writeTaskRejection(writer, http.StatusNotFound, "not_found", "task output not found")
 		return
 	}
 	file, size := d.outputs.open(id, path)
 	if file == nil {
-		http.NotFound(writer, request)
+		writeTaskRejection(writer, http.StatusNotFound, "not_found", "task output not found")
 		return
 	}
 	defer d.outputs.endDownload(file)

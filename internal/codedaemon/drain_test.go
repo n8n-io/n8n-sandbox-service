@@ -68,10 +68,10 @@ func expectTaskRefused(t *testing.T, daemon *Daemon, client *http.Client, url, i
 		t.Fatal(err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	var rejection taskRejection
-	if err := json.NewDecoder(res.Body).Decode(&rejection); err != nil || res.StatusCode != http.StatusGone || rejection.Code != "draining" {
-		t.Fatalf("task on a draining daemon = %d %+v, %v; want 410 with code draining", res.StatusCode, rejection, err)
+	if res.StatusCode != http.StatusGone {
+		t.Fatalf("unexpected status: %d", res.StatusCode)
 	}
+	expectTaskRejection(t, res.Body, res.StatusCode, "draining", "sandbox is draining")
 	daemon.tasks.mu.Lock()
 	defer daemon.tasks.mu.Unlock()
 	if _, reserved := daemon.tasks.tasksByID[id]; reserved {

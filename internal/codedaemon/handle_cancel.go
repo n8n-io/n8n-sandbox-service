@@ -21,7 +21,7 @@ func (d *Daemon) handleCancel(writer http.ResponseWriter, request *http.Request)
 			select {
 			case <-ended:
 			case <-request.Context().Done():
-				http.Error(writer, "daemon shutting down", http.StatusServiceUnavailable)
+				writeTaskRejection(writer, http.StatusServiceUnavailable, "shutting_down", "daemon shutting down")
 				return
 			}
 		}

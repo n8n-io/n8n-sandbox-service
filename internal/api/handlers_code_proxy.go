@@ -83,7 +83,7 @@ func codeSandboxProxyHandler(sandboxStore codeSandboxStore, cfg *config.APIConfi
 				// uploading.
 				early := sandboxproxy.StartEarlyReply(writer, request)
 				early.Refuse()
-				writeError(writer, http.StatusGone, "sandbox is draining")
+				writeErrorReason(writer, http.StatusGone, "sandbox is draining", "draining")
 				early.StopReading()
 				return
 			}
