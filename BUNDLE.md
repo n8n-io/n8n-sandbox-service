@@ -11,7 +11,7 @@ source of truth for what the tarball contains and how consumers should use it.
 | Versioned release | [Docker Hub](https://hub.docker.com/u/n8nio) | Merge `service/release/*` PR | `n8nio/n8n-sandbox-service-api`, `n8nio/n8n-sandbox-service-runner-dind`, `n8nio/n8n-sandbox-service-runner-firecracker` (amd64), `n8nio/n8n-sandbox-service-runner-remote`, `n8nio/n8n-sandbox-service-sandbox`, `n8nio/n8n-sandbox-service-code-base` — all at the same version |
 | Alpha (every push to `main`) | GHCR `-dev` packages | `release-alpha` workflow | `ghcr.io/n8n-io/n8n-sandbox-service-{api,runner-dind,runner-firecracker,sandbox,code-base}-dev` (`:alpha`, `:<full_sha>`) |
 | Staging candidates | GHCR `-dev` packages | Publish Service Staging workflow | Same five images (`:<version>-staging.<sha>`, `:<full_sha>`) |
-| Golden build scripts | GitHub Release asset | Service release / staging | `firecracker-golden-build-{version}.tar.gz` (`bin/sandbox-daemon` + host/snapshot scripts) |
+| Golden build scripts | GitHub Release asset | Service release / staging | `firecracker-golden-build-{version}.tar.gz` (`bin/sandbox-daemon`, `bin/code-daemon` + host/snapshot scripts) |
 
 Public adopters pull API, runner-dind, runner-firecracker, runner-remote, sandbox, and code base from Docker Hub on
 versioned releases. Alpha and staging images only go to the `-dev` packages, which are
@@ -33,7 +33,7 @@ The bundle ships (sources under `scripts/firecracker.ee/`):
 - Rootfs template build from the sandbox or the code base OCI image (`build-rootfs-template.sh`)
 - Golden snapshot creation (`create-golden-snapshot.sh`)
 - Host NAT / forwarding (`configure-host-nat.sh`)
-- Pre-built `bin/sandbox-daemon` at package time
+- Pre-built `bin/sandbox-daemon` and `bin/code-daemon` at package time
 - `MANIFEST.json` with entrypoints, sandbox image pin, versions, and checksums
 - E2e full bootstrap (`setup-firecracker-e2e-vm.sh`, shipped for reference)
 
@@ -56,6 +56,7 @@ firecracker-golden-build/
     setup-firecracker-e2e-vm.sh
   bin/
     sandbox-daemon
+    code-daemon
 ```
 
 ### Versions (`MANIFEST.json`)
@@ -69,7 +70,7 @@ firecracker-golden-build/
 | `code_base_image.ref` | Pin for the code base rootfs, set as `sandbox_image.ref` is. |
 | `firecracker_version` | Firecracker release the bundle pins (`firecracker-release.sh`). A snapshot only restores under the release that took it. |
 | `firecracker_rootfs_size_mb` | Size of the guest rootfs in MiB, passed to `build-rootfs-template.sh` as `FIRECRACKER_ROOTFS_SIZE_MB`. |
-| `go_version` | Go release that built `bin/sandbox-daemon`, read back from the binary (e.g. `1.27.1`). |
+| `go_version` | Go release that built `bin/sandbox-daemon` and `bin/code-daemon`, read back from the binary (e.g. `1.27.1`). |
 
 Staging bundles are the case to be careful with: nothing is published at `version`
 during a staging run, so use `bundle_version`, `git_sha`, and `sandbox_image.ref`
@@ -145,10 +146,16 @@ Idempotent shell equivalent of `EnsureHostNAT` in
 On cloud VMs the NIC may also need IP forwarding enabled at the cloud level;
 without it host-originated traffic works while guest egress fails.
 
-### `bin/sandbox-daemon`
+### `create-golden-snapshot.sh`
 
-linux/amd64 binary built at package time. `MANIFEST.json` includes `sha256` for
-verification.
+Needs `--kernel`, `--ext4`, `--daemon-bin` and `--out`. It installs the daemon
+into the rootfs as `/NAME` and boots with `init=/NAME`. `--init-name NAME` sets
+`NAME` (default `sandbox-daemon`); the code snapshot uses `--init-name code-daemon`.
+
+### `bin/sandbox-daemon` and `bin/code-daemon`
+
+linux/amd64 binaries built at package time. `MANIFEST.json` includes `sha256`
+of each under `binaries` for verification.
 
 ## Verifying the tarball
 

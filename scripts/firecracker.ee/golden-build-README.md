@@ -15,6 +15,7 @@ Scripts to build the Firecracker rootfs template and golden snapshot on a sandbo
 | `scripts/create-golden-snapshot.sh` | Build the golden snapshot (`snapshot_mem`, `snapshot_state`, `boot.json`) |
 | `scripts/setup-firecracker-e2e-vm.sh` | Full e2e VM bootstrap (for reference) |
 | `bin/sandbox-daemon` | Pre-built linux/amd64 sandbox daemon |
+| `bin/code-daemon` | Pre-built linux/amd64 code daemon |
 
 ## Usage on a runner host
 
