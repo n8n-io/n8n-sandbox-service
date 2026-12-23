@@ -10,7 +10,8 @@ import (
 	"log/slog"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib" // register the "pgx" driver
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/n8n-io/sandbox-service/internal/api/config"
 )
 
@@ -23,13 +24,22 @@ type PostgresStore struct {
 	lockDB *sql.DB
 }
 
+// openPostgres returns a pool that connects with cfg. It parses cfg for each
+// connection, so that a replaced TLS file is read.
+func openPostgres(cfg config.PostgresConfig) *sql.DB {
+	return stdlib.OpenDB(pgx.ConnConfig{}, stdlib.OptionBeforeConnect(func(_ context.Context, connConfig *pgx.ConnConfig) error {
+		parsed, err := cfg.ConnConfig()
+		if err != nil {
+			return err
+		}
+		*connConfig = *parsed
+		return nil
+	}))
+}
+
 // NewPostgres opens Postgres using cfg, runs schema migrations, and returns a ready store.
 func NewPostgres(cfg config.PostgresConfig) (*PostgresStore, error) {
-	db, err := sql.Open("pgx", cfg.DSN())
-	if err != nil {
-		return nil, fmt.Errorf("store: open postgres: %w", err)
-	}
-
+	db := openPostgres(cfg)
 	db.SetMaxOpenConns(25)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(30 * time.Minute)
@@ -102,11 +112,7 @@ func NewPostgres(cfg config.PostgresConfig) (*PostgresStore, error) {
 		}
 	}
 
-	lockDB, err := sql.Open("pgx", cfg.DSN())
-	if err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("store: open postgres lock pool: %w", err)
-	}
+	lockDB := openPostgres(cfg)
 	lockPoolSize := cfg.LockPoolSize
 	if lockPoolSize <= 0 {
 		lockPoolSize = config.SandboxLockPoolSize(0)

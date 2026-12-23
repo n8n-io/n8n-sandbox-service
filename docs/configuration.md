@@ -1,6 +1,6 @@
 # Configuration
 
-All services are configured via environment variables. In the variables the API, runner, daemon and code daemon binaries read, surrounding whitespace is ignored (except in `SANDBOX_API_POSTGRES_PASSWORD`), an empty value counts as unset, and a value that does not parse stops the service at startup. This does not cover the variables `scripts/start-runner.sh` reads. [limits.md](limits.md) lists the limits clients and operators run into.
+All services are configured via environment variables. In the variables the API, runner, daemon and code daemon binaries read, surrounding whitespace is ignored (in `SANDBOX_API_POSTGRES_PASSWORD`, only newlines at the end), an empty value counts as unset, and a value that does not parse stops the service at startup. This does not cover the variables `scripts/start-runner.sh` reads. [limits.md](limits.md) lists the limits clients and operators run into.
 
 ## Contents
 
@@ -75,7 +75,7 @@ All services are configured via environment variables. In the variables the API,
 
 **Heartbeat grace:** Runners stay registered while their gRPC stream is open and heartbeats are written to the store (Postgres) or in-memory registry (SQLite). Between heartbeats, the API still considers a runner usable for new placements only if its last heartbeat was within `SANDBOX_API_RUNNER_HEARTBEAT_GRACE`. After that window, the runner is skipped until the next heartbeat.
 
-**Multi-pod (Postgres):** Set `SANDBOX_API_STORE=postgres` and the `SANDBOX_API_POSTGRES_*` variables when running multiple API replicas. Sandbox metadata and runner heartbeats are shared in Postgres; the general and code idle sweepers each use a separate advisory lock so only one pod runs each kind of sweep at a time. New sandboxes are placed on the eligible runner with the lowest reported `capacity_used`. Disable `api.persistence` in Helm when using Postgres (state lives in the database, not local disk). Each replica opens up to 25 store connections plus `SANDBOX_API_IDLE_SWEEP_CONCURRENCY + 7` lock connections (15 by default); size Postgres `max_connections` for every replica and other clients.
+**Multi-pod (Postgres):** Set `SANDBOX_API_STORE=postgres` and the `SANDBOX_API_POSTGRES_*` variables when running multiple API replicas. Do not quote or escape these values. Sandbox metadata and runner heartbeats are shared in Postgres; the general and code idle sweepers each use a separate advisory lock so only one pod runs each kind of sweep at a time. New sandboxes are placed on the eligible runner with the lowest reported `capacity_used`. Disable `api.persistence` in Helm when using Postgres (state lives in the database, not local disk). Each replica opens up to 25 store connections plus `SANDBOX_API_IDLE_SWEEP_CONCURRENCY + 7` lock connections (15 by default); size Postgres `max_connections` for every replica and other clients.
 
 The idle sweeper waits `SANDBOX_API_ORPHAN_REAP_BUFFER` (default `5m`) after a runner's last heartbeat before removing its orphaned sandbox rows from the API store (sandboxes that are already idle stop/delete candidates). With SQLite, this is based on observing the runner stream close; with Postgres, it is based on `last_seen` in the shared registry.
 
