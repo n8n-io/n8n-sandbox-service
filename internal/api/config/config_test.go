@@ -735,7 +735,7 @@ func TestLoadAPIPostgresStoreRequiresFields(t *testing.T) {
 
 	t.Setenv("SANDBOX_API_POSTGRES_HOST", "db.example.com")
 	t.Setenv("SANDBOX_API_POSTGRES_USER", "sandbox")
-	t.Setenv("SANDBOX_API_POSTGRES_PASSWORD", "secret")
+	t.Setenv("SANDBOX_API_POSTGRES_PASSWORD", " two\nlines \r\n")
 	t.Setenv("SANDBOX_API_POSTGRES_DB", "sandbox")
 
 	cfg, err := LoadAPI()
@@ -747,6 +747,62 @@ func TestLoadAPIPostgresStoreRequiresFields(t *testing.T) {
 	}
 	if cfg.Postgres.Host != "db.example.com" || cfg.Postgres.Database != "sandbox" {
 		t.Fatalf("unexpected postgres config: %+v", cfg.Postgres)
+	}
+	// Only the newline at the end goes.
+	if want := " two\nlines "; cfg.Postgres.Password != want {
+		t.Fatalf("Password = %q, want %q", cfg.Postgres.Password, want)
+	}
+}
+
+func TestPostgresConnConfigKeepsValues(t *testing.T) {
+	// pgx reads these too. It ignores an empty value.
+	for _, name := range []string{"PGAPPNAME", "PGOPTIONS", "PGTZ", "PGSERVICE", "PGSSLROOTCERT"} {
+		t.Setenv(name, "")
+	}
+	// An sslmode that holds a second setting stays one invalid value.
+	twoSettings := PostgresConfig{Host: "db.example.com", Port: 6543, User: "sandbox", Database: "sandbox", SSLMode: "require options=x"}
+	if _, err := twoSettings.ConnConfig(); err == nil {
+		t.Errorf("ConnConfig accepted sslmode %q", twoSettings.SSLMode)
+	}
+	for _, testCase := range []struct{ name, value string }{
+		{"space", "two words"},
+		{"single quote", "it's"},
+		{"wrapped in quotes", "'quoted'"},
+		{"quote then space", "a' b"},
+		{"backslash", `back\slash`},
+		{"backslash then quote", `a\'b`},
+		{"trailing backslash", `trailing\`},
+		{"leading and trailing spaces", "  padded  "},
+		{"trailing newline", "line\n"},
+		{"empty", ""},
+		{"looks like a setting", "x sslmode=disable"},
+		{"looks like two settings", `x sslmode=disable options=\`},
+		{"non-ASCII", "pässwörd 密码"},
+		{"URL characters", "a@b:c/d?e#f%41"},
+		{"Unix socket directory", "/tmp/socket dir's"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			want := PostgresConfig{Host: "db.example.com", Port: 6543, User: "sandbox", Password: testCase.value, Database: testCase.value, SSLMode: "require"}
+			// LoadAPI refuses an empty host and user, and pgx has defaults for them.
+			if testCase.value != "" {
+				want.Host, want.User = testCase.value, testCase.value
+			}
+			connConfig, err := want.ConnConfig()
+			if err != nil {
+				t.Fatalf("ConnConfig: %v", err)
+			}
+			got := PostgresConfig{Host: connConfig.Host, Port: int(connConfig.Port), User: connConfig.User, Password: connConfig.Password, Database: connConfig.Database, SSLMode: want.SSLMode}
+			if got != want {
+				t.Errorf("got %#v, want %#v", got, want)
+			}
+			// sslmode=require uses TLS, but not on a Unix socket.
+			if usesTLS := connConfig.TLSConfig != nil; usesTLS == strings.HasPrefix(want.Host, "/") {
+				t.Errorf("TLS = %v for host %q", usesTLS, want.Host)
+			}
+			if len(connConfig.RuntimeParams) != 0 {
+				t.Errorf("RuntimeParams = %q, want none", connConfig.RuntimeParams)
+			}
+		})
 	}
 }
 
