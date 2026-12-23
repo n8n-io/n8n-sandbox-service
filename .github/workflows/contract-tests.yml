@@ -49,7 +49,9 @@ jobs:
         env:
           PRIVILEGED: "1"
         run: |
-          bash scripts/run-locally.sh -d
+          # The API runs as UID 100, not the host user that creates the bind-mounted keys.
+          # Only the disposable CI leaf keys are shared; the CA key stays private.
+          WORLD_READABLE=1 bash scripts/run-locally.sh -d
           # up -d returns when runner-1 is healthy. runner-2 starts only then.
           for _ in $(seq 1 60); do
             status=$(docker inspect -f '{{.State.Health.Status}}' n8n-sandbox-service-runner-dind-local-2 || true)
