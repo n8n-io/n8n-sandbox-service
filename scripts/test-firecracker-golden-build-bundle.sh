@@ -77,7 +77,7 @@ for path in "${template_dir}/vmlinux" "${template_dir}/rootfs.ext4"; do
 	fi
 done
 
-# Every jail shares the kernel, so the jailer uid 1000 must not be able to write it.
+# Every jail shares the kernel, so only root may write it.
 kernel_perms="$(stat -c '%u:%g %a' "${template_dir}/vmlinux")"
 if [[ "$kernel_perms" != "0:0 444" ]]; then
 	echo "ERROR: template vmlinux must be root-owned with mode 0444; got ${kernel_perms}" >&2

@@ -27,9 +27,10 @@ VOLUME_DRIVES="${VOLUME_DRIVES:-8}"
 # later cold boot can reproduce this VM without guessing.
 KERNEL_JAIL_PATH="/vmlinux"
 ROOTFS_JAIL_PATH="/rootfs.ext4"
-# Jailer runs Firecracker as this user. Firecracker has no CAP_NET_ADMIN, so the
-# files and the TAP it opens must be open to the user.
-JAILER_UID=1000
+# Jailer runs Firecracker as this uid and gid, which no sandbox or volume build
+# gets (the runner gives those 70001 and up). Firecracker has no CAP_NET_ADMIN,
+# so the files and the TAP it opens must be open to the user.
+JAILER_ID=70000
 VM_ID="snapshot-$RANDOM-$$"
 NETNS="fc-snapshot-$$"
 JAIL_ROOT=""
@@ -151,7 +152,7 @@ ROOTFS_MOUNT=""
 echo "==> Preparing snapshot network namespace..."
 ip netns add "$NETNS"
 ip netns exec "$NETNS" ip link set lo up
-ip netns exec "$NETNS" ip tuntap add name "$HOST_TAP_DEVICE_NAME" mode tap user "$JAILER_UID"
+ip netns exec "$NETNS" ip tuntap add name "$HOST_TAP_DEVICE_NAME" mode tap user "$JAILER_ID"
 ip netns exec "$NETNS" ip addr add "$HOST_TAP_IP_CIDR" dev "$HOST_TAP_DEVICE_NAME"
 ip netns exec "$NETNS" ip link set "$HOST_TAP_DEVICE_NAME" up
 
@@ -163,10 +164,9 @@ JAIL_ROOT="${JAILER_BASE_DIR}/firecracker/${VM_ID}/root"
 mkdir -p "$OUT_DIR" "$JAIL_ROOT"
 rm -f "$SNAPSHOT_MEM" "$SNAPSHOT_STATE" "$BOOT_PARAMS" "$BOOT_PARAMS_TMP"
 touch "$SNAPSHOT_MEM" "$SNAPSHOT_STATE"
-# Jailer runs Firecracker as uid/gid 1000; virtio block needs RW on rootfs. The
-# kernel is only read, and the runner binds the same file into every jail, so it
-# keeps its owner and is bound read-only.
-chown "$JAILER_UID:1000" "$ROOTFS" "$SNAPSHOT_MEM" "$SNAPSHOT_STATE"
+# virtio block needs RW on rootfs. The kernel is only read, and the runner binds
+# the same file into every jail, so it keeps its owner and is bound read-only.
+chown "$JAILER_ID:$JAILER_ID" "$ROOTFS" "$SNAPSHOT_MEM" "$SNAPSHOT_STATE"
 touch "${JAIL_ROOT}/vmlinux" "${JAIL_ROOT}/rootfs.ext4" "${JAIL_ROOT}/snapshot_mem" "${JAIL_ROOT}/snapshot_state"
 mount --bind -o ro "$KERNEL" "${JAIL_ROOT}/vmlinux"
 mount --bind "$ROOTFS" "${JAIL_ROOT}/rootfs.ext4"
@@ -183,8 +183,8 @@ echo "==> Starting Firecracker for snapshot creation..."
 "$JAILER_BIN" \
 	--id "$VM_ID" \
 	--exec-file "$FIRECRACKER_BIN" \
-	--uid "$JAILER_UID" \
-	--gid 1000 \
+	--uid "$JAILER_ID" \
+	--gid "$JAILER_ID" \
 	--chroot-base-dir "$JAILER_BASE_DIR" \
 	--netns "/run/netns/${NETNS}" \
 	-- \
@@ -237,7 +237,9 @@ echo "==> Pausing VM and writing Firecracker snapshot..."
 api_patch "/vm" '{"state":"Paused"}'
 api_put "/snapshot/create" '{"snapshot_type":"Full","snapshot_path":"/snapshot_state","mem_file_path":"/snapshot_mem"}'
 
-chmod 0644 "$SNAPSHOT_MEM" "$SNAPSHOT_STATE"
+# Every sandbox is cloned from these three, so only root may write them.
+chown root:root "$ROOTFS" "$SNAPSHOT_MEM" "$SNAPSHOT_STATE"
+chmod 0644 "$ROOTFS" "$SNAPSHOT_MEM" "$SNAPSHOT_STATE"
 
 # Written last, so a sidecar is never left claiming a snapshot that failed to
 # build. The runner replays these values verbatim when it has to cold boot a

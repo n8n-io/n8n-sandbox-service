@@ -254,8 +254,8 @@ func TestBuildVolumeBootsTheBuilderAndDeliversTheImage(t *testing.T) {
 	for _, want := range [][]string{
 		{"--id", "volume-build"},
 		{"--netns", "/run/netns/fc-volume-build"},
-		{"--uid", "1000"},
-		{"--gid", "1000"},
+		{"--uid", "70001"},
+		{"--gid", "70001"},
 	} {
 		index := slices.Index(harness.jailerArgs, want[0])
 		if index < 0 || harness.jailerArgs[index+1] != want[1] {
@@ -286,9 +286,11 @@ func TestBuildVolumeKeepsFirecrackerFromWritingTheTarAndRootfs(t *testing.T) {
 	}
 	script := scripts[0]
 	for _, want := range []string{
-		"chown root:root " + quoted("rootfs.ext4") + " " + quoted("tar") + "\n",
-		"chmod 0444 " + quoted("rootfs.ext4") + " " + quoted("tar") + "\n",
-		"chmod 0660 " + quoted("image.ext4") + " " + quoted("status") + "\n",
+		"chown root:70001 " + quoted("rootfs.ext4") + " " + quoted("tar") + "\n",
+		"chmod 0440 " + quoted("rootfs.ext4") + " " + quoted("tar") + "\n",
+		"chown 70001:70001 " + quoted("image.ext4") + " " + quoted("status") + "\n",
+		"chmod 0600 " + quoted("image.ext4") + " " + quoted("status") + "\n",
+		"chmod 0700 '" + filepath.Dir(jail) + "'\n",
 		"mount --bind -o ro '/srv/firecracker/template/vmlinux' '" + jail + "/kernel'\n",
 		"mount --bind -o ro " + quoted("rootfs.ext4") + " '" + jail + "/rootfs.ext4'\n",
 		"mount --bind -o ro " + quoted("tar") + " '" + jail + "/tar'\n",

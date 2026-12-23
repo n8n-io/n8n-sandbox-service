@@ -101,7 +101,7 @@ func (r *Runtime) admitOnce(ctx context.Context) error {
 		return err
 	}
 	// Again after the snapshot build, which runs as root with the kernel in hand: a
-	// create script from an older bundle chowns it to the uid Firecracker runs as.
+	// create script from an older bundle chowns it to uid 1000.
 	if err := r.deps.checkTemplateKernel(templateKernelPath(r.config)); err != nil {
 		return err
 	}

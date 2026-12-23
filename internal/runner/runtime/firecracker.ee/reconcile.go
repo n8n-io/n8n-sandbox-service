@@ -18,6 +18,11 @@ import (
 // crash or restart. Sandboxes are not reattached; this matches Docker runner
 // reconcile semantics (runner down = sandboxes lost).
 func (r *Runtime) reconcileOnStartup(ctx context.Context) {
+	// First, so that removing files cannot use up the time: it kills the microVMs
+	// left running, and the slot wirer later removes their namespaces' names.
+	if err := r.reconcileNetworkNamespaces(ctx); err != nil {
+		slog.Warn("firecracker startup reconcile: network namespaces", "err", err)
+	}
 	if err := r.reconcileSandboxDataDirs(ctx); err != nil {
 		slog.Warn("firecracker startup reconcile: sandbox data dirs", "err", err)
 	}
@@ -27,9 +32,6 @@ func (r *Runtime) reconcileOnStartup(ctx context.Context) {
 	}
 	if err := r.reconcileJailerState(ctx); err != nil {
 		slog.Warn("firecracker startup reconcile: jailer state", "err", err)
-	}
-	if err := r.reconcileNetworkNamespaces(ctx); err != nil {
-		slog.Warn("firecracker startup reconcile: network namespaces", "err", err)
 	}
 }
 
@@ -80,8 +82,14 @@ func (r *Runtime) reconcileNetworkNamespaces(ctx context.Context) error {
 // left over from an earlier, larger slot count. Deleting a netns removes its
 // veth pair once nothing holds the namespace; the veth line catches a host end
 // whose namespace outlived `ip netns delete` because a process still held it.
+//
+// A crash can leave microVMs running under the ids that new ones get, so their
+// processes are killed first, while the namespaces still have names.
 func startupNetworkCleanupScript() string {
 	return "set -eu\n" +
+		"for name in $(ip netns list | awk '{print $1}' | grep '^fc-sb-' || true); do\n" +
+		"  ip netns pids \"$name\" | xargs -r kill -KILL || true\n" +
+		"done\n" +
 		"ip netns list | awk '{print $1}' | grep '^fc-sb-' | xargs -r -n1 ip netns delete 2>/dev/null || true\n" +
 		"ip -o link show | awk -F': ' '{print $2}' | cut -d@ -f1 | grep '^fc-veth-' | xargs -r -n1 ip link delete 2>/dev/null || true\n"
 }

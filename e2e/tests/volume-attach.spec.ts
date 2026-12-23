@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { test, expect } from '@playwright/test';
+import { firecrackerPid, jailerID, shellAs, vmID } from './firecracker-helpers';
 import { scrapeRunnerMetrics } from './helpers';
 import { parseGauge } from './metrics-helpers';
 import { FIRECRACKER_ONLY } from './tags';
@@ -18,7 +19,6 @@ import { FIRECRACKER_ONLY } from './tags';
 // with its registration identity like objects the API serves.
 
 const execFileAsync = promisify(execFile);
-const JAILER_ID = '1000';
 const PINNED = 'sandbox_volume_cache_pinned_entries';
 
 type Image = { path: string; sha256: string; size: number };
@@ -132,23 +132,6 @@ async function read(id: string, path: string): Promise<string> {
   return out.stdout;
 }
 
-function vmID(sandboxId: string): string {
-  return `sandbox-${createHash('sha256').update(sandboxId).digest('hex').slice(0, 12)}`;
-}
-
-function firecrackerPid(sandboxId: string): string {
-  const processes = run('pgrep', ['-x', 'firecracker', '-a']).output.split('\n');
-  const match = processes.find((line) => line.includes(vmID(sandboxId)));
-  if (!match) {
-    throw new Error(`no firecracker process for ${vmID(sandboxId)} among:\n${processes.join('\n')}`);
-  }
-  return match.split(' ')[0];
-}
-
-function asJailerUid(script: string): { status: number | null; output: string } {
-  return run('sudo', ['setpriv', `--reuid=${JAILER_ID}`, `--regid=${JAILER_ID}`, '--clear-groups', 'sh', '-c', script]);
-}
-
 function hostMounts(sandboxId: string): string[] {
   return readFileSync('/proc/self/mountinfo', 'utf8')
     .split('\n')
@@ -238,20 +221,22 @@ test.describe('Volumes attached on create', FIRECRACKER_ONLY, () => {
       const ran = await exec(id, '/mnt/data/bin/hello.sh');
       expect(ran.stdout.trim(), ran.stderr).toBe('volume-exec-ok');
 
-      // On the host, the jailed Firecracker can't write the image: uid 1000 is
+      // On the host, the jailed Firecracker can't write the image: its user is
       // refused by the file's mode, root by the read-only bind; and the drive
       // path is a mount point it can't replace.
-      const image = `/proc/${firecrackerPid(id)}/root/vol0.img`;
-      expect(asJailerUid(`head -c 2048 ${image} | wc -c`).output).toBe('2048');
-      const jailerWrite = asJailerUid(`: >> ${image}`);
+      const pid = firecrackerPid(id);
+      const user = jailerID(pid);
+      const image = `/proc/${pid}/root/vol0.img`;
+      expect(shellAs(user, `head -c 2048 ${image} | wc -c`).output).toBe('2048');
+      const jailerWrite = shellAs(user, `: >> ${image}`);
       expect(jailerWrite.status, jailerWrite.output).not.toBe(0);
       expect(jailerWrite.output).toContain('Permission denied');
       const rootWrite = run('sudo', ['sh', '-c', `: >> ${image}`]);
       expect(rootWrite.status, rootWrite.output).not.toBe(0);
       expect(rootWrite.output).toContain('Read-only file system');
-      const planted = asJailerUid(`: > ${image}.new`);
+      const planted = shellAs(user, `: > ${image}.new`);
       expect(planted.status, planted.output).toBe(0);
-      const replace = asJailerUid(`mv -f ${image}.new ${image}`);
+      const replace = shellAs(user, `mv -f ${image}.new ${image}`);
       expect(replace.status, replace.output).not.toBe(0);
       expect(replace.output).toContain('Device or resource busy');
       expect(run('sudo', ['stat', '-c', '%u %a', '-L', image]).output).toBe('0 444');

@@ -55,8 +55,12 @@ func TestCloneRootfsCreatesParentDirectory(t *testing.T) {
 	if err := cloneRootfs(context.Background(), templatePath, destPath); err != nil {
 		t.Fatalf("cloneRootfs() failed: %v", err)
 	}
-	if _, err := os.Stat(filepath.Dir(destPath)); err != nil {
+	info, err := os.Stat(filepath.Dir(destPath))
+	if err != nil {
 		t.Fatalf("parent dir missing: %v", err)
+	}
+	if info.Mode().Perm() != 0o700 {
+		t.Errorf("sandbox data dir mode = %o, want 700", info.Mode().Perm())
 	}
 }
 

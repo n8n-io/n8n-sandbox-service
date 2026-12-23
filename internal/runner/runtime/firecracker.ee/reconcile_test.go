@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/n8n-io/sandbox-service/internal/shellquote"
 )
 
 func TestStartupNetworkCleanupScript(t *testing.T) {
@@ -16,6 +18,59 @@ func TestStartupNetworkCleanupScript(t *testing.T) {
 	}
 	if !strings.Contains(script, "grep '^fc-veth-' | xargs -r -n1 ip link delete") {
 		t.Fatalf("script = %q, want host veth cleanup", script)
+	}
+}
+
+// Runs the two scripts that delete microVM namespaces at startup, with their host
+// commands stubbed. A microVM left running has to be killed while its namespace
+// still has a name, or it keeps an id that a new one gets.
+func TestStartupKillsLeftoverMicroVMsBeforeDeletingTheirNamespaces(t *testing.T) {
+	dir := t.TempDir()
+	callsPath := filepath.Join(dir, "calls")
+	record := "#!/bin/sh\necho \"${0##*/} $*\" >>" + shellquote.Quote(callsPath) + "\n"
+	// The pids are above any the kernel gives out, so a kill that misses the stub
+	// finds nothing.
+	stubs := map[string]string{
+		"ip": record + `case "$*" in
+"netns list") printf 'fc-sb-0 (id: 0)\nfc-sb-1\nunrelated\n' ;;
+"netns pids fc-sb-0") echo 99999901 ;;
+"netns pids fc-volume-build") echo 99999902 ;;
+esac
+`,
+		"kill":   record,
+		"umount": record,
+	}
+	for name, content := range stubs {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rt := testRuntimeT(t, 1)
+	rt.config.JailerBaseDir = dir
+
+	for _, script := range []string{volumeBuildCleanupScript(rt.volumeBuildFiles()), startupNetworkCleanupScript()} {
+		command := exec.CommandContext(t.Context(), "/bin/sh", "-c", script)
+		command.Env = []string{"PATH=" + dir + ":/usr/bin:/bin"}
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("script failed: %v\n%s\n%s", err, output, script)
+		}
+	}
+
+	calls, err := os.ReadFile(callsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, order := range []struct{ kill, delete string }{
+		{"kill -KILL 99999901\n", "ip netns delete fc-sb-0\n"},
+		{"kill -KILL 99999902\n", "ip netns delete fc-volume-build\n"},
+	} {
+		killedAt, deletedAt := strings.Index(string(calls), order.kill), strings.Index(string(calls), order.delete)
+		if killedAt < 0 || deletedAt < killedAt {
+			t.Errorf("want %q before %q, got calls:\n%s", order.kill, order.delete, calls)
+		}
+	}
+	if strings.Contains(string(calls), "pids unrelated") {
+		t.Errorf("a namespace that is not the runner's was searched:\n%s", calls)
 	}
 }
 
@@ -85,10 +140,11 @@ func TestReconcileOnStartupRemovesOrphanSandboxDirs(t *testing.T) {
 
 	rt := newTestRuntime(4)
 	rt.runnerConfig.DataDir = dataDir
-	var netnsScript string
+	var killedBeforeTheFiles bool
 	rt.deps.run = func(_ context.Context, name string, args ...string) error {
-		if len(args) >= 3 && args[1] == "-c" && strings.Contains(args[2], "ip netns") {
-			netnsScript = args[2]
+		if len(args) >= 3 && args[1] == "-c" && strings.Contains(args[2], "grep '^fc-sb-'") {
+			_, err := os.Stat(leftover)
+			killedBeforeTheFiles = err == nil
 		}
 		return nil
 	}
@@ -99,8 +155,8 @@ func TestReconcileOnStartupRemovesOrphanSandboxDirs(t *testing.T) {
 	if _, err := os.Stat(leftover); !os.IsNotExist(err) {
 		t.Fatalf("orphan sandbox dir still exists after reconcile: %v", err)
 	}
-	if netnsScript == "" {
-		t.Fatal("expected network cleanup script to run")
+	if !killedBeforeTheFiles {
+		t.Fatal("want the slot network cleanup, which kills leftover microVMs, to run before files are removed")
 	}
 }
 

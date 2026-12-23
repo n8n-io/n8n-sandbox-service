@@ -45,6 +45,7 @@ RUN apt-get update \
         e2fsprogs \
         iproute2 \
         iptables \
+        procps \
         sudo \
         tini \
         util-linux \

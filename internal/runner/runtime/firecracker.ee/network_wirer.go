@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 
 	fcnetwork "github.com/n8n-io/sandbox-service/internal/runner/runtime/firecracker.ee/network"
 )
@@ -14,13 +15,14 @@ import (
 // The slot wirer moves the per-slot network build off the create and wake path.
 //
 // Nothing in SetupScript is specific to the sandbox that will use the slot: the
-// TAP name and address, the guest IP, the uplink subnet and the egress rules all
-// derive from runner config or the slot index. So a slot's namespace can be built
-// before any sandbox is assigned to it. wireSlots builds every free slot at
-// startup and rebuilds a slot after each release; setupNetwork, which activation
-// still calls, finds the slot wired and skips the build. The one sandbox-specific
-// rule, the egress "none" DROP, is added by activation on top of the built
-// namespace and deleted with it, so the pool only holds the default policy.
+// TAP name, owner and address, the guest IP, the uplink subnet and the egress
+// rules all derive from runner config or the slot index. So a slot's namespace
+// can be built before any sandbox is assigned to it. wireSlots builds every free
+// slot at startup and rebuilds a slot after each release; setupNetwork, which
+// activation still calls, finds the slot wired and skips the build. The one
+// sandbox-specific rule, the egress "none" DROP, is added by activation on top
+// of the built namespace and deleted with it, so the pool only holds the default
+// policy.
 //
 // Every sandbox still gets a fresh namespace: teardown deletes the slot's netns
 // and veth as before and marks the slot unwired, and the wirer rebuilds it from
@@ -48,7 +50,7 @@ func (r *Runtime) setupNetwork(ctx context.Context, slot int, blockEgress bool) 
 		if err := r.ensureHostNATReady(ctx); err != nil {
 			return fmt.Errorf("host NAT not configured: %w", err)
 		}
-		script := fcnetwork.SetupScript(slot, r.config.HostTapDeviceName, r.config.HostTapIPCIDR, jailerUID)
+		script := fcnetwork.SetupScript(slot, r.config.HostTapDeviceName, r.config.HostTapIPCIDR, strconv.Itoa(slotJailerID(slot)))
 		if err := r.deps.run(ctx, "sudo", "/bin/sh", "-c", script); err != nil {
 			return err
 		}
