@@ -271,9 +271,9 @@ func TestConnectStoresCordon(t *testing.T) {
 		if !ok || run.Cordoned != cordoned {
 			t.Fatalf("after heartbeat cordoned=%v: registry has %+v", cordoned, run)
 		}
-		_, err := reg.PickLowestUsed()
+		_, err := reg.PickWeightedByFreeSlots()
 		if cordoned != errors.Is(err, registry.ErrNoRunners) {
-			t.Fatalf("after heartbeat cordoned=%v: PickLowestUsed() error = %v", cordoned, err)
+			t.Fatalf("after heartbeat cordoned=%v: PickWeightedByFreeSlots() error = %v", cordoned, err)
 		}
 	}
 }

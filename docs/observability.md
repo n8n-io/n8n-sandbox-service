@@ -261,6 +261,18 @@ also stops it recording its own scrapes as `route="/metrics"`.
 
 Full list in [configuration.md](configuration.md#metrics).
 
+### Placement spread
+
+How evenly successful creates fall on the runners, from the runner metrics: `1`
+is even. It is also above `1` when runners have different free slots, or one is
+cordoned or full. Read it while the number of runners is steady. A runner with
+no successful create since it started has no series, so it is not counted.
+
+```promql
+max(sum by (instance) (rate(sandbox_container_operations_total{role="runner",operation="create",result="success"}[5m])))
+  / avg(sum by (instance) (rate(sandbox_container_operations_total{role="runner",operation="create",result="success"}[5m])))
+```
+
 ### Code sandbox metrics
 
 Only API replicas that serve code sandboxes report these metrics. They aggregate

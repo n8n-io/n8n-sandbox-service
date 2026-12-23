@@ -4,10 +4,11 @@ package registry
 
 import (
 	"database/sql"
-	"errors"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -67,60 +68,55 @@ func testPostgresConfig(t *testing.T) config.PostgresConfig {
 	}
 }
 
-func TestPostgresRegistryPickLowestUsed(t *testing.T) {
-	reg, _ := openTestPostgresRegistry(t)
-
-	reg.Upsert("pg-test-high", "http://127.0.0.1:8080", "127.0.0.1:9091", true, false, 10, 8, 0)
-	reg.Upsert("pg-test-low", "http://127.0.0.1:8081", "127.0.0.1:9092", true, false, 10, 2, 0)
-
-	run, err := reg.PickLowestUsed()
-	if err != nil {
-		t.Fatalf("PickLowestUsed: %v", err)
-	}
-	if run.ID != "pg-test-low" {
-		t.Fatalf("got runner %q, want pg-test-low", run.ID)
-	}
+func TestPostgresRegistryPickWeightedByFreeSlots(t *testing.T) {
+	testPickWeightedByFreeSlots(t, "pg-test-", func(t *testing.T) (RunnerRegistry, func(id string)) {
+		reg, db := openTestPostgresRegistry(t)
+		return reg, func(id string) {
+			if _, err := db.Exec(`UPDATE runners SET last_seen = now() - interval '1 hour' WHERE id = $1`, id); err != nil {
+				t.Fatalf("age heartbeat: %v", err)
+			}
+		}
+	})
 }
 
-func TestPostgresRegistryPickLowestUsedSkipsExcluded(t *testing.T) {
+// A pick must not depend on row locks: other picks and heartbeats must not hide
+// a runner that has room.
+func TestPostgresRegistryConcurrentPicksFindTheRunner(t *testing.T) {
 	reg, _ := openTestPostgresRegistry(t)
-
-	reg.Upsert("pg-test-high", "http://127.0.0.1:8080", "127.0.0.1:9091", true, false, 10, 8, 0)
-	reg.Upsert("pg-test-low", "http://127.0.0.1:8081", "127.0.0.1:9092", true, false, 10, 2, 0)
-
-	run, err := reg.PickLowestUsed("pg-test-low")
-	if err != nil {
-		t.Fatalf("PickLowestUsed: %v", err)
+	heartbeat := func() {
+		reg.Upsert("pg-test-only", "http://127.0.0.1:8080", "127.0.0.1:9091", true, false, 100, 1, 0)
 	}
-	if run.ID != "pg-test-high" {
-		t.Fatalf("got runner %q, want pg-test-high", run.ID)
-	}
-	if _, err := reg.PickLowestUsed("pg-test-low", "pg-test-high"); !errors.Is(err, ErrNoRunners) {
-		t.Fatalf("PickLowestUsed(all) error = %v, want ErrNoRunners", err)
-	}
-}
+	heartbeat()
 
-func TestPostgresRegistryPickLowestUsedSkipsCordoned(t *testing.T) {
-	reg, _ := openTestPostgresRegistry(t)
-
-	reg.Upsert("pg-test-high", "http://127.0.0.1:8080", "127.0.0.1:9091", true, false, 10, 8, 0)
-	reg.Upsert("pg-test-low", "http://127.0.0.1:8081", "127.0.0.1:9092", true, true, 10, 2, 0)
-
-	run, err := reg.PickLowestUsed()
-	if err != nil {
-		t.Fatalf("PickLowestUsed: %v", err)
+	const pickers, picksPerPicker = 32, 20
+	var failedPicks atomic.Int64
+	var pickGroup, heartbeatGroup sync.WaitGroup
+	stopHeartbeats := make(chan struct{})
+	heartbeatGroup.Go(func() {
+		for {
+			select {
+			case <-stopHeartbeats:
+				return
+			default:
+				heartbeat()
+			}
+		}
+	})
+	for range pickers {
+		pickGroup.Go(func() {
+			for range picksPerPicker {
+				if _, err := reg.PickWeightedByFreeSlots(); err != nil {
+					failedPicks.Add(1)
+				}
+			}
+		})
 	}
-	if run.ID != "pg-test-high" {
-		t.Fatalf("got runner %q, want pg-test-high (pg-test-low is cordoned)", run.ID)
-	}
-	if got, ok := reg.Get("pg-test-low"); !ok || !got.Cordoned {
-		t.Fatalf("Get(pg-test-low) = %+v, want cordoned", got)
-	}
+	pickGroup.Wait()
+	close(stopHeartbeats)
+	heartbeatGroup.Wait()
 
-	reg.Upsert("pg-test-low", "http://127.0.0.1:8081", "127.0.0.1:9092", true, false, 10, 2, 0)
-	run, err = reg.PickLowestUsed()
-	if err != nil || run.ID != "pg-test-low" {
-		t.Fatalf("PickLowestUsed after uncordon = %v, %v; want pg-test-low", run, err)
+	if failed := failedPicks.Load(); failed > 0 {
+		t.Fatalf("%d of %d picks failed with room on the runner", failed, pickers*picksPerPicker)
 	}
 }
 

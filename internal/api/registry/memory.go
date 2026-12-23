@@ -190,24 +190,14 @@ func (r *MemoryRegistry) eligibleLocked(now time.Time) []*Runner {
 	return eligible
 }
 
-func (r *MemoryRegistry) PickLowestUsed(exclude ...string) (*Runner, error) {
+func (r *MemoryRegistry) PickWeightedByFreeSlots(exclude ...string) (*Runner, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	var best *Runner
-	for _, run := range r.eligibleLocked(time.Now()) {
-		if slices.Contains(exclude, run.ID) {
-			continue
-		}
-		if best == nil || run.CapacityUsed < best.CapacityUsed ||
-			(run.CapacityUsed == best.CapacityUsed && run.ID < best.ID) {
-			best = run
-		}
-	}
-	if best == nil {
-		return nil, ErrNoRunners
-	}
-	return best, nil
+	candidates := slices.DeleteFunc(r.eligibleLocked(time.Now()), func(run *Runner) bool {
+		return slices.Contains(exclude, run.ID)
+	})
+	return pickWeightedByFreeSlots(candidates)
 }
 
 // PickRoundRobin returns the next eligible runner in registration order.

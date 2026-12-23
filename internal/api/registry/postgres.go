@@ -158,17 +158,13 @@ func (r *PostgresRegistry) List() ([]Runner, error) {
 	return out, nil
 }
 
-func (r *PostgresRegistry) PickLowestUsed(exclude ...string) (*Runner, error) {
+// PickWeightedByFreeSlots takes no row lock: a lock would hide runners with
+// room from the picks and heartbeats that overlap this one.
+func (r *PostgresRegistry) PickWeightedByFreeSlots(exclude ...string) (*Runner, error) {
 	graceSec := int64(r.heartbeatGrace.Seconds())
 	// Never nil: pgx sends a nil slice as NULL, and NOT (id = ANY(NULL)) would
 	// exclude every runner.
 	excluded := append([]string{}, exclude...)
-
-	tx, err := r.db.Begin()
-	if err != nil {
-		return nil, fmt.Errorf("registry: begin tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
 
 	const query = `
 		SELECT id, http_base_url, control_grpc_addr, healthy, cordoned, cordoned_by, cordoned_at, capacity_total, capacity_used, capacity_stopped, last_seen
@@ -176,25 +172,27 @@ func (r *PostgresRegistry) PickLowestUsed(exclude ...string) (*Runner, error) {
 		WHERE healthy = true
 		  AND cordoned = false
 		  AND last_seen >= now() - ($1 * interval '1 second')
-		  AND (capacity_total = 0 OR capacity_used < capacity_total)
-		  AND NOT (id = ANY($2))
-		ORDER BY capacity_used ASC, id ASC
-		FOR UPDATE SKIP LOCKED
-		LIMIT 1`
+		  AND (capacity_total <= 0 OR capacity_used < capacity_total)
+		  AND NOT (id = ANY($2))`
 
-	row := tx.QueryRow(query, graceSec, excluded)
-	run, err := scanRunner(row)
+	rows, err := r.db.Query(query, graceSec, excluded)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNoRunners
-		}
-		return nil, fmt.Errorf("registry: pick lowest used: %w", err)
+		return nil, fmt.Errorf("registry: pick runner: %w", err)
 	}
+	defer rows.Close()
 
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("registry: commit pick: %w", err)
+	var candidates []*Runner
+	for rows.Next() {
+		run, err := scanRunner(rows)
+		if err != nil {
+			return nil, fmt.Errorf("registry: scan runner: %w", err)
+		}
+		candidates = append(candidates, run)
 	}
-	return run, nil
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("registry: pick runner: %w", err)
+	}
+	return pickWeightedByFreeSlots(candidates)
 }
 
 type runnerScanner interface {

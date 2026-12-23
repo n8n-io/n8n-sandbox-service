@@ -11,6 +11,7 @@ import {
   waitRunnerHttpReady,
   getApiKey,
 } from './helpers';
+import { liveRunners } from './cordon-helpers';
 import { parseGauge } from './metrics-helpers';
 
 function sleep(ms: number): Promise<void> {
@@ -112,7 +113,7 @@ function runnerHostListsSandbox(runnerContainer: string, sandboxUUID: string): b
   }
 }
 
-/** PickLowestUsed needs an updated capacity_used heartbeat before the next create. */
+/** Placement is random, so this repeats the create until one lands on the live runner. */
 async function createSandboxOnLiveRunner(liveRunner: string, deadRunner: string): Promise<string> {
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
@@ -124,7 +125,6 @@ async function createSandboxOnLiveRunner(liveRunner: string, deadRunner: string)
         if (onLive && !onDead) return id;
         if (onDead && !onLive) {
           await deleteSandbox(id);
-          await sleep(2_000);
           break;
         }
         await sleep(500);
@@ -152,7 +152,7 @@ async function waitFirecrackerRunnerHostingFirstSandbox(
   throw new Error('could not detect which Firecracker runner hosts the first sandbox');
 }
 
-/** PickLowestUsed needs an updated capacity_used heartbeat before the next create. */
+/** Placement is random, so this repeats the create until one lands on the live runner. */
 async function createSandboxOnLiveFirecrackerRunner(
   addr1: string,
   addr2: string,
@@ -171,7 +171,6 @@ async function createSandboxOnLiveFirecrackerRunner(
         if (deadUsed === 1 && liveUsed === 1) return id;
         if (deadUsed >= 2 && liveUsed === 0) {
           await deleteSandbox(id);
-          await sleep(2_000);
           break;
         }
         await sleep(500);
@@ -224,7 +223,7 @@ test.describe('Runner failure resilience', () => {
       !dockerMode && !firecrackerMode,
       'needs two-runner harness (e2e/run-two-runners.sh or e2e/run-firecracker-two-runners-azure.sh)',
     );
-    test.setTimeout(150_000);
+    test.setTimeout(210_000);
 
     let stoppedRunner = '';
     let stoppedRunnerEnvFile = '';
@@ -294,6 +293,10 @@ test.describe('Runner failure resilience', () => {
       const good = await exec(id2, `printf '%s' alive`);
       expect(good.stdout.trim()).toBe('alive');
 
+      // On Postgres a stopped runner stays eligible for up to 45 s. The extra
+      // wait is because last_seen is in whole seconds.
+      await expect.poll(async () => (await liveRunners()).length, { timeout: 60_000 }).toBe(1);
+      await sleep(2_000);
       const id3 = await createSandbox();
       try {
         const r3 = await exec(id3, `printf '%s' new`);

@@ -210,7 +210,7 @@ If that ID still belongs to the caller and is within its idle-delete window, the
 
 Disconnecting before the response does not cancel a create a runner has accepted: if it succeeds, the sandbox is still created and tracked, and can be found by listing or by repeating the request with the same `id`. A disconnect after a runner refused it (below) ends the create with nothing created.
 
-The sandbox goes to the eligible runner with the lowest reported `capacity_used`. A full runner refuses before creating anything, and the API tries the next one: up to three runners, none started more than 5 seconds after the first. Any other runner error ends the create with `500`. When every runner tried refuses, the answer is:
+The sandbox goes to a random eligible runner, weighted by the free slots each runner last reported; a runner with no slot limit counts as one free slot. A runner that refuses for lack of capacity has created nothing, and the API tries another one: up to three runners, none started more than 5 seconds after the first. A Docker runner never refuses for lack of slots. Any other runner error ends the create with `500`. When every runner tried refuses, the answer is:
 
 ```
 HTTP/1.1 503 Service Unavailable
