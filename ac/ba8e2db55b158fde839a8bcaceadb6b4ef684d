@@ -1,0 +1,20 @@
+.github/workflows/ci.yml
+  h_8fb27e0cdf6d1e 189-194,258
+.github/workflows/contract-tests.yml
+  h_8fb27e0cdf6d1e 10-15,55,79-113
+contract-tests/README.md
+  h_8fb27e0cdf6d1e 14-19
+docs/development.md
+  h_8fb27e0cdf6d1e 95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "acba8e2db55b158fde839a8bcaceadb6b4ef684d",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
