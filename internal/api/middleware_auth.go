@@ -158,7 +158,7 @@ func AuthMiddleware(adminKeys, provisionerKeys, scalerKeys, volumePublisherKeys 
 				return lookupTenantKey(keyStore, key, keyHash)
 			})
 			if err != nil {
-				writeError(writer, http.StatusInternalServerError, "auth lookup failed")
+				writeInternalError(writer, request, http.StatusInternalServerError, "auth lookup failed", err)
 				return
 			}
 			if tenantID != "" {

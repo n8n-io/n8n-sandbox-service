@@ -62,7 +62,7 @@ Build in this order. After step 5, an adapter whose stop deletes the sandbox is 
   | `NOT_FOUND` from `GetSandbox`, `StopSandbox` or `StartSandbox` | The sandbox is gone: the runner forgets it. |
   | Anything else, for example `INVALID_ARGUMENT` | Final. A failed create is followed by `DeleteSandbox`, so it must succeed for an ID that was never created. |
 
-  `VOLUMES_MISSING` is for volumes, which the runner does not send. Keep tokens out of error messages: the runner logs them, and the API returns some.
+  `VOLUMES_MISSING` is for volumes, which the runner does not send. Keep tokens out of error messages: the service logs them.
 - **A runner restart deletes its sandboxes.** The runner keeps no record of them. At start, and at shutdown, it lists the sandboxes with its `runner_id` label and deletes them. So `SANDBOX_RUNNER_ID` must be stable across restarts, and unique per runner: two runners with one ID delete each other's sandboxes, and a changed ID leaves the old sandboxes for nobody to delete.
 
 ## Connect the runner

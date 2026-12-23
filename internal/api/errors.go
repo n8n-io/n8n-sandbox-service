@@ -4,7 +4,9 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -46,6 +48,18 @@ func writeErrorReason(writer http.ResponseWriter, code int, msg, reason string) 
 	if err := json.NewEncoder(writer).Encode(APIError{Error: sanitized, Code: code, Reason: reason}); err != nil {
 		slog.Warn("write error response", "err", err)
 	}
+}
+
+// writeInternalError answers a failed operation with message, a fixed text that
+// says what failed. The text of err can hold internal details, so only the log
+// gets it. A client that has gone is not a failure of the service.
+func writeInternalError(writer http.ResponseWriter, request *http.Request, code int, message string, err error, logAttrs ...any) {
+	level := slog.LevelError
+	if errors.Is(request.Context().Err(), context.Canceled) {
+		level = slog.LevelInfo
+	}
+	slog.Log(request.Context(), level, message, append([]any{"error", err}, logAttrs...)...)
+	writeError(writer, code, message)
 }
 
 func writeJSON(writer http.ResponseWriter, code int, value any) {

@@ -447,7 +447,6 @@ func (r *Runtime) DaemonURL(ctx context.Context, sandboxID string) (string, erro
 		return "", err
 	}
 	if err != nil {
-		slog.WarnContext(ctx, "remote runtime: get sandbox for a request failed", "sandbox_id", sandboxID, "error", err)
 		// The sentinel stands for "the adapter cannot be reached": the proxy answers
 		// 503 and the client retries, and the adapter's address and error text stay
 		// out of the response.

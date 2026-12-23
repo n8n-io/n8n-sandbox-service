@@ -46,6 +46,8 @@ log events. See [observability.md](observability.md).
 
 `reason` is a stable machine-readable string and is present on some errors only. A body that the runner writes and the API passes on, such as a [per-sandbox `429`](#http-429--too-many-requests-in-progress), has `error` and `reason` but no `code`.
 
+When the service fails to do an operation, `error` is a short fixed message and the cause is in the service logs. File routes can still answer with an error from the sandbox's own file system.
+
 ### HTTP 503 (transient) vs 502 (not retryable)
 
 The API and runner use two buckets so clients (including the SDK) can decide **when to retry the same request** vs **when to change strategy** (e.g. create a new sandbox, fix routing, surface an error to the user).
