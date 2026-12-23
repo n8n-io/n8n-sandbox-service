@@ -1,9 +1,11 @@
 {
   "name": "@n8n/sandbox-contract-tests",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Reusable Vitest contracts for the sandbox Task API",
   "type": "module",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "exports": {
     "./v1": {
       "types": "./dist/v1.d.ts",
