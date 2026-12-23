@@ -372,9 +372,11 @@ and the jailer arguments in
 [internal/runner/runtime/firecracker.ee/runtime.go](../internal/runner/runtime/firecracker.ee/runtime.go).
 
 The runner reaches each sandbox's daemon through a proxy on a loopback port of
-its host. Before a proxy listens, the runner adds an `iptables` `OUTPUT` rule
-(`ip6tables` for `::1`) that lets only the runner's user connect to these ports.
-If the rule can't be set, the sandbox is not started.
+its host. Before a proxy listens, the runner writes an `iptables` rule that lets
+only the runner's user connect to these ports. The rule is in the runner's own
+chain, `FC-PROXY-PORTS`, which `OUTPUT` jumps to. When the port range changes,
+the runner replaces the chain as a whole, so no rule stays for the old range. If
+the rule can't be set, the sandbox is not started.
 
 Jailer runs each microVM under its own uid and gid: a sandbox under 70002 plus
 its network slot, the golden snapshot build under 70000 and the volume builder
