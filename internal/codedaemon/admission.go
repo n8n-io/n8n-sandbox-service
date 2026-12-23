@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/n8n-io/sandbox-service/internal/codetask"
+	"github.com/n8n-io/sandbox-service/internal/httperror"
 )
 
 const maxSpecBytes = 1 << 10 // 1 KiB
@@ -42,17 +43,17 @@ func (d *Daemon) admit(writer http.ResponseWriter, request *http.Request) (*admi
 	}
 	mr, err := request.MultipartReader()
 	if err != nil {
-		rejectAdmission(writer, request, "expected multipart/form-data", http.StatusBadRequest)
+		rejectAdmission(writer, request, http.StatusBadRequest, "invalid", "expected multipart/form-data")
 		return nil, nil
 	}
 	part, err := mr.NextPart()
 	if err != nil || part.FormName() != "spec" {
-		rejectAdmission(writer, request, "first part must be spec", http.StatusBadRequest)
+		rejectAdmission(writer, request, http.StatusBadRequest, "invalid", "first part must be spec")
 		return nil, nil
 	}
 	spec, err := readTaskSpec(part)
 	if err != nil {
-		rejectAdmission(writer, request, "invalid task spec", http.StatusBadRequest)
+		rejectAdmission(writer, request, http.StatusBadRequest, "invalid", "invalid task spec")
 		return nil, nil
 	}
 	admitted, err := d.tasks.reserve(spec)
@@ -108,9 +109,9 @@ func validateTaskSpec(spec taskSpec) error {
 }
 
 // rejectAdmission writes the error without waiting for an unfinished HTTP/1 upload.
-func rejectAdmission(writer http.ResponseWriter, request *http.Request, message string, status int) {
+func rejectAdmission(writer http.ResponseWriter, request *http.Request, status int, reason, message string) {
 	stopUnreadUpload(writer, request)
-	http.Error(writer, message, status)
+	writeTaskRejection(writer, status, reason, message)
 }
 
 func stopUnreadUpload(writer http.ResponseWriter, request *http.Request) {
@@ -127,8 +128,8 @@ func stopUnreadUpload(writer http.ResponseWriter, request *http.Request) {
 
 // writeTaskRejection sends a JSON error before the stream so the client gets
 // an HTTP error status instead of a terminal event in a successful response.
-func writeTaskRejection(writer http.ResponseWriter, status int, code, message string) {
+func writeTaskRejection(writer http.ResponseWriter, status int, reason, message string) {
 	writer.Header().Set("Content-Type", "application/json")
 	writer.WriteHeader(status)
-	_ = json.NewEncoder(writer).Encode(newTaskRejection(code, message))
+	_ = json.NewEncoder(writer).Encode(httperror.Body{Error: message, Code: status, Reason: reason})
 }

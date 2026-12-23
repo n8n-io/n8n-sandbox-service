@@ -3,6 +3,7 @@ package codedaemon
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -38,6 +39,21 @@ func taskRequest(t *testing.T, spec string, files map[string]string) *http.Reque
 	return request
 }
 
+func expectTaskRejection(t *testing.T, body io.Reader, status int, reason, message string) {
+	t.Helper()
+	var rejection struct {
+		Error  string `json:"error"`
+		Code   int    `json:"code"`
+		Reason string `json:"reason"`
+	}
+	if err := json.NewDecoder(body).Decode(&rejection); err != nil {
+		t.Fatal(err)
+	}
+	if rejection.Code != status || rejection.Reason != reason || rejection.Error != message {
+		t.Fatalf("unexpected task rejection: %+v", rejection)
+	}
+}
+
 func TestAdmissionAcceptsLongestTaskID(t *testing.T) {
 	daemon := New(Config{MaxConcurrency: 1})
 	request := taskRequest(t, `{"taskId":"`+strings.Repeat("x", 128)+`","timeoutMs":60000}`, nil)
@@ -62,6 +78,7 @@ func TestAdmissionRejectsInvalidSpec(t *testing.T) {
 			if _, mr := daemon.admit(recorder, taskRequest(t, spec, nil)); mr != nil || recorder.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
 			}
+			expectTaskRejection(t, recorder.Body, recorder.Code, "invalid", "invalid task spec")
 			if len(daemon.lanes) != 0 || len(daemon.tasks.tasksByID) != 0 {
 				t.Fatalf("rejected spec reserved %d lanes and %d task IDs", len(daemon.lanes), len(daemon.tasks.tasksByID))
 			}
@@ -86,6 +103,7 @@ func TestAdmissionRejectsBeforeReadingInputPart(t *testing.T) {
 	if _, mr := daemon.admit(recorder, request); mr != nil || recorder.Code != http.StatusTooManyRequests {
 		t.Fatalf("saturated admission status = %d", recorder.Code)
 	}
+	expectTaskRejection(t, recorder.Body, recorder.Code, "sandbox_full", "no free lane")
 	first.end()
 	request = taskRequest(t, `{"taskId":"second","timeoutMs":60000}`, nil)
 	second, mr := daemon.admit(httptest.NewRecorder(), request)
