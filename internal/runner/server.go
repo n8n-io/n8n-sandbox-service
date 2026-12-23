@@ -102,15 +102,19 @@ func writeError(writer http.ResponseWriter, status int, message string) {
 	writeJSON(writer, status, map[string]string{"error": message})
 }
 
+// failureLevel is level, or Info when the client has gone: that is not a failure
+// of the runner.
+func failureLevel(request *http.Request, level slog.Level) slog.Level {
+	if errors.Is(request.Context().Err(), context.Canceled) {
+		return slog.LevelInfo
+	}
+	return level
+}
+
 // writeInternalError answers a failed operation with message, a fixed text that
 // says what failed. The API relays the body to its client and the text of err
-// can hold internal details, so only the log gets it. A client that has gone is
-// not a failure of the runner.
+// can hold internal details, so only the log gets it.
 func writeInternalError(writer http.ResponseWriter, request *http.Request, status int, message string, err error) {
-	level := slog.LevelError
-	if errors.Is(request.Context().Err(), context.Canceled) {
-		level = slog.LevelInfo
-	}
-	slog.Log(request.Context(), level, message, "sandbox_id", request.PathValue("id"), "error", err)
+	slog.Log(request.Context(), failureLevel(request, slog.LevelError), message, "sandbox_id", request.PathValue("id"), "error", err)
 	writeError(writer, status, message)
 }

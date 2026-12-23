@@ -139,19 +139,31 @@ func TestProxyHidesRuntimeErrors(t *testing.T) {
 	}
 }
 
-func TestWriteInternalErrorLogLevel(t *testing.T) {
+func TestProxyFailureLogLevel(t *testing.T) {
 	gone, cancel := context.WithCancel(context.Background())
 	cancel()
-	for wantLevel, ctx := range map[string]context.Context{"ERROR": context.Background(), "INFO": gone} {
-		var buf bytes.Buffer
-		previous := slog.Default()
-		slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
-		t.Cleanup(func() { slog.SetDefault(previous) })
+	for name, tc := range map[string]struct {
+		ctx       context.Context
+		daemonErr error
+		wantLevel string
+	}{
+		"internal failure":              {context.Background(), errors.New("internal detail"), "ERROR"},
+		"internal failure, client gone": {gone, errors.New("internal detail"), "INFO"},
+		"no network":                    {context.Background(), runnerruntime.ErrSandboxNetworkUnavailable, "WARN"},
+		"no network, client gone":       {gone, runnerruntime.ErrSandboxNetworkUnavailable, "INFO"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
 
-		writeInternalError(httptest.NewRecorder(), proxyTestRequest().WithContext(ctx), http.StatusInternalServerError, "failed", errors.New("internal detail"))
+			ProxyHandler(&fakeRuntime{daemonErr: tc.daemonErr}, proxyTestConfig(), metrics.NewRunnerRecorder(false)).
+				ServeHTTP(httptest.NewRecorder(), proxyTestRequest().WithContext(tc.ctx))
 
-		if !strings.Contains(buf.String(), `"level":"`+wantLevel+`"`) {
-			t.Fatalf("log %q, want level %s", buf.String(), wantLevel)
-		}
+			if logged := buf.String(); strings.Count(logged, "\n") != 1 || !strings.Contains(logged, `"level":"`+tc.wantLevel+`"`) {
+				t.Fatalf("log %q, want one line at %s", logged, tc.wantLevel)
+			}
+		})
 	}
 }

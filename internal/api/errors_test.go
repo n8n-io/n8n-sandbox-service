@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -186,14 +187,12 @@ func TestRoutesHideRunnerErrors(t *testing.T) {
 	fake.failDeletes(status.Error(codes.Internal, detail))
 
 	for _, tc := range []struct {
-		method, path, want, detail string
-		code                       int
+		method, path, want string
+		code               int
 	}{
-		{method: http.MethodDelete, path: "/sandboxes/" + general.ID, code: http.StatusBadGateway, want: "failed to delete container", detail: detail},
-		{method: http.MethodDelete, path: "/code/sandboxes/" + codeID, code: http.StatusBadGateway, want: "failed to delete sandbox", detail: detail},
-		{method: http.MethodDelete, path: "/code/sandboxes/names/scope-1", code: http.StatusBadGateway, want: "failed to delete sandbox", detail: detail},
-		// No runner listens at the HTTP address of the sandbox.
-		{method: http.MethodGet, path: "/sandboxes/" + general.ID + "/files", code: http.StatusServiceUnavailable, want: "runner unavailable", detail: "127.0.0.1:9"},
+		{method: http.MethodDelete, path: "/sandboxes/" + general.ID, code: http.StatusBadGateway, want: "failed to delete container"},
+		{method: http.MethodDelete, path: "/code/sandboxes/" + codeID, code: http.StatusBadGateway, want: "failed to delete sandbox"},
+		{method: http.MethodDelete, path: "/code/sandboxes/names/scope-1", code: http.StatusBadGateway, want: "failed to delete sandbox"},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			logs := captureLogs(t)
@@ -203,7 +202,7 @@ func TestRoutesHideRunnerErrors(t *testing.T) {
 
 			router.ServeHTTP(rr, req)
 
-			assertErrorHidden(t, rr, logs(), tc.code, tc.want, tc.detail)
+			assertErrorHidden(t, rr, logs(), tc.code, tc.want, detail)
 		})
 	}
 
@@ -222,4 +221,23 @@ func TestRoutesHideRunnerErrors(t *testing.T) {
 
 		assertErrorHidden(t, rr, logs(), http.StatusBadGateway, "failed to delete idle sandbox", detail)
 	})
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (roundTrip roundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return roundTrip(request)
+}
+
+func TestRunnerProxyHidesConnectionError(t *testing.T) {
+	logs := captureLogs(t)
+	unreachable := roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("internal detail")
+	})
+	proxy := newRunnerReverseProxy(&url.URL{Scheme: "http", Host: "runner"}, "", unreachable, nil)
+	rr := httptest.NewRecorder()
+
+	LoggingMiddleware(proxy).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/files", nil))
+
+	assertErrorHidden(t, rr, logs(), http.StatusServiceUnavailable, "runner unavailable", "internal detail")
 }

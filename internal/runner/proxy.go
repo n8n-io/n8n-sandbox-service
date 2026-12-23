@@ -350,7 +350,7 @@ func resolveDaemonURL(writer http.ResponseWriter, request *http.Request, rt runn
 		} else if errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
 			writeError(writer, http.StatusBadGateway, runnerruntime.ErrSandboxNotRunning.Error())
 		} else if errors.Is(err, runnerruntime.ErrSandboxNetworkUnavailable) {
-			slog.WarnContext(request.Context(), "sandbox temporarily unavailable", "sandbox_id", id, "error", err)
+			slog.Log(request.Context(), failureLevel(request, slog.LevelWarn), "sandbox temporarily unavailable", "sandbox_id", id, "error", err)
 			writeError(writer, http.StatusServiceUnavailable, "sandbox temporarily unavailable")
 		} else {
 			writeInternalError(writer, request, http.StatusInternalServerError, "failed to find the sandbox daemon", err)
