@@ -2,7 +2,8 @@
 // objects sandboxes attach: ext4 images for Firecracker, tars for Docker. Each
 // object is downloaded once, verified against the size and sha256 the API
 // recorded, and kept while any sandbox on the runner holds it, running or
-// stopped. A tar is unpacked once and only its tree is kept.
+// stopped. A tar is unpacked once and only its tree is kept. OpenVolume
+// streams an object to a caller instead, and keeps nothing.
 //
 // Everything is owned by the runner (root in production), in a 0700
 // directory, so no other uid can write it or reach it by path: images mode

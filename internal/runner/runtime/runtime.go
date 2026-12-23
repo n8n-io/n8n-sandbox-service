@@ -195,6 +195,21 @@ type VolumeAttacher interface {
 	SetVolumeCache(cache VolumeCache)
 }
 
+// VolumeOpener streams the bytes of a volume's object from its URL.
+type VolumeOpener interface {
+	// OpenVolume returns exactly volume.Size bytes, in the order of the object.
+	// The reader returns an error at its end unless they have volume's size and
+	// sha256, so a caller trusts them only after io.EOF. ctx bounds the whole
+	// read, and Close ends it. No error holds volume.URL.
+	OpenVolume(ctx context.Context, volume Volume) (io.ReadCloser, error)
+}
+
+// VolumeStreamer is a runtime that sends the bytes of its volumes to the
+// platform behind it, instead of attaching them from the volume cache.
+type VolumeStreamer interface {
+	SetVolumeOpener(opener VolumeOpener)
+}
+
 // EndpointHeaderProvider is a runtime whose endpoint needs extra request
 // headers, for example a gateway in front of the daemon. The runner drops Host,
 // Content-Type, Content-Length, the hop-by-hop headers Connection, Keep-Alive,

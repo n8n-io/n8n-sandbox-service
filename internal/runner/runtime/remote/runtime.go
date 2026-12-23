@@ -87,6 +87,10 @@ type Runtime struct {
 	retryDelay    time.Duration
 	daemonClient  *http.Client
 
+	// volumeOpener reads the bytes of a volume to send to the adapter. Nothing
+	// calls it yet.
+	volumeOpener runnerruntime.VolumeOpener
+
 	readyCh chan struct{}
 	info    atomic.Pointer[pb.GetInfoResponse]
 
@@ -100,6 +104,7 @@ var (
 	_ runnerruntime.Runtime                 = (*Runtime)(nil)
 	_ runnerruntime.EndpointHeaderProvider  = (*Runtime)(nil)
 	_ runnerruntime.DaemonTransportProvider = (*Runtime)(nil)
+	_ runnerruntime.VolumeStreamer          = (*Runtime)(nil)
 )
 
 // New connects to the adapter. It does not call it: Prepare does.
@@ -141,6 +146,12 @@ func newRuntime(client pb.RemoteRuntimeClient, runnerCfg *config.Config, cfg Con
 		sandboxesByID: map[string]sandbox{},
 		creatingIDs:   map[string]struct{}{},
 	}
+}
+
+// SetVolumeOpener hands the runtime where its volumes come from. Call it before
+// Prepare.
+func (r *Runtime) SetVolumeOpener(opener runnerruntime.VolumeOpener) {
+	r.volumeOpener = opener
 }
 
 // Prepare asks the adapter what it can do, and deletes the sandboxes of an
