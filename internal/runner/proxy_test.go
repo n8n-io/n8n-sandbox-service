@@ -312,9 +312,12 @@ func TestDeleteTaskDoesNotWakeTheSandbox(t *testing.T) {
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404: %s", rr.Code, rr.Body.String())
 	}
-	var body struct{ Code, Message string }
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil || body.Code != "not_found" || body.Message != "task not running" {
-		t.Errorf("body = %s, want the not_found code and the task not running message", rr.Body.String())
+	var body struct {
+		Code          int
+		Error, Reason string
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil || body.Code != rr.Code || body.Reason != "not_found" || body.Error != "task not running" {
+		t.Errorf("body = %s, want the not_found reason and the task not running message", rr.Body.String())
 	}
 	if rr.Header().Get(sandboxproxy.SandboxGoneHeader) != "" {
 		t.Error("a stopped sandbox was reported gone")

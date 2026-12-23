@@ -7,6 +7,7 @@ package runner
 import (
 	"net/http"
 
+	"github.com/n8n-io/sandbox-service/internal/httperror"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 	"github.com/n8n-io/sandbox-service/internal/sandboxproxy"
 )
@@ -45,5 +46,7 @@ func writeExecutionGone(writer http.ResponseWriter) {
 // or a crash already ended the task, so there is nothing to cancel. This is
 // the daemon's answer for a task it does not run.
 func writeTaskNotRunning(writer http.ResponseWriter) {
-	writeJSON(writer, http.StatusNotFound, map[string]string{"code": "not_found", "message": "task not running"})
+	writeJSON(writer, http.StatusNotFound, httperror.Body{
+		Error: "task not running", Code: http.StatusNotFound, Reason: "not_found",
+	})
 }

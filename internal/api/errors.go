@@ -9,17 +9,15 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/n8n-io/sandbox-service/internal/httperror"
 )
 
 var sandboxPathRe = regexp.MustCompile(`/var/sandboxes/[0-9a-f-]+/(?:rootfs|merged|upper|work|socket)`)
 
 // APIError is the JSON body returned for error responses. Reason is set only
 // on errors a client has to tell apart from others with the same status.
-type APIError struct {
-	Error  string `json:"error"`
-	Code   int    `json:"code"`
-	Reason string `json:"reason,omitempty"`
-}
+type APIError = httperror.Body
 
 // sanitizeError strips internal filesystem paths from error messages so they
 // are not leaked to API callers.
