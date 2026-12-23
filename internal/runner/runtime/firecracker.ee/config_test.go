@@ -104,6 +104,19 @@ func TestLoadConfigRejectsSocketWaitIntervalOverflow(t *testing.T) {
 	}
 }
 
+func TestLoadConfigRequiresALoopbackProxyListenIP(t *testing.T) {
+	for _, invalid := range []string{"0.0.0.0", "::", "10.0.0.4", "localhost"} {
+		t.Setenv("SANDBOX_RUNNER_FIRECRACKER_PROXY_LISTEN_IP", invalid)
+		if _, err := LoadConfig(1); err == nil || !strings.Contains(err.Error(), "SANDBOX_RUNNER_FIRECRACKER_PROXY_LISTEN_IP") {
+			t.Errorf("LoadConfig() with %q = %v, want the variable refused", invalid, err)
+		}
+	}
+	t.Setenv("SANDBOX_RUNNER_FIRECRACKER_PROXY_LISTEN_IP", "::1")
+	if _, err := LoadConfig(1); err != nil {
+		t.Errorf("LoadConfig() with ::1 = %v", err)
+	}
+}
+
 func TestLoadConfigRejectsProxyRangeOverflow(t *testing.T) {
 	t.Setenv("SANDBOX_RUNNER_FIRECRACKER_PROXY_PORT_START", "65535")
 

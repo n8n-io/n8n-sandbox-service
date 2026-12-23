@@ -79,7 +79,7 @@ type Config struct {
 	// Parsed from SANDBOX_RUNNER_FIRECRACKER_DAEMON_PORT.
 	DaemonPort int
 
-	// ProxyListenIP is the host-side IP used for per-sandbox daemon proxies.
+	// ProxyListenIP is the loopback IP used for per-sandbox daemon proxies.
 	// Parsed from SANDBOX_RUNNER_FIRECRACKER_PROXY_LISTEN_IP.
 	ProxyListenIP string
 
@@ -231,8 +231,9 @@ func validateConfig(cfg Config) error {
 	if _, _, err := net.ParseCIDR(cfg.HostTapIPCIDR); err != nil {
 		return fmt.Errorf("SANDBOX_RUNNER_FIRECRACKER_HOST_TAP_IP_CIDR must be CIDR notation, got %q: %w", cfg.HostTapIPCIDR, err)
 	}
-	if net.ParseIP(cfg.ProxyListenIP) == nil {
-		return fmt.Errorf("SANDBOX_RUNNER_FIRECRACKER_PROXY_LISTEN_IP must be an IP address, got %q", cfg.ProxyListenIP)
+	// The rule that restricts the proxy ports covers local connections only.
+	if !net.ParseIP(cfg.ProxyListenIP).IsLoopback() {
+		return fmt.Errorf("SANDBOX_RUNNER_FIRECRACKER_PROXY_LISTEN_IP must be a loopback IP address, got %q", cfg.ProxyListenIP)
 	}
 	if cfg.DaemonPort <= 0 || cfg.DaemonPort > 65535 {
 		return fmt.Errorf("SANDBOX_RUNNER_FIRECRACKER_DAEMON_PORT must be between 1 and 65535, got %d", cfg.DaemonPort)

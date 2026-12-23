@@ -137,7 +137,8 @@ func TestBlockedEgressIsAppliedByActivationNotTheWirer(t *testing.T) {
 		t.Fatalf("CreateSandbox() on the unwired slot failed: %v", err)
 	}
 	log.mu.Lock()
-	tail := log.scripts[len(log.scripts)-2:]
+	// The proxy port rule follows both.
+	tail := log.scripts[len(log.scripts)-3 : len(log.scripts)-1]
 	log.mu.Unlock()
 	if !strings.Contains(tail[0], "ip netns add 'fc-sb-1'") || !strings.Contains(tail[1], "'fc-sb-1' iptables -w 5 -I FORWARD 1") {
 		t.Fatalf("blocked create on an unwired slot ran %q, want the build then the block", tail)

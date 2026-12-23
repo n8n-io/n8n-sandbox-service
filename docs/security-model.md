@@ -371,6 +371,11 @@ places it would be added are the `boot_args` in
 and the jailer arguments in
 [internal/runner/runtime/firecracker.ee/runtime.go](../internal/runner/runtime/firecracker.ee/runtime.go).
 
+The runner reaches each sandbox's daemon through a proxy on a loopback port of
+its host. Before a proxy listens, the runner adds an `iptables` `OUTPUT` rule
+(`ip6tables` for `::1`) that lets only the runner's user connect to these ports.
+If the rule can't be set, the sandbox is not started.
+
 Jailer runs each microVM under its own uid and gid: a sandbox under 70002 plus
 its network slot, the golden snapshot build under 70000 and the volume builder
 under 70001. Keep host accounts off 70000 to 86385. A sandbox's files are `0600`
@@ -770,6 +775,7 @@ The boundaries above are covered by tests rather than asserted on paper.
 | Shared volume images: built only from the stored, checked tar; stored under the size and sha256 the API computed; nothing kept after a failed build; only the runner's reason in an answer | [internal/api/volumes/build_test.go](../internal/api/volumes/build_test.go), [internal/api/handlers_volume_shared_test.go](../internal/api/handlers_volume_shared_test.go), [e2e/tests/sandbox-volumes.spec.ts](../e2e/tests/sandbox-volumes.spec.ts) |
 | Shared volume sweep: removes only failed and deleted versions, never a ready or publishing one | [internal/api/volumes/sweep_test.go](../internal/api/volumes/sweep_test.go), [internal/api/store/shared_volumes_test.go](../internal/api/store/shared_volumes_test.go) |
 | Unprivileged npm and PyPI installation, and the build toolchain | [e2e/tests/sandbox-packages.spec.ts](../e2e/tests/sandbox-packages.spec.ts) |
+| Firecracker proxy ports: only the runner's user connects | [internal/runner/runtime/firecracker.ee/network/proxy_access_test.go](../internal/runner/runtime/firecracker.ee/network/proxy_access_test.go), [internal/runner/runtime/firecracker.ee/runtime_test.go](../internal/runner/runtime/firecracker.ee/runtime_test.go), [e2e/tests/daemon-proxy-access.spec.ts](../e2e/tests/daemon-proxy-access.spec.ts) |
 | Blocked list and egress rule generation | [internal/runner/runtime/netpolicy/private_ranges_test.go](../internal/runner/runtime/netpolicy/private_ranges_test.go), [internal/runner/runtime/docker/netrules/netrules_test.go](../internal/runner/runtime/docker/netrules/netrules_test.go), [internal/runner/runtime/firecracker.ee/network/egress_test.go](../internal/runner/runtime/firecracker.ee/network/egress_test.go) |
 | Firecracker: creates refused below 5% free disk, no sandbox deleted to make room | [internal/runner/runtime/firecracker.ee/disk_test.go](../internal/runner/runtime/firecracker.ee/disk_test.go), [internal/runner/runtime/firecracker.ee/stop_wake_test.go](../internal/runner/runtime/firecracker.ee/stop_wake_test.go) |
 | Egress mode: API to runner to network and rules, refused when the runner does not confirm it | [internal/api/handlers_create_sandbox_test.go](../internal/api/handlers_create_sandbox_test.go), [internal/runner/grpc_control_test.go](../internal/runner/grpc_control_test.go), [internal/runner/runtime/docker/runtime_test.go](../internal/runner/runtime/docker/runtime_test.go), [internal/runner/runtime/firecracker.ee/network_wirer_test.go](../internal/runner/runtime/firecracker.ee/network_wirer_test.go) |

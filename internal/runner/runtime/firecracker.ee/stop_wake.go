@@ -272,6 +272,11 @@ func (r *Runtime) activateSandboxVM(ctx context.Context, state *sandboxState, ti
 	if err := timer.step(stepSetupNetwork, func() error { return r.setupNetwork(ctx, state.slot, state.blockEgress) }); err != nil {
 		return fmt.Errorf("setup firecracker network: %w", err)
 	}
+	// For the daemon proxy below, but before the guest starts: a failure then
+	// leaves a stopped sandbox restorable.
+	if err := r.restrictProxyPorts(ctx); err != nil {
+		return fmt.Errorf("restrict proxy ports: %w", err)
+	}
 	r.mu.Lock()
 	generation := state.generation
 	// Read up front: Shutdown can overwrite the claim while the guest starts.
