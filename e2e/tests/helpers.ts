@@ -181,10 +181,9 @@ export async function expectParallelCreatesStopAtQuota(
     expect(resp.status).toBe(200);
     return ((await resp.json()) as Array<{ id: string }>).map((s) => s.id).sort();
   };
-  // A 503 means nothing was created: no runner had room, or, with the Postgres
-  // registry, the pick skipped a runner row another pick held. Repeat those;
-  // they say nothing about the quota. Not a 500: a save-time refusal wrongly
-  // answered with 500 would pass on the retry, refused by the early check.
+  // A 503 means nothing was created: no runner had room. Repeat those; they say
+  // nothing about the quota. Not a 500: a save-time refusal wrongly answered
+  // with 500 would pass on the retry, refused by the early check.
   const create = async (baseUrl: string): Promise<Response> => {
     for (let attempt = 1; ; attempt++) {
       const resp = await fetch(`${baseUrl}/sandboxes`, {

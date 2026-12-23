@@ -27,24 +27,25 @@ test.describe('Placement retry across runners', FIRECRACKER_ONLY, () => {
       addrs.some((a) => !a) || capacities.some((c) => !c),
       'needs the two-runner harness (e2e/run-firecracker-two-runners-azure.sh)',
     );
-    test.setTimeout(300_000);
+    test.setTimeout(600_000);
 
     let retried = false;
-    for (let round = 1; round <= 3 && !retried; round++) {
+    // Six rounds all miss the refusal in about 0.04% of runs.
+    for (let round = 1; round <= 6 && !retried; round++) {
       expect(await settle(addrs), 'runners should start empty').toEqual([0, 0]);
 
-      // Both report the same load, so every pick in the burst goes to the same
-      // runner. It takes what it has room for and refuses the rest, which the API
+      // The burst fills both runners. Picks are random, so unless they split it
+      // exactly by capacity (27% of bursts with 4 + 4 slots), one runner gets
+      // more creates than it has slots. It refuses the rest, which the API
       // places on the other runner.
-      const n = Math.max(...capacities) + 1;
+      const n = capacities[0] + capacities[1];
       const before = await placements();
       const answers = await burst(n);
       const ids = createdIds(answers);
       try {
         expect(statuses(answers)).toEqual(Array(n).fill(201));
-        const active = addrs.map(activeOn);
-        // Nothing left behind by the refusals.
-        expect(active[0] + active[1]).toBe(n);
+        // Both runners end full, with nothing left behind by the refusals.
+        expect(addrs.map(activeOn)).toEqual(capacities);
 
         const delta = await placementsSince(before);
         expect(delta.first_choice + delta.retried).toBe(n);
@@ -52,10 +53,6 @@ test.describe('Placement retry across runners', FIRECRACKER_ONLY, () => {
         if (!retried) {
           continue;
         }
-        expect(
-          active.some((a, i) => a === capacities[i]),
-          `one runner should be full: active ${active}, capacities ${capacities}`,
-        ).toBe(true);
         const admin = adminClient();
         for (const id of ids) {
           expect(await execWithTransientRetry(id, 'echo placed', undefined, admin)).toHaveSucceeded();

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -22,9 +23,25 @@ import (
 // refusal is what a runner at capacity answers a create with.
 var refusal = runnerctl.CapacityRefusal("firecracker runner capacity exhausted")
 
+// idOrderRegistry picks by lowest ID instead of at random, so that a test knows
+// where each attempt goes. Every runner in it must be eligible.
+type idOrderRegistry struct{ registry.RunnerRegistry }
+
+func (reg idOrderRegistry) PickWeightedByFreeSlots(exclude ...string) (*registry.Runner, error) {
+	runners, err := reg.List()
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range runners {
+		if !slices.Contains(exclude, run.ID) {
+			return &run, nil
+		}
+	}
+	return nil, registry.ErrNoRunners
+}
+
 // newPlacementTestGateway serves the API against one runner per fake, named
-// runner-1, runner-2, ... and reporting equal load, so placement tries them in
-// that order.
+// runner-1, runner-2, ... Placement tries them in that order.
 func newPlacementTestGateway(t *testing.T, fakes ...*fakeSandboxControl) (http.Handler, store.SandboxStore, *metrics.APIRecorder) {
 	t.Helper()
 	sandboxStore := newSweepStore(t)
@@ -33,7 +50,7 @@ func newPlacementTestGateway(t *testing.T, fakes ...*fakeSandboxControl) (http.H
 	cfg.MaxFileBytes = 1024
 	cfg.DefaultMaxSandboxes = 50
 
-	reg := registry.New(45 * time.Second)
+	reg := idOrderRegistry{registry.New(45 * time.Second)}
 	for index, fake := range fakes {
 		reg.Upsert(fmt.Sprintf("runner-%d", index+1), "https://127.0.0.1:9", startFakeRunnerControl(t, fake), true, false, 10, 0, 0)
 	}
