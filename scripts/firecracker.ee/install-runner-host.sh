@@ -154,10 +154,16 @@ prepare_runtime_dirs() {
 		mount -t tmpfs -o "rw,nosuid,mode=0755,size=${JAILER_TMPFS_SIZE}" tmpfs /srv/jailer
 	fi
 	# Every sandbox is cloned from these. Earlier releases gave them to uid 1000.
-	# A new host has neither yet.
-	chown -R root:root /srv/firecracker/snapshots 2>/dev/null || true
-	chown root:root /srv/firecracker/template/rootfs.ext4 2>/dev/null || true
-	chmod 0644 /srv/firecracker/template/rootfs.ext4 2>/dev/null || true
+	# Keep this order: first the directories, then the files in them.
+	install -d -m 0755 -o root -g root /srv/firecracker/template /srv/firecracker/snapshots
+	chown -R root:root /srv/firecracker/snapshots
+	local rootfs=/srv/firecracker/template/rootfs.ext4
+	if [[ -L "$rootfs" ]]; then
+		echo "WARNING: ${rootfs} is a link; its owner and mode are not changed. Rebuild the template." >&2
+	elif [[ -f "$rootfs" ]]; then
+		chown root:root "$rootfs"
+		chmod 0644 "$rootfs"
+	fi
 }
 
 download_ci_assets() {
