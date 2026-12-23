@@ -103,7 +103,7 @@ test.describe('Slot packet delivery', FIRECRACKER_ONLY, () => {
 
       const daemon = await execWithTransientRetry(id, 'printf daemon-proxy-ok', { timeoutMs: 5_000 });
       expect(daemon, 'expected the runner daemon proxy to answer').toHaveSucceeded();
-      expect(daemon.stdout).toBe('daemon-proxy-ok');
+      expect(daemon.stdout.trim()).toBe('daemon-proxy-ok');
       const egress = await exec(
         id,
         `curl -fsSL -o /dev/null -w '%{http_code}' --max-time 15 https://example.com/`,
