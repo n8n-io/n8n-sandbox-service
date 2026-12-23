@@ -32,21 +32,14 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// Every microVM runs as its own user and group, with the same number for both,
-// so a process that escapes one can't reach another's files, processes or TAP.
-// Firecracker has no CAP_NET_ADMIN, so the files and the TAP it opens must be
-// open to that user.
-//
-// The ids are above the 16-bit ids, which hold host accounts, nobody and
-// systemd's service users, and below 100000, where the /etc/subuid ranges start.
-// systemd's ranges for containers start higher still.
+// Each microVM has its own uid and gid, so its files and TAP must be open to
+// them. The ids lie above host accounts and below the /etc/subuid ranges.
 const (
 	goldenSnapshotJailerID = 70000 // create-golden-snapshot.sh has its own copy
 	volumeBuildJailerID    = 70001
 	firstSlotJailerID      = 70002 // up to 86385 at fcnetwork.MaxSlots
 )
 
-// slotJailerID is the uid and gid of the microVM on a slot.
 func slotJailerID(slot int) int {
 	return firstSlotJailerID + slot
 }
@@ -856,13 +849,10 @@ func (s *sandboxState) daemonURLAddr() string {
 // until it is activated — a sandbox can be created from its snapshot and cold
 // booted later, on the same jail. It is bound read-only and left with the
 // template's own ownership and mode: Firecracker only reads it, and a bind mount
-// shares the inode, so chowning it would hand every other sandbox's kernel to
-// this sandbox's user. The mountpoint is created only when missing: a failed
+// shares the inode, so chowning it would hand every other sandbox's kernel to the
+// uid Firecracker runs as. The mountpoint is created only when missing: a failed
 // cleanup can leave the kernel mounted there, and touch fails on a read-only mount.
-//
-// The other files go to the user of the slot the sandbox is on now, whoever
-// owned them before. The jail directory is closed to other users because the
-// volume images bound in it are readable by all.
+// The jail directory is 0700: the volume images bound in it are readable by all.
 func (r *Runtime) prepareJail(ctx context.Context, state *sandboxState) error {
 	jailDir := filepath.Join(r.config.JailerBaseDir, "firecracker", state.vmID)
 	jailRoot := filepath.Join(jailDir, "root")
@@ -944,8 +934,8 @@ func (r *Runtime) waitForSocket(ctx context.Context, socketPath string) error {
 // rm cannot delete a live mountpoint, so one mount left behind fails the whole
 // cleanup, and a failed cleanup is what keeps a sandbox holding its slot.
 //
-// The sandbox's files go back to root first: the slot, and with it the slot's
-// user, goes to another sandbox. A file is missing after a failed create.
+// The files go back to root, as the slot's user goes to the next sandbox. One
+// may be missing after a failed create.
 func (r *Runtime) cleanupHost(ctx context.Context, state *sandboxState) error {
 	jailDir := filepath.Join(r.config.JailerBaseDir, "firecracker", state.vmID)
 	rootfsTarget := filepath.Join(jailDir, "root", strings.TrimPrefix(state.bootParams.RootfsDrivePath, "/"))

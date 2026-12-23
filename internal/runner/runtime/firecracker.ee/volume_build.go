@@ -421,13 +421,12 @@ func createSparseFile(path string, size int64) error {
 // namespace, after clearing what an earlier build left of them.
 //
 // The tar and the rootfs clone become root-owned and read-only before they are
-// bound, readable by the builder's group, so the builder can write neither
-// whatever a guest does to the VMM; the kernel is bound read-only too. chown
-// and chmod name the files in the build directory, never a bind target, and the
-// kernel is not touched: every sandbox shares it. The binds exist before jailer
-// starts, which is what makes it carry their read-only flag into the jail. The
-// output and status files go to the builder's user; the runner reads them as
-// root.
+// bound, so Firecracker's uid can write neither whatever a guest does to the
+// VMM; the kernel is bound read-only too. chown and chmod name the files in
+// the build directory, never a bind target, and the kernel is not touched:
+// every sandbox shares it. The binds exist before jailer starts, which is
+// what makes it carry their read-only flag into the jail. The output and
+// status files go to Firecracker's uid, and the runner reads them back as root.
 func volumeBuildJailScript(cfg Config, files volumeBuildFiles) string {
 	quote := shellquote.Quote
 	var script strings.Builder
@@ -452,9 +451,9 @@ func volumeBuildJailScript(cfg Config, files volumeBuildFiles) string {
 	return script.String()
 }
 
-// volumeBuildCleanupScript ends a builder that still runs and removes its jail
-// and network namespace. It is safe to repeat, and unmounts every bind first:
-// rm cannot delete a file something is mounted on.
+// volumeBuildCleanupScript removes the builder's jail and network namespace.
+// It is safe to repeat, and unmounts every bind first: rm cannot delete a
+// file something is mounted on.
 func volumeBuildCleanupScript(files volumeBuildFiles) string {
 	quote := shellquote.Quote
 	var script strings.Builder

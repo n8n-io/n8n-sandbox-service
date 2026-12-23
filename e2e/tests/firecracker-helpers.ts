@@ -1,4 +1,3 @@
-// Look at a sandbox's Firecracker process from the runner host.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -25,7 +24,7 @@ export function firecrackerPid(sandboxId: string): string {
   return match.split(' ')[0];
 }
 
-// The uid jailer gave a Firecracker process. Its gid is the same number.
+// The gid is the same number.
 export function jailerID(pid: string): string {
   const uid = /^Uid:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/status`, 'utf8'));
   if (!uid) {

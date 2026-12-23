@@ -18,8 +18,7 @@ import (
 // crash or restart. Sandboxes are not reattached; this matches Docker runner
 // reconcile semantics (runner down = sandboxes lost).
 func (r *Runtime) reconcileOnStartup(ctx context.Context) {
-	// First, so that removing files cannot use up the time: it kills the microVMs
-	// left running, and the slot wirer later removes their namespaces' names.
+	// First: it kills leftover microVMs, and removing files must not use up its time.
 	if err := r.reconcileNetworkNamespaces(ctx); err != nil {
 		slog.Warn("firecracker startup reconcile: network namespaces", "err", err)
 	}
@@ -82,9 +81,7 @@ func (r *Runtime) reconcileNetworkNamespaces(ctx context.Context) error {
 // left over from an earlier, larger slot count. Deleting a netns removes its
 // veth pair once nothing holds the namespace; the veth line catches a host end
 // whose namespace outlived `ip netns delete` because a process still held it.
-//
-// A crash can leave microVMs running under the ids that new ones get, so their
-// processes are killed first, while the namespaces still have names.
+// It first kills the microVMs a crash left running: new ones get the same ids.
 func startupNetworkCleanupScript() string {
 	return "set -eu\n" +
 		"for name in $(ip netns list | awk '{print $1}' | grep '^fc-sb-' || true); do\n" +

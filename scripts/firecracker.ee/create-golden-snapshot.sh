@@ -27,9 +27,8 @@ VOLUME_DRIVES="${VOLUME_DRIVES:-8}"
 # later cold boot can reproduce this VM without guessing.
 KERNEL_JAIL_PATH="/vmlinux"
 ROOTFS_JAIL_PATH="/rootfs.ext4"
-# Jailer runs Firecracker as this uid and gid, which no sandbox or volume build
-# gets (the runner gives those 70001 and up). Firecracker has no CAP_NET_ADMIN,
-# so the files and the TAP it opens must be open to the user.
+# Firecracker's uid and gid here. The runner gives sandboxes and volume builds
+# 70001 and up.
 JAILER_ID=70000
 VM_ID="snapshot-$RANDOM-$$"
 NETNS="fc-snapshot-$$"
