@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"os/exec"
 	"syscall"
 	"time"
@@ -60,14 +59,30 @@ func HandleExec(ctx context.Context, command string, env []string, workdir strin
 	// credential fallback keeps direct root-started guests safe too.
 	cmd.SysProcAttr = commandSysProcAttr()
 
-	stdoutPipe, err := cmd.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("stdout pipe: %w", err)
+	// Kill the entire process group when ctx is cancelled.
+	cmd.Cancel = func() error {
+		pgid := cmd.Process.Pid // Setpgid: true → pgid == pid
+		err := syscall.Kill(-pgid, syscall.SIGKILL)
+		if err != nil {
+			slog.Warn("kill process group", "pgid", pgid, "err", err)
+		}
+		if errors.Is(err, syscall.ESRCH) {
+			// The shell can still run outside the group. If Wait has reaped it,
+			// Kill returns os.ErrProcessDone, which Wait does not report.
+			return cmd.Process.Kill()
+		}
+		return err
 	}
-	stderrPipe, err := cmd.StderrPipe()
-	if err != nil {
-		return fmt.Errorf("stderr pipe: %w", err)
-	}
+
+	// When the shell exits or ctx ends, stdout/stderr get a brief window to
+	// drain. Then Wait closes the pipes, which background children would
+	// otherwise keep open indefinitely.
+	cmd.WaitDelay = pipeDrainGrace
+
+	stdoutReader, stdoutWriter := io.Pipe()
+	stderrReader, stderrWriter := io.Pipe()
+	cmd.Stdout = stdoutWriter
+	cmd.Stderr = stderrWriter
 
 	startTime := time.Now()
 
@@ -77,29 +92,11 @@ func HandleExec(ctx context.Context, command string, env []string, workdir strin
 		return fmt.Errorf("start command: %w", err)
 	}
 
-	pgid := cmd.Process.Pid // Setpgid: true → pgid == pid
-
-	// processDone is closed once the shell process has been reaped, signalling
-	// the kill goroutine that the process has already exited.
-	processDone := make(chan struct{})
-
-	// Kill the entire process group when ctx is cancelled.
-	go func() {
-		select {
-		case <-ctx.Done():
-			if err := syscall.Kill(-pgid, syscall.SIGKILL); err != nil {
-				slog.Warn("kill process group", "pgid", pgid, "err", err)
-			}
-		case <-processDone:
-			// Process finished on its own; nothing to kill.
-		}
-	}()
-
 	// Stream stdout.
 	stdoutDone := make(chan struct{})
 	go func() {
 		defer close(stdoutDone)
-		err := streamLines(stdoutPipe, func(data string) {
+		err := streamLines(stdoutReader, func(data string) {
 			callback(Response{Type: ResponseTypeStdout, Data: data})
 		})
 		if err != nil {
@@ -111,7 +108,7 @@ func HandleExec(ctx context.Context, command string, env []string, workdir strin
 	stderrDone := make(chan struct{})
 	go func() {
 		defer close(stderrDone)
-		err := streamLines(stderrPipe, func(data string) {
+		err := streamLines(stderrReader, func(data string) {
 			callback(Response{Type: ResponseTypeStderr, Data: data})
 		})
 		if err != nil {
@@ -119,29 +116,20 @@ func HandleExec(ctx context.Context, command string, env []string, workdir strin
 		}
 	}()
 
-	processState, waitErr := cmd.Process.Wait()
-	close(processDone) // unblock the kill goroutine if ctx was not cancelled
-
-	// Reap the shell process first, then give stdout/stderr readers a brief
-	// window to drain buffered output before force-closing inherited pipes from
-	// background children that would otherwise keep the exec open indefinitely.
-	drainReaders := func(done <-chan struct{}, pipe interface{ Close() error }) {
-		select {
-		case <-done:
-		case <-time.After(pipeDrainGrace):
-			_ = pipe.Close()
-			<-done
-		}
+	// These errors are not failures of the wait: an ExitError is the result of
+	// the command, ErrWaitDelay says that Wait closed the output before its
+	// end, and the ctx error says that ctx ended as the shell exited.
+	var exitErr *exec.ExitError
+	if err := cmd.Wait(); err != nil && !errors.As(err, &exitErr) &&
+		!errors.Is(err, exec.ErrWaitDelay) && !errors.Is(err, ctx.Err()) {
+		slog.Warn("wait for command", "err", err)
 	}
-	drainReaders(stdoutDone, stdoutPipe)
-	drainReaders(stderrDone, stderrPipe)
 
-	// Finalize exec.Cmd bookkeeping after reads have completed. Because the
-	// process was already reaped via Process.Wait, cmd.Wait may report ECHILD;
-	// treat that as expected rather than surfacing a spurious exec failure.
-	if err := finalizeCmdWait(cmd); err != nil {
-		slog.Warn("finalize command wait", "err", err)
-	}
+	// Wait no longer writes to the streams, so end them.
+	_ = stdoutWriter.Close()
+	_ = stderrWriter.Close()
+	<-stdoutDone
+	<-stderrDone
 
 	executionTimeMs := time.Since(startTime).Milliseconds()
 
@@ -149,16 +137,15 @@ func HandleExec(ctx context.Context, command string, env []string, workdir strin
 	timedOut := false
 	killed := false
 
-	if processState != nil {
+	if processState := cmd.ProcessState; processState != nil {
 		exitCode = processState.ExitCode()
 		if status, ok := processState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
 			killed = true
 		}
-	}
-	if waitErr != nil {
+	} else {
+		// Wait could not reap the shell, so there is no exit status.
 		exitCode = -1
 		killed = true
-		slog.Debug("exec wait error", "err", waitErr)
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		timedOut = true
@@ -239,24 +226,4 @@ func incompleteRuneStart(buffer []byte) int {
 		return index
 	}
 	return len(buffer)
-}
-
-func finalizeCmdWait(cmd *exec.Cmd) error {
-	err := cmd.Wait()
-	if err == nil {
-		return nil
-	}
-
-	// The process was already reaped via cmd.Process.Wait(), so cmd.Wait()
-	// may return os.ErrProcessDone (Go 1.20+ with pidfd) or ECHILD
-	// (traditional wait4). Both are expected.
-	if errors.Is(err, os.ErrProcessDone) {
-		return nil
-	}
-
-	var syscallErr *os.SyscallError
-	if errors.As(err, &syscallErr) && errors.Is(syscallErr.Err, syscall.ECHILD) {
-		return nil
-	}
-	return err
 }
