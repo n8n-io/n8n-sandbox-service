@@ -1,0 +1,50 @@
+contract-tests/README.md
+  h_8fb27e0cdf6d1e 31
+contract-tests/src/v1.ts
+  h_8fb27e0cdf6d1e 31,148-149
+docs/API.md
+  h_8fb27e0cdf6d1e 974,997
+internal/api/errors.go
+  h_8fb27e0cdf6d1e 12-13,20
+internal/api/handlers_code_proxy.go
+  h_8fb27e0cdf6d1e 86
+internal/api/handlers_code_proxy_test.go
+  h_8fb27e0cdf6d1e 144,497,607
+internal/codedaemon/admission.go
+  h_8fb27e0cdf6d1e 15,46,51,56,112,114,131,134
+internal/codedaemon/admission_test.go
+  h_8fb27e0cdf6d1e 6,42-56,81,106
+internal/codedaemon/daemon.go
+  h_8fb27e0cdf6d1e 52,69
+internal/codedaemon/drain.go
+  h_8fb27e0cdf6d1e 71
+internal/codedaemon/drain_test.go
+  h_8fb27e0cdf6d1e 71-72,74
+internal/codedaemon/handle_cancel.go
+  h_8fb27e0cdf6d1e 24
+internal/codedaemon/handle_cancel_test.go
+  h_8fb27e0cdf6d1e 182-183,185
+internal/codedaemon/outputs.go
+  h_8fb27e0cdf6d1e 195,200
+internal/httperror/body.go
+  h_8fb27e0cdf6d1e 1-9
+internal/runner/proxy_test.go
+  h_8fb27e0cdf6d1e 315-320
+internal/runner/response.go
+  h_8fb27e0cdf6d1e 10,49-51
+sdk/README.md
+  h_8fb27e0cdf6d1e 136
+sdk/test/code-tasks/code-sandboxes.test.ts
+  h_8fb27e0cdf6d1e 438,442-447,953,966-971
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb669520ca1040f59a7577e0a551a026ba007af1",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
