@@ -150,12 +150,14 @@ configure_host_nat() {
 prepare_runtime_dirs() {
 	echo "==> Preparing Firecracker cgroups and jailer mount..."
 	mkdir -p /sys/fs/cgroup/firecracker
-	chown 1000:1000 /sys/fs/cgroup/firecracker
 	if ! mountpoint -q /srv/jailer; then
 		mount -t tmpfs -o "rw,nosuid,mode=0755,size=${JAILER_TMPFS_SIZE}" tmpfs /srv/jailer
 	fi
-	# Not the template: its vmlinux is shared by every jail and stays root-owned.
-	chown -R 1000:1000 /srv/firecracker/snapshots 2>/dev/null || true
+	# Every sandbox is cloned from these. Earlier releases gave them to uid 1000.
+	# A new host has neither yet.
+	chown -R root:root /srv/firecracker/snapshots 2>/dev/null || true
+	chown root:root /srv/firecracker/template/rootfs.ext4 2>/dev/null || true
+	chmod 0644 /srv/firecracker/template/rootfs.ext4 2>/dev/null || true
 }
 
 download_ci_assets() {

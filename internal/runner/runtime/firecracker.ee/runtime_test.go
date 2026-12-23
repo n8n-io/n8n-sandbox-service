@@ -246,7 +246,7 @@ func TestRuntimeCreateSandboxStartsFirecrackerAndProxy(t *testing.T) {
 	if !strings.Contains(prepareScript, "/var/sandboxes/sandbox-id-123456/snapshot_mem") {
 		t.Fatalf("prepare jail script = %q, want per-sandbox snapshot mem bind mount", prepareScript)
 	}
-	if !strings.Contains(prepareScript, "chown 1000:1000") || !strings.Contains(prepareScript, "snapshot_mem") {
+	if !strings.Contains(prepareScript, "chown 70002:70002") || !strings.Contains(prepareScript, "snapshot_mem") {
 		t.Fatalf("prepare jail script = %q, want snapshot files chowned for jailer uid", prepareScript)
 	}
 	if !strings.Contains(networkScript, "fc-veth-0") || !strings.Contains(networkScript, "fc-uplink") {
@@ -603,8 +603,10 @@ func TestPrepareJailBindsTheKernelForALaterColdBoot(t *testing.T) {
 	if !strings.Contains(prepareScript, wantMount) {
 		t.Errorf("prepare jail script does not bind the kernel read-only:\nwant %s\ngot\n%s", wantMount, prepareScript)
 	}
-	if strings.Contains(prepareScript, "chown 1000:1000 "+filepath.Join(jailRoot, "vmlinux")) {
-		t.Error("prepare jail chowns the shared template kernel through its bind mount")
+	for line := range strings.SplitSeq(prepareScript, "\n") {
+		if (strings.HasPrefix(line, "chown ") || strings.HasPrefix(line, "chmod ")) && strings.Contains(line, "vmlinux") {
+			t.Errorf("prepare jail changes the shared template kernel through its bind mount: %s", line)
+		}
 	}
 
 	if err := rt.DeleteSandbox(context.Background(), sandboxID); err != nil {

@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,9 +32,17 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// jailerUID is the user jailer runs Firecracker as. Firecracker has no
-// CAP_NET_ADMIN, so the files and the TAP it opens must be open to this user.
-const jailerUID = "1000"
+// Each microVM has its own uid and gid, so its files and TAP must be open to
+// them. The ids lie above host accounts and below the /etc/subuid ranges.
+const (
+	goldenSnapshotJailerID = 70000 // create-golden-snapshot.sh has its own copy
+	volumeBuildJailerID    = 70001
+	firstSlotJailerID      = 70002 // up to 86385 at fcnetwork.MaxSlots
+)
+
+func slotJailerID(slot int) int {
+	return firstSlotJailerID + slot
+}
 
 // Runtime manages Firecracker microVM sandboxes using the same runner-facing
 // contract as the Docker/sysbox backend.
@@ -843,13 +852,16 @@ func (s *sandboxState) daemonURLAddr() string {
 // shares the inode, so chowning it would hand every other sandbox's kernel to the
 // uid Firecracker runs as. The mountpoint is created only when missing: a failed
 // cleanup can leave the kernel mounted there, and touch fails on a read-only mount.
+// The jail directory is 0700: the volume images bound in it are readable by all.
 func (r *Runtime) prepareJail(ctx context.Context, state *sandboxState) error {
-	jailRoot := filepath.Join(r.config.JailerBaseDir, "firecracker", state.vmID, "root")
+	jailDir := filepath.Join(r.config.JailerBaseDir, "firecracker", state.vmID)
+	jailRoot := filepath.Join(jailDir, "root")
 	rootfsTarget := filepath.Join(jailRoot, strings.TrimPrefix(state.bootParams.RootfsDrivePath, "/"))
 	kernelTarget := filepath.Join(jailRoot, strings.TrimPrefix(state.bootParams.KernelImagePath, "/"))
 	script := fmt.Sprintf(`
 set -eu
 mkdir -p %[1]s
+chmod 0700 %[10]s
 mkdir -p %[5]s
 mkdir -p %[8]s
 touch %[1]s/snapshot_mem %[1]s/snapshot_state %[6]s
@@ -858,11 +870,12 @@ mount --bind %[2]s %[1]s/snapshot_mem
 mount --bind %[3]s %[1]s/snapshot_state
 mount --bind %[4]s %[6]s
 mount --bind -o ro %[7]s %[9]s
-chown `+jailerUID+`:1000 %[1]s/snapshot_mem %[1]s/snapshot_state %[6]s
-chmod 0664 %[1]s/snapshot_mem %[1]s/snapshot_state %[6]s
+chmod 0600 %[1]s/snapshot_mem %[1]s/snapshot_state %[6]s
+chown %[11]d:%[11]d %[1]s/snapshot_mem %[1]s/snapshot_state %[6]s
 `, shellquote.Quote(jailRoot), shellquote.Quote(state.snapshotMemPath), shellquote.Quote(state.snapshotStatePath),
 		shellquote.Quote(state.rootfsPath), shellquote.Quote(filepath.Dir(rootfsTarget)), shellquote.Quote(rootfsTarget),
-		shellquote.Quote(templateKernelPath(r.config)), shellquote.Quote(filepath.Dir(kernelTarget)), shellquote.Quote(kernelTarget))
+		shellquote.Quote(templateKernelPath(r.config)), shellquote.Quote(filepath.Dir(kernelTarget)), shellquote.Quote(kernelTarget),
+		shellquote.Quote(jailDir), slotJailerID(state.slot))
 	script += volumeDrivePlaceholders(r.config.JailerBaseDir, jailRoot, state.bootParams.VolumeDrives)
 	script += volumeBinds(jailRoot, state.bootParams.VolumeDrives, r.volumesOf(state))
 	return r.deps.run(ctx, "sudo", "/bin/sh", "-c", script)
@@ -875,7 +888,7 @@ chmod 0664 %[1]s/snapshot_mem %[1]s/snapshot_state %[6]s
 // the process started here lives exactly as long as the guest does.
 // Firecracker gets no --enable-pci: virtio stays on MMIO by design, see
 // docs/security-model.md ("Guest to host and network") before adding it.
-func (r *Runtime) startJailer(ctx context.Context, state *sandboxState, onExit func(error)) (process, error) {
+func (r *Runtime) startJailer(ctx context.Context, state *sandboxState, jailerID int, onExit func(error)) (process, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -885,8 +898,8 @@ func (r *Runtime) startJailer(ctx context.Context, state *sandboxState, onExit f
 		r.config.JailerBin,
 		"--id", state.vmID,
 		"--exec-file", r.config.FirecrackerBin,
-		"--uid", jailerUID,
-		"--gid", "1000",
+		"--uid", strconv.Itoa(jailerID),
+		"--gid", strconv.Itoa(jailerID),
 		"--chroot-base-dir", r.config.JailerBaseDir,
 		"--netns", filepath.Join("/run/netns", state.netnsName),
 		"--",
@@ -920,17 +933,22 @@ func (r *Runtime) waitForSocket(ctx context.Context, socketPath string) error {
 // It has to undo every mount prepareJail made, the kernel's included: the final
 // rm cannot delete a live mountpoint, so one mount left behind fails the whole
 // cleanup, and a failed cleanup is what keeps a sandbox holding its slot.
+//
+// The files go back to root, as the slot's user goes to the next sandbox. One
+// may be missing after a failed create.
 func (r *Runtime) cleanupHost(ctx context.Context, state *sandboxState) error {
 	jailDir := filepath.Join(r.config.JailerBaseDir, "firecracker", state.vmID)
 	rootfsTarget := filepath.Join(jailDir, "root", strings.TrimPrefix(state.bootParams.RootfsDrivePath, "/"))
 	kernelTarget := filepath.Join(jailDir, "root", strings.TrimPrefix(state.bootParams.KernelImagePath, "/"))
 	script := fmt.Sprintf(`
 set -eu
+chown root:root %[4]s %[5]s %[6]s 2>/dev/null || true
 umount -l %[1]s/root/snapshot_mem 2>/dev/null || true
 umount -l %[1]s/root/snapshot_state 2>/dev/null || true
 umount -l %[2]s 2>/dev/null || true
 umount -l %[3]s 2>/dev/null || true
-`, shellquote.Quote(jailDir), shellquote.Quote(rootfsTarget), shellquote.Quote(kernelTarget))
+`, shellquote.Quote(jailDir), shellquote.Quote(rootfsTarget), shellquote.Quote(kernelTarget),
+		shellquote.Quote(state.rootfsPath), shellquote.Quote(state.snapshotMemPath), shellquote.Quote(state.snapshotStatePath))
 	script += volumeUnmounts(filepath.Join(jailDir, "root"), state.bootParams.VolumeDrives, r.volumesOf(state))
 	script += fmt.Sprintf("rm -rf %s\n", shellquote.Quote(jailDir))
 	return r.deps.run(ctx, "sudo", "/bin/sh", "-c", script)

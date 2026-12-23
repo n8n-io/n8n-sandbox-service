@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 
 	fcnetwork "github.com/n8n-io/sandbox-service/internal/runner/runtime/firecracker.ee/network"
 )
@@ -48,7 +49,7 @@ func (r *Runtime) setupNetwork(ctx context.Context, slot int, blockEgress bool) 
 		if err := r.ensureHostNATReady(ctx); err != nil {
 			return fmt.Errorf("host NAT not configured: %w", err)
 		}
-		script := fcnetwork.SetupScript(slot, r.config.HostTapDeviceName, r.config.HostTapIPCIDR, jailerUID)
+		script := fcnetwork.SetupScript(slot, r.config.HostTapDeviceName, r.config.HostTapIPCIDR, strconv.Itoa(slotJailerID(slot)))
 		if err := r.deps.run(ctx, "sudo", "/bin/sh", "-c", script); err != nil {
 			return err
 		}

@@ -40,7 +40,7 @@ const volumeBuildReplayTimeout = time.Minute
 
 // volumeBuildDrives are the builder's drives in the order the guest expects
 // them. Firecracker cannot write the read-only ones: their files are also
-// root-owned, mode 0444, and bound read-only into the jail.
+// root-owned, mode 0440, and bound read-only into the jail.
 var volumeBuildDrives = [...]struct {
 	id       string
 	jailPath string
@@ -225,7 +225,7 @@ func (r *Runtime) BuildVolume(ctx context.Context, params volumebuild.Params, ta
 	err = timer.step(stepStartBuilder, func() error {
 		jail := &sandboxState{vmID: volumeBuildID, netnsName: volumeBuildNetns}
 		var startErr error
-		if builder, startErr = r.startJailer(builderCtx, jail, func(error) { close(exited) }); startErr != nil {
+		if builder, startErr = r.startJailer(builderCtx, jail, volumeBuildJailerID, func(error) { close(exited) }); startErr != nil {
 			return fmt.Errorf("start firecracker jailer: %w", startErr)
 		}
 		if err := r.waitForSocket(builderCtx, files.socket); err != nil {
@@ -402,7 +402,7 @@ func (r *Runtime) prepareVolumeBuild(ctx context.Context, files volumeBuildFiles
 		return fmt.Errorf("replay the journal of the rootfs clone: %w", err)
 	}
 
-	return r.deps.run(ctx, "sudo", "/bin/sh", "-c", volumeBuildJailScript(r.config, files, os.Getgid()))
+	return r.deps.run(ctx, "sudo", "/bin/sh", "-c", volumeBuildJailScript(r.config, files))
 }
 
 func createSparseFile(path string, size int64) error {
@@ -426,17 +426,16 @@ func createSparseFile(path string, size int64) error {
 // the build directory, never a bind target, and the kernel is not touched:
 // every sandbox shares it. The binds exist before jailer starts, which is
 // what makes it carry their read-only flag into the jail. The output and
-// status files go to Firecracker's uid and the runner's group, so the runner
-// reads them back without their being world-readable.
-func volumeBuildJailScript(cfg Config, files volumeBuildFiles, runnerGID int) string {
+// status files go to Firecracker's uid, and the runner reads them back as root.
+func volumeBuildJailScript(cfg Config, files volumeBuildFiles) string {
 	quote := shellquote.Quote
 	var script strings.Builder
 	script.WriteString(volumeBuildCleanupScript(files))
-	fmt.Fprintf(&script, "chown root:root %s %s\n", quote(files.drives[volumebuild.DriveRootfs]), quote(files.drives[volumebuild.DriveTar]))
-	fmt.Fprintf(&script, "chmod 0444 %s %s\n", quote(files.drives[volumebuild.DriveRootfs]), quote(files.drives[volumebuild.DriveTar]))
-	fmt.Fprintf(&script, "chown %s:%d %s %s\n", jailerUID, runnerGID, quote(files.drives[volumebuild.DriveOutput]), quote(files.drives[volumebuild.DriveStatus]))
-	fmt.Fprintf(&script, "chmod 0660 %s %s\n", quote(files.drives[volumebuild.DriveOutput]), quote(files.drives[volumebuild.DriveStatus]))
-	fmt.Fprintf(&script, "mkdir -p %s\n", quote(files.jailRoot))
+	fmt.Fprintf(&script, "chown root:%d %s %s\n", volumeBuildJailerID, quote(files.drives[volumebuild.DriveRootfs]), quote(files.drives[volumebuild.DriveTar]))
+	fmt.Fprintf(&script, "chmod 0440 %s %s\n", quote(files.drives[volumebuild.DriveRootfs]), quote(files.drives[volumebuild.DriveTar]))
+	fmt.Fprintf(&script, "chown %[1]d:%[1]d %[2]s %[3]s\n", volumeBuildJailerID, quote(files.drives[volumebuild.DriveOutput]), quote(files.drives[volumebuild.DriveStatus]))
+	fmt.Fprintf(&script, "chmod 0600 %s %s\n", quote(files.drives[volumebuild.DriveOutput]), quote(files.drives[volumebuild.DriveStatus]))
+	fmt.Fprintf(&script, "mkdir -p %s\nchmod 0700 %s\n", quote(files.jailRoot), quote(files.jailDir))
 
 	kernelTarget := filepath.Join(files.jailRoot, volumeBuildKernelPath)
 	fmt.Fprintf(&script, ": > %s\nmount --bind -o ro %s %s\n", quote(kernelTarget), quote(templateKernelPath(cfg)), quote(kernelTarget))
@@ -459,6 +458,8 @@ func volumeBuildCleanupScript(files volumeBuildFiles) string {
 	quote := shellquote.Quote
 	var script strings.Builder
 	script.WriteString("set -eu\n")
+	// A builder left running would share its id with the next one.
+	fmt.Fprintf(&script, "ip netns pids %s 2>/dev/null | xargs -r kill -KILL || true\n", quote(volumeBuildNetns))
 	fmt.Fprintf(&script, "umount -l %s 2>/dev/null || true\n", quote(filepath.Join(files.jailRoot, volumeBuildKernelPath)))
 	for _, spec := range volumeBuildDrives {
 		fmt.Fprintf(&script, "umount -l %s 2>/dev/null || true\n", quote(filepath.Join(files.jailRoot, spec.jailPath)))

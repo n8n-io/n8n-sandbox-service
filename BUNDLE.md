@@ -130,7 +130,8 @@ user and the work directory. No runner starts this rootfs yet.
 `vmlinux` is installed `root:root` with mode `0444` and must stay that way: the
 runner binds it read-only into every jail and fails admission unless it is owned
 by root, readable by all and not writable by group or other. `rootfs.ext4` is
-owned by `1000:1000`, the jailer uid.
+`root:root` with mode `0644`; `create-golden-snapshot.sh` hands it to its jailer
+user while it boots it.
 
 ### `configure-host-nat.sh`
 

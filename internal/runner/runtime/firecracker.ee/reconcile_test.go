@@ -19,6 +19,16 @@ func TestStartupNetworkCleanupScript(t *testing.T) {
 	}
 }
 
+func TestStartupScriptsKillBeforeDeletingNamespaces(t *testing.T) {
+	rt := newTestRuntime(1)
+	for _, script := range []string{startupNetworkCleanupScript(), volumeBuildCleanupScript(rt.volumeBuildFiles())} {
+		killedAt, deletedAt := strings.Index(script, "kill -KILL"), strings.Index(script, "ip netns delete")
+		if killedAt < 0 || deletedAt < killedAt {
+			t.Errorf("want the kill before the namespace is deleted:\n%s", script)
+		}
+	}
+}
+
 func TestReconcileSandboxDataDirsRemovesEntries(t *testing.T) {
 	dataDir := t.TempDir()
 	sandboxDir := filepath.Join(dataDir, "sandbox-id-1234567890")
@@ -85,10 +95,11 @@ func TestReconcileOnStartupRemovesOrphanSandboxDirs(t *testing.T) {
 
 	rt := newTestRuntime(4)
 	rt.runnerConfig.DataDir = dataDir
-	var netnsScript string
+	var killedBeforeTheFiles bool
 	rt.deps.run = func(_ context.Context, name string, args ...string) error {
-		if len(args) >= 3 && args[1] == "-c" && strings.Contains(args[2], "ip netns") {
-			netnsScript = args[2]
+		if len(args) >= 3 && args[1] == "-c" && strings.Contains(args[2], "grep '^fc-sb-'") {
+			_, err := os.Stat(leftover)
+			killedBeforeTheFiles = err == nil
 		}
 		return nil
 	}
@@ -99,8 +110,8 @@ func TestReconcileOnStartupRemovesOrphanSandboxDirs(t *testing.T) {
 	if _, err := os.Stat(leftover); !os.IsNotExist(err) {
 		t.Fatalf("orphan sandbox dir still exists after reconcile: %v", err)
 	}
-	if netnsScript == "" {
-		t.Fatal("expected network cleanup script to run")
+	if !killedBeforeTheFiles {
+		t.Fatal("want the slot network cleanup, which kills leftover microVMs, to run before files are removed")
 	}
 }
 

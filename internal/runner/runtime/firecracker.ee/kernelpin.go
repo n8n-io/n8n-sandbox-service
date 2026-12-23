@@ -53,9 +53,9 @@ func (p kernelPin) String() string {
 
 // checkTemplateKernel refuses a template kernel that is not what
 // build-rootfs-template.sh installs: owned by root, readable by all and writable
-// by no other user. Every jail binds this file and Firecracker runs as uid 1000,
-// so a VMM that could write it would choose what later sandboxes boot, and one
-// that cannot read it fails the first cold boot.
+// by no other user. Every jail binds this file, so a VMM that could write it
+// would choose what later sandboxes boot, and one that cannot read it fails the
+// first cold boot.
 func checkTemplateKernel(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {

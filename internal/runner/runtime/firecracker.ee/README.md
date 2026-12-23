@@ -38,7 +38,7 @@ API/exec: 127.0.0.1 proxy ── setns ── guest:8081
 
 ## Slots and lifecycle
 
-A slot ties one netns, TAP, veth and proxy port together. Slots are in-memory, runner-local and not stable across restarts: a stopped sandbox releases its slot and may wake onto another.
+A slot ties one netns, TAP, veth and proxy port together. Slots are in-memory, runner-local and not stable across restarts: a stopped sandbox releases its slot and may wake onto another. The slot also sets the uid and gid its microVM runs as, so activation hands the sandbox's files to them ([security-model.md](../../../../docs/security-model.md#guest-to-host-and-network)).
 
 Nothing in the namespace build depends on the sandbox that will use it, so a background wirer (`network_wirer.go`, started from `Prepare`) builds every free slot at startup and rebuilds each slot after release. Activation skips the build on a wired slot (`setup_network_ms` ≈ 0), waits on one mid-build, and builds inline on one the wirer has not reached. Readiness does not wait for wiring, and teardown still deletes the namespace, so every sandbox gets a fresh one. `Shutdown` clears the namespaces of free slots, best-effort; startup reconcile sweeps whatever that leaves. `sandbox_slots_unwired` reports how many slots are not built; zero in steady state. The egress `none` DROP is the one sandbox-specific rule, so activation adds it on top of the built namespace, on create and on every wake; pre-wired namespaces only ever carry the default policy.
 
@@ -84,7 +84,7 @@ A build runs in a builder microVM, one per runner at a time, without a sandbox s
 1. Refuse, before reading any tar byte and as a capacity refusal the API can retry elsewhere, while the runner is cordoned, not ready or already building, or if the tar plus the image would take the data volume below the 5% floor, with the volume cache's unused budget counted as taken, as for a create.
 2. Check the template kernel as a cold boot does (owned by root, writable by no other user), then write the tar to `SANDBOX_RUNNER_DATA_DIR/volume-build/`, with a sparse output file sized from the entry count and content bytes (the rule is in `internal/daemon/volumebuild/size.go`), a 4 KiB status file and a clone of the template rootfs.
 3. Replay the clone's journal with `e2fsck -E journal_only`: the golden snapshot's microVM left the template mounted read-write, and the kernel does not mount such a file system from a read-only drive. The template itself is never touched.
-4. Make the tar and the clone root-owned `0444` and bind them, and the template kernel, read-only into the jail `volume-build` before jailer starts; the output and status files are bound writable. The jail gets the empty network namespace `fc-volume-build`.
+4. Make the tar and the clone root-owned `0440`, readable by the builder's group, and bind them, and the template kernel, read-only into the jail `volume-build` before jailer starts; the output and status files are the builder's and bound writable. The jail gets the empty network namespace `fc-volume-build`.
 5. Cold boot with the golden snapshot's vCPUs, memory and kernel command line from `boot.json`, so the builder follows the snapshot without a second copy of those values. Two things differ: no network interface and no `ip=` (which stalls a boot without one), and the build parameters, which reach the daemon as environment. Drives in order: rootfs, tar, output, status.
 6. The daemon, as init in build mode (`internal/daemon/volumebuild`), formats the output drive as ext4 without a journal, unpacks the tar into it up to the counts in the header, checks it with `e2fsck -fn`, writes the status record and reboots, which ends Firecracker.
 7. Read the status record strictly and send the image as opaque bytes. A builder still running after `SANDBOX_RUNNER_FIRECRACKER_VOLUME_BUILD_TIMEOUT` (default `5m`), or whose caller went away, is killed.
@@ -112,5 +112,5 @@ Setup:
 
 ## Limitations
 
-- Sandboxes are not reattached after a runner restart; startup reconcile removes orphaned data directories, jail state and slot namespaces (a sandbox's jail directory still holding an active bind mount is logged and left in place).
+- Sandboxes are not reattached after a runner restart; startup reconcile kills the microVMs still running in slot and builder namespaces, and removes orphaned data directories, jail state and those namespaces (a sandbox's jail directory still holding an active bind mount is logged and left in place).
 - Egress policy is per-netns iptables, not nftables sets; no per-sandbox allowlists.

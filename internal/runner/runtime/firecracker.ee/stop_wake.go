@@ -281,7 +281,7 @@ func (r *Runtime) activateSandboxVM(ctx context.Context, state *sandboxState, ti
 	var process process
 	err := timer.step(stepStartJailer, func() error {
 		var startErr error
-		process, startErr = r.startJailer(ctx, state, func(waitErr error) {
+		process, startErr = r.startJailer(ctx, state, slotJailerID(state.slot), func(waitErr error) {
 			r.handleGuestDeath(state, generation, waitErr)
 		})
 		return startErr

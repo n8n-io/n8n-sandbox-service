@@ -371,12 +371,20 @@ places it would be added are the `boot_args` in
 and the jailer arguments in
 [internal/runner/runtime/firecracker.ee/runtime.go](../internal/runner/runtime/firecracker.ee/runtime.go).
 
-Firecracker runs as uid 1000 in a jail that holds its sandbox's own rootfs and
-memory snapshot, and one file every sandbox on the host shares: the guest
-kernel. That file is root-owned with mode `0444` and bind-mounted read-only, so
-a Firecracker process cannot change the kernel later sandboxes boot. Admission,
-every cold boot and every volume build fail unless that file is owned by root,
-readable by all and writable by no other user.
+Jailer runs each microVM under its own uid and gid: a sandbox under 70002 plus
+its network slot, the golden snapshot build under 70000 and the volume builder
+under 70001. Keep host accounts off 70000 to 86385. A sandbox's files are `0600`
+and belong to its user only while it holds the slot, so a process that escapes
+Firecracker can't open another sandbox's files or TAP, or signal its processes.
+The runner assumes a microVM's processes end with it, and at startup kills any
+that an earlier run left.
+
+A jail holds its sandbox's own rootfs and memory snapshot, and one file every
+sandbox on the host shares: the guest kernel. That file is root-owned with mode
+`0444` and bind-mounted read-only, so a Firecracker process cannot change the
+kernel later sandboxes boot. Admission, every cold boot and every volume build
+fail unless that file is owned by root, readable by all and writable by no other
+user.
 
 Volume images are shared the same way: every jail that attaches an image binds
 the one file in the runner's cache. Read-only rests on that file and its bind,
@@ -386,7 +394,7 @@ image `0444` in a `0700` directory, and the runner refuses to bind one that
 isn't root-owned and unwritable. It binds each image read-only over a
 placeholder it has just renamed into place, before jailer starts, so the bind
 reaches Firecracker's mount namespace read-only. It never chowns a bind target.
-A jailed Firecracker therefore can't write an image (file mode for uid 1000,
+A jailed Firecracker therefore can't write an image (file mode for its user,
 read-only mount for root), can't replace what a drive path points at (a mount
 point can't be renamed or removed), and sees no other sandbox's images. Binds
 are unmounted before a jail is removed, skipping a path that is a symlink. A
@@ -531,9 +539,9 @@ The builder is root in its guest, and the runner trusts two things from it:
 - The image, as opaque bytes of the size the runner created the drive with.
 
 Firecracker cannot write the tar or the builder's rootfs: both are root-owned,
-mode `0444`, and bound read-only into the jail before jailer starts. The rootfs
-is this build's own clone of the template; the template kernel is bound
-read-only. The runner ends a builder at
+mode `0440` with the builder's group, and bound read-only into the jail before
+jailer starts. The rootfs is this build's own clone of the template; the
+template kernel is bound read-only. The runner ends a builder at
 `SANDBOX_RUNNER_FIRECRACKER_VOLUME_BUILD_TIMEOUT` or when the caller goes away,
 runs one at a time, and removes the jail, its binds and the build's files on
 every way out and at startup.
@@ -754,7 +762,8 @@ The boundaries above are covered by tests rather than asserted on paper.
 | Sandbox-to-sandbox (unicast and multicast), blocked-range egress and guest DNS; egress `none` across stop/wake and slot reuse | [e2e/tests/network-isolation.spec.ts](../e2e/tests/network-isolation.spec.ts) |
 | Docker capability policy, absence of a root path, and denied network administration; no user namespaces on either runtime | [e2e/tests/sandbox-capabilities.spec.ts](../e2e/tests/sandbox-capabilities.spec.ts) |
 | Firecracker daemon root: only the volume mount request is served while it holds root, dropped after that request, sent on every create and cold boot, never proxied | [internal/daemon/volume_mount_test.go](../internal/daemon/volume_mount_test.go), [internal/runner/runtime/firecracker.ee/volume_mount_test.go](../internal/runner/runtime/firecracker.ee/volume_mount_test.go), [internal/runner/server_test.go](../internal/runner/server_test.go), [internal/api/gateway_test.go](../internal/api/gateway_test.go), [e2e/tests/sandbox-capabilities.spec.ts](../e2e/tests/sandbox-capabilities.spec.ts), [e2e/tests/sandbox-crash-recovery.spec.ts](../e2e/tests/sandbox-crash-recovery.spec.ts) |
-| Firecracker volumes: images bound read-only before jailer starts, never chowned, unwritable by the jailed Firecracker as uid 1000 and as root, drive paths not replaceable; mounted `ro,nodev,nosuid`; unmounted and unpinned on every path that ends a sandbox; the daemon's answer trusted only for its shape; read URLs in no error, log line or echo | [internal/runner/runtime/firecracker.ee/volume_attach_test.go](../internal/runner/runtime/firecracker.ee/volume_attach_test.go), [internal/runner/runtime/firecracker.ee/volume_mount_test.go](../internal/runner/runtime/firecracker.ee/volume_mount_test.go), [internal/daemon/volume_mount_test.go](../internal/daemon/volume_mount_test.go), [internal/daemon/volumedrives/volumedrives_test.go](../internal/daemon/volumedrives/volumedrives_test.go), [internal/runner/runtime/volume_test.go](../internal/runner/runtime/volume_test.go), [internal/runner/grpc_control_test.go](../internal/runner/grpc_control_test.go), [e2e/tests/volume-attach.spec.ts](../e2e/tests/volume-attach.spec.ts) |
+| Firecracker microVM users: a uid and gid of its own for each running sandbox, the golden snapshot build and the volume build; sandbox files handed to the slot's user on activation and back to root on stop; one sandbox's user can't read or write another's rootfs or memory | [internal/runner/runtime/firecracker.ee/jail_user_test.go](../internal/runner/runtime/firecracker.ee/jail_user_test.go), [internal/runner/runtime/firecracker.ee/golden_snapshot_script_test.go](../internal/runner/runtime/firecracker.ee/golden_snapshot_script_test.go), [internal/runner/runtime/firecracker.ee/volume_build_test.go](../internal/runner/runtime/firecracker.ee/volume_build_test.go), [e2e/tests/jail-users.spec.ts](../e2e/tests/jail-users.spec.ts) |
+| Firecracker volumes: images bound read-only before jailer starts, never chowned, unwritable by the jailed Firecracker as its own user and as root, drive paths not replaceable; mounted `ro,nodev,nosuid`; unmounted and unpinned on every path that ends a sandbox; the daemon's answer trusted only for its shape; read URLs in no error, log line or echo | [internal/runner/runtime/firecracker.ee/volume_attach_test.go](../internal/runner/runtime/firecracker.ee/volume_attach_test.go), [internal/runner/runtime/firecracker.ee/volume_mount_test.go](../internal/runner/runtime/firecracker.ee/volume_mount_test.go), [internal/daemon/volume_mount_test.go](../internal/daemon/volume_mount_test.go), [internal/daemon/volumedrives/volumedrives_test.go](../internal/daemon/volumedrives/volumedrives_test.go), [internal/runner/runtime/volume_test.go](../internal/runner/runtime/volume_test.go), [internal/runner/grpc_control_test.go](../internal/runner/grpc_control_test.go), [e2e/tests/volume-attach.spec.ts](../e2e/tests/volume-attach.spec.ts) |
 | Docker volumes: unpack held to the API's counts and the tar rules, nothing left after a failure, no link followed by measuring, eviction or the wipe, trees runner-owned and readable but not writable by the sandbox, bound `ro,nosuid,nodev` without `noexec`, the cache dir remount keeping its flags, pins released only once the container is gone, startup refused while a container with volumes survives, no read URL or tar name in an error or log | [internal/runner/volumecache/unpack_test.go](../internal/runner/volumecache/unpack_test.go), [internal/volume/tarcounts_test.go](../internal/volume/tarcounts_test.go), [internal/runner/runtime/docker/volumes_test.go](../internal/runner/runtime/docker/volumes_test.go), [internal/runner/runtime/docker/volumes_linux_test.go](../internal/runner/runtime/docker/volumes_linux_test.go), [e2e/tests/volume-attach-docker.spec.ts](../e2e/tests/volume-attach-docker.spec.ts) |
 | Volume builder: build mode only as PID 1 and root, the tar policy, the status record against hostile input, read-only tar and rootfs, cleanup on every way out | [internal/daemon/volumebuild/build_test.go](../internal/daemon/volumebuild/build_test.go), [internal/daemon/volumebuild/build_linux_test.go](../internal/daemon/volumebuild/build_linux_test.go), [internal/daemon/volumebuild/contract_test.go](../internal/daemon/volumebuild/contract_test.go), [cmd/daemon/main_test.go](../cmd/daemon/main_test.go), [internal/runner/runtime/firecracker.ee/volume_build_test.go](../internal/runner/runtime/firecracker.ee/volume_build_test.go), [internal/runner/grpc_volume_build_test.go](../internal/runner/grpc_volume_build_test.go), [e2e/tests/volume-build.spec.ts](../e2e/tests/volume-build.spec.ts) |
 | Sandbox volumes: found among the ready shared volumes only, the object sent to the runner taken from the volume found, a runner's echo checked and the sandbox of a mismatch deleted | [internal/api/volumes/attach_test.go](../internal/api/volumes/attach_test.go), [internal/api/handlers_volume_attach_test.go](../internal/api/handlers_volume_attach_test.go), [e2e/tests/sandbox-volumes.spec.ts](../e2e/tests/sandbox-volumes.spec.ts) |

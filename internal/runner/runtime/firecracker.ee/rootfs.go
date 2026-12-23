@@ -30,7 +30,8 @@ func sandboxSnapshotStatePath(dataDir string) string {
 
 // cloneSparseFile copies a host file using sparse-aware cp when available.
 func cloneSparseFile(ctx context.Context, templatePath, destPath string) error {
-	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+	// 0700: a microVM reaches its files through its jail, so no other user needs in.
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o700); err != nil {
 		return fmt.Errorf("create parent dir: %w", err)
 	}
 	script := fmt.Sprintf(`

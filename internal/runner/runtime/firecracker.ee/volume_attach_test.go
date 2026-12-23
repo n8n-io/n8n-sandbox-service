@@ -286,8 +286,10 @@ func TestCreateAttachesVolumes(t *testing.T) {
 			t.Fatalf("jail script does not bind volume %d read-only over its placeholder:\nwant %s after %s\ngot\n%s", drive, bind, placed, script)
 		}
 	}
-	if strings.Contains(script, "chown 1000:1000 '"+rig.jailRoot()+"/vol") || strings.Contains(script, "chown 1000:1000 "+cachedImage(first)) {
-		t.Fatalf("jail script chowns a volume image:\n%s", script)
+	for line := range strings.SplitSeq(script, "\n") {
+		if (strings.HasPrefix(line, "chown ") || strings.HasPrefix(line, "chmod ")) && (strings.Contains(line, rig.jailRoot()+"/vol") || strings.Contains(line, cachedImage(first))) {
+			t.Fatalf("jail script changes a volume image: %s", line)
+		}
 	}
 
 	want := []volumedrives.Volume{{Drive: 0, Sectors: 2048, Path: "/mnt/v0"}, {Drive: 1, Sectors: 4096, Path: "/mnt/v1"}}

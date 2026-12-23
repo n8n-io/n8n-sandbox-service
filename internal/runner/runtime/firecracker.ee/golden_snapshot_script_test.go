@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -13,7 +14,7 @@ import (
 
 // The script runs with its host commands stubbed, and stops when the stub jailer
 // opens no API socket.
-func TestGoldenSnapshotScriptGivesTheTapToTheJailerUser(t *testing.T) {
+func TestGoldenSnapshotScriptRunsAsItsOwnUser(t *testing.T) {
 	script, err := filepath.Abs("../../../../scripts/firecracker.ee/create-golden-snapshot.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -57,12 +58,16 @@ func TestGoldenSnapshotScriptGivesTheTapToTheJailerUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	jailerUser := regexp.MustCompile(`(?m)^jailer .*--uid (\d+) `).FindStringSubmatch(string(calls))
-	if jailerUser == nil {
-		t.Fatalf("no jailer call with --uid:\n%s", calls)
+	id := strconv.Itoa(goldenSnapshotJailerID)
+	if !regexp.MustCompile(`(?m)^jailer .*--uid ` + id + ` --gid ` + id + ` `).Match(calls) {
+		t.Errorf("no jailer call with uid and gid %s:\n%s", id, calls)
 	}
-	want := "ip tuntap add name fc-tap-0 mode tap user " + jailerUser[1] + "\n"
-	if !strings.Contains(string(calls), want) {
-		t.Errorf("calls missing %q:\n%s", want, calls)
+	for _, want := range []string{
+		"ip tuntap add name fc-tap-0 mode tap user " + id + "\n",
+		"chown " + id + ":" + id + " ",
+	} {
+		if !strings.Contains(string(calls), want) {
+			t.Errorf("calls missing %q:\n%s", want, calls)
+		}
 	}
 }
