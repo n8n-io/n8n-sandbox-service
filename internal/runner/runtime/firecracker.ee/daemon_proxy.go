@@ -8,9 +8,12 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	fcnetwork "github.com/n8n-io/sandbox-service/internal/runner/runtime/firecracker.ee/network"
 )
 
 // tcpDaemonProxy forwards host-local TCP connections into a sandbox network namespace.
@@ -32,6 +35,15 @@ type netnsDialFunc func(ctx context.Context, netnsPath string, network string, a
 // daemonProxyDialTimeout bounds guest daemon dials so VM teardown cannot leave
 // proxy handlers blocked indefinitely.
 const daemonProxyDialTimeout = 5 * time.Second
+
+// restrictProxyPorts lets only the runner's user connect to the proxy ports of
+// all slots. It runs in every activation, before the proxy listens, so a rule
+// lost to a firewall flush comes back.
+func (r *Runtime) restrictProxyPorts(ctx context.Context) error {
+	lastPort := r.config.ProxyPortStart + len(r.slots) - 1
+	script := fcnetwork.RestrictProxyPortsScript(net.ParseIP(r.config.ProxyListenIP), r.config.ProxyPortStart, lastPort, os.Geteuid())
+	return r.deps.run(ctx, "sudo", "/bin/sh", "-c", script)
+}
 
 // startDaemonProxy exposes one sandbox daemon on a host-local TCP port. Each
 // accepted connection is forwarded from inside the sandbox's network namespace.

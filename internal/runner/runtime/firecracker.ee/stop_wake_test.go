@@ -557,6 +557,41 @@ func TestRuntimeDeleteWaitsOutCreateHoldingLongerThanTransitionBudget(t *testing
 	}
 }
 
+// The proxy port rule is set before the guest runs, so a wake it fails leaves
+// the snapshot good for the next one.
+func TestRuntimeWakeRestoresTheSnapshotAfterAFailedPortRule(t *testing.T) {
+	rt := testRuntimeT(t, 1)
+	stubCreateDeps(rt)
+	var ruleErr error
+	rt.deps.run = func(_ context.Context, _ string, args ...string) error {
+		if strings.Contains(args[len(args)-1], "--uid-owner") {
+			return ruleErr
+		}
+		return nil
+	}
+	rt.deps.coldBoot = func(context.Context, string, *bootParams) error {
+		t.Error("cold boot, want the snapshot restored")
+		return nil
+	}
+
+	const sandboxID = "sandbox-id-123456"
+	if _, err := rt.CreateSandbox(context.Background(), sandboxID, nil); err != nil {
+		t.Fatalf("CreateSandbox() failed: %v", err)
+	}
+	if err := rt.StopSandbox(context.Background(), sandboxID); err != nil {
+		t.Fatalf("StopSandbox() failed: %v", err)
+	}
+
+	ruleErr = errors.New("xtables lock held")
+	if _, err := rt.EnsureSandboxRunning(context.Background(), sandboxID); !errors.Is(err, ruleErr) {
+		t.Fatalf("EnsureSandboxRunning() error = %v, want the rule failure", err)
+	}
+	ruleErr = nil
+	if result, err := rt.EnsureSandboxRunning(context.Background(), sandboxID); err != nil || result.Recovered {
+		t.Fatalf("EnsureSandboxRunning() = %+v, %v, want a wake from the snapshot", result, err)
+	}
+}
+
 // A wake that fails because it ran out of budget must still clean up the host
 // state it created, since the slot is handed back either way.
 func TestRuntimeWakeFailureCleansHostAfterBudgetExpires(t *testing.T) {
