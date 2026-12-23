@@ -369,8 +369,7 @@ type CreateSandboxRequest struct {
 	Env map[string]string `protobuf:"bytes,7,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Includes "runner_id".
 	Labels map[string]string `protobuf:"bytes,8,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// The runner does not send volumes yet: it refuses a required one and leaves
-	// out an optional one.
+	// At most 8: INVALID_ARGUMENT for more.
 	Volumes       []*VolumeMount `protobuf:"bytes,9,rep,name=volumes,proto3" json:"volumes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -594,13 +593,19 @@ func (x *Resources) GetPidsLimit() int32 {
 	return 0
 }
 
+// A volume to mount. Mount it read-only, nosuid and nodev, but not noexec (code
+// sandboxes run Node.js from it), before the entrypoint of the image starts.
 type VolumeMount struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Lowercase hex. The volume was sent with PutVolume.
+	// 64 lowercase hex characters, with no prefix (Image.digest has "sha256:").
+	// The volume was sent with PutVolume.
 	Sha256 string `protobuf:"bytes,1,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	// Read-only in the sandbox.
+	// Absolute and clean, below /mnt/, at most 255 bytes. Paths of one create do
+	// not overlap. The mount point and its parents are owned by root: the sandbox
+	// user must not be able to write to or replace them.
 	MountPath string `protobuf:"bytes,2,opt,name=mount_path,json=mountPath,proto3" json:"mount_path,omitempty"`
-	// May be left out if it cannot be attached, but not if it is missing.
+	// May be left out if it cannot be attached. A missing volume is
+	// VOLUMES_MISSING, optional or not.
 	Optional      bool `protobuf:"varint,3,opt,name=optional,proto3" json:"optional,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1358,7 +1363,8 @@ func (*PutVolumeRequest_Chunk) isPutVolumeRequest_Part() {}
 
 type PutVolumeMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Lowercase hex.
+	// Same form as VolumeMount.sha256. It and size_bytes are those of the data as
+	// sent: the compressed tar, if it is gzip.
 	Sha256    string `protobuf:"bytes,1,opt,name=sha256,proto3" json:"sha256,omitempty"`
 	SizeBytes int64  `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
 	// The volume is a tar. Unpack it within these counts.

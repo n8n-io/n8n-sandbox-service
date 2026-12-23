@@ -78,16 +78,43 @@ service RemoteRuntime {
   // uses it at start to delete its sandboxes from an earlier run.
   rpc ListSandboxes(ListSandboxesRequest) returns (ListSandboxesResponse);
 
-  // PutVolume keeps a volume by its SHA-256, only when mounts_volumes is true.
-  // The runner does not call it yet.
-  // The first message is the metadata, each later one a chunk. The adapter
-  // keeps the volume only if the data matches sha256 and size_bytes. It
-  // succeeds if it already has the volume. DATA_LOSS: the data does not match.
-  // The tar can be gzip-compressed. Do not follow symlinks when unpacking or
-  // deleting on the host. Mount it read-only but not noexec: code sandboxes run
-  // Node.js from it. The adapter may drop a volume that no sandbox uses: the
-  // next CreateSandbox then reports it missing. Full storage is
-  // RESOURCE_EXHAUSTED (CAPACITY_EXHAUSTED).
+  // PutVolume keeps a volume by its SHA-256. An adapter with mounts_volumes
+  // false answers UNIMPLEMENTED. The runner does not call it yet.
+  //
+  // The first message is the metadata, each later one a chunk. Keep the volume
+  // only if the data matches sha256 and size_bytes (else DATA_LOSS). A stream
+  // that ends early, or fails a check, keeps nothing.
+  // If you already have the volume, answer OK after the metadata. You may stop
+  // reading. A second call for a digest that is being stored waits for the
+  // first. If the first succeeds, it returns OK. If the first fails, it does not
+  // inherit the failure: it stores its own data.
+  //
+  // Accept the limits of the API (docs/limits.md): size_bytes up to 4 GiB, and
+  // in tar_counts 1,000,000 entries, 4 GiB of content_bytes and 8 GiB of
+  // decompressed_bytes. INVALID_ARGUMENT: more than you can ever store, or a tar
+  // over its counts or against a tar rule. RESOURCE_EXHAUSTED
+  // (CAPACITY_EXHAUSTED): full now.
+  //
+  // The call has a deadline, unpack included. Keep reading while data arrives.
+  //
+  // Tar rules. The data is a tar, gzip if it starts with the bytes 1f 8b.
+  //   - Only regular files, directories and symbolic links to any non-empty
+  //     target. Refuse hard links, devices, FIFOs and sparse files.
+  //   - Follow no link of the tar: refuse an entry that goes through or replaces
+  //     one, and follow none when you unpack, measure or delete.
+  //   - Refuse an absolute path, a ".." element, and a path or link target over
+  //     4,095 bytes.
+  //   - A PAX global header (type g) is not a file. It counts as an entry. Skip
+  //     it, and refuse a tar of only global headers.
+  //   - Ignore the owners, groups and modes of the tar. Files get 0644, or 0755
+  //     with any exec bit; directories 0755. No setuid, setgid or sticky bit,
+  //     and nothing owned by the sandbox user (1000).
+  //
+  // Keep a volume while a sandbox that mounts it exists, running or stopped,
+  // and for 10 minutes after a PutVolume for it returned OK (the life of the
+  // read URL). Any other volume may be dropped: CreateSandbox then reports it
+  // missing. StartSandbox mounts the same content again, or reports kept
+  // NOTHING.
   rpc PutVolume(stream PutVolumeRequest) returns (PutVolumeResponse);
 }
 
@@ -160,8 +187,7 @@ message CreateSandboxRequest {
   map<string, string> env = 7;
   // Includes "runner_id".
   map<string, string> labels = 8;
-  // The runner does not send volumes yet: it refuses a required one and leaves
-  // out an optional one.
+  // At most 8: INVALID_ARGUMENT for more.
   repeated VolumeMount volumes = 9;
 }
 
@@ -182,12 +208,18 @@ message Resources {
   int32 pids_limit = 4;
 }
 
+// A volume to mount. Mount it read-only, nosuid and nodev, but not noexec (code
+// sandboxes run Node.js from it), before the entrypoint of the image starts.
 message VolumeMount {
-  // Lowercase hex. The volume was sent with PutVolume.
+  // 64 lowercase hex characters, with no prefix (Image.digest has "sha256:").
+  // The volume was sent with PutVolume.
   string sha256 = 1;
-  // Read-only in the sandbox.
+  // Absolute and clean, below /mnt/, at most 255 bytes. Paths of one create do
+  // not overlap. The mount point and its parents are owned by root: the sandbox
+  // user must not be able to write to or replace them.
   string mount_path = 2;
-  // May be left out if it cannot be attached, but not if it is missing.
+  // May be left out if it cannot be attached. A missing volume is
+  // VOLUMES_MISSING, optional or not.
   bool optional = 3;
 }
 
@@ -256,7 +288,8 @@ message PutVolumeRequest {
 }
 
 message PutVolumeMetadata {
-  // Lowercase hex.
+  // Same form as VolumeMount.sha256. It and size_bytes are those of the data as
+  // sent: the compressed tar, if it is gzip.
   string sha256 = 1;
   int64 size_bytes = 2;
   // The volume is a tar. Unpack it within these counts.

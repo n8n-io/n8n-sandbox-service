@@ -102,16 +102,43 @@ type RemoteRuntimeClient interface {
 	// ListSandboxes returns the sandboxes that have all the labels. The runner
 	// uses it at start to delete its sandboxes from an earlier run.
 	ListSandboxes(ctx context.Context, in *ListSandboxesRequest, opts ...grpc.CallOption) (*ListSandboxesResponse, error)
-	// PutVolume keeps a volume by its SHA-256, only when mounts_volumes is true.
-	// The runner does not call it yet.
-	// The first message is the metadata, each later one a chunk. The adapter
-	// keeps the volume only if the data matches sha256 and size_bytes. It
-	// succeeds if it already has the volume. DATA_LOSS: the data does not match.
-	// The tar can be gzip-compressed. Do not follow symlinks when unpacking or
-	// deleting on the host. Mount it read-only but not noexec: code sandboxes run
-	// Node.js from it. The adapter may drop a volume that no sandbox uses: the
-	// next CreateSandbox then reports it missing. Full storage is
-	// RESOURCE_EXHAUSTED (CAPACITY_EXHAUSTED).
+	// PutVolume keeps a volume by its SHA-256. An adapter with mounts_volumes
+	// false answers UNIMPLEMENTED. The runner does not call it yet.
+	//
+	// The first message is the metadata, each later one a chunk. Keep the volume
+	// only if the data matches sha256 and size_bytes (else DATA_LOSS). A stream
+	// that ends early, or fails a check, keeps nothing.
+	// If you already have the volume, answer OK after the metadata. You may stop
+	// reading. A second call for a digest that is being stored waits for the
+	// first. If the first succeeds, it returns OK. If the first fails, it does not
+	// inherit the failure: it stores its own data.
+	//
+	// Accept the limits of the API (docs/limits.md): size_bytes up to 4 GiB, and
+	// in tar_counts 1,000,000 entries, 4 GiB of content_bytes and 8 GiB of
+	// decompressed_bytes. INVALID_ARGUMENT: more than you can ever store, or a tar
+	// over its counts or against a tar rule. RESOURCE_EXHAUSTED
+	// (CAPACITY_EXHAUSTED): full now.
+	//
+	// The call has a deadline, unpack included. Keep reading while data arrives.
+	//
+	// Tar rules. The data is a tar, gzip if it starts with the bytes 1f 8b.
+	//   - Only regular files, directories and symbolic links to any non-empty
+	//     target. Refuse hard links, devices, FIFOs and sparse files.
+	//   - Follow no link of the tar: refuse an entry that goes through or replaces
+	//     one, and follow none when you unpack, measure or delete.
+	//   - Refuse an absolute path, a ".." element, and a path or link target over
+	//     4,095 bytes.
+	//   - A PAX global header (type g) is not a file. It counts as an entry. Skip
+	//     it, and refuse a tar of only global headers.
+	//   - Ignore the owners, groups and modes of the tar. Files get 0644, or 0755
+	//     with any exec bit; directories 0755. No setuid, setgid or sticky bit,
+	//     and nothing owned by the sandbox user (1000).
+	//
+	// Keep a volume while a sandbox that mounts it exists, running or stopped,
+	// and for 10 minutes after a PutVolume for it returned OK (the life of the
+	// read URL). Any other volume may be dropped: CreateSandbox then reports it
+	// missing. StartSandbox mounts the same content again, or reports kept
+	// NOTHING.
 	PutVolume(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PutVolumeRequest, PutVolumeResponse], error)
 }
 
@@ -279,16 +306,43 @@ type RemoteRuntimeServer interface {
 	// ListSandboxes returns the sandboxes that have all the labels. The runner
 	// uses it at start to delete its sandboxes from an earlier run.
 	ListSandboxes(context.Context, *ListSandboxesRequest) (*ListSandboxesResponse, error)
-	// PutVolume keeps a volume by its SHA-256, only when mounts_volumes is true.
-	// The runner does not call it yet.
-	// The first message is the metadata, each later one a chunk. The adapter
-	// keeps the volume only if the data matches sha256 and size_bytes. It
-	// succeeds if it already has the volume. DATA_LOSS: the data does not match.
-	// The tar can be gzip-compressed. Do not follow symlinks when unpacking or
-	// deleting on the host. Mount it read-only but not noexec: code sandboxes run
-	// Node.js from it. The adapter may drop a volume that no sandbox uses: the
-	// next CreateSandbox then reports it missing. Full storage is
-	// RESOURCE_EXHAUSTED (CAPACITY_EXHAUSTED).
+	// PutVolume keeps a volume by its SHA-256. An adapter with mounts_volumes
+	// false answers UNIMPLEMENTED. The runner does not call it yet.
+	//
+	// The first message is the metadata, each later one a chunk. Keep the volume
+	// only if the data matches sha256 and size_bytes (else DATA_LOSS). A stream
+	// that ends early, or fails a check, keeps nothing.
+	// If you already have the volume, answer OK after the metadata. You may stop
+	// reading. A second call for a digest that is being stored waits for the
+	// first. If the first succeeds, it returns OK. If the first fails, it does not
+	// inherit the failure: it stores its own data.
+	//
+	// Accept the limits of the API (docs/limits.md): size_bytes up to 4 GiB, and
+	// in tar_counts 1,000,000 entries, 4 GiB of content_bytes and 8 GiB of
+	// decompressed_bytes. INVALID_ARGUMENT: more than you can ever store, or a tar
+	// over its counts or against a tar rule. RESOURCE_EXHAUSTED
+	// (CAPACITY_EXHAUSTED): full now.
+	//
+	// The call has a deadline, unpack included. Keep reading while data arrives.
+	//
+	// Tar rules. The data is a tar, gzip if it starts with the bytes 1f 8b.
+	//   - Only regular files, directories and symbolic links to any non-empty
+	//     target. Refuse hard links, devices, FIFOs and sparse files.
+	//   - Follow no link of the tar: refuse an entry that goes through or replaces
+	//     one, and follow none when you unpack, measure or delete.
+	//   - Refuse an absolute path, a ".." element, and a path or link target over
+	//     4,095 bytes.
+	//   - A PAX global header (type g) is not a file. It counts as an entry. Skip
+	//     it, and refuse a tar of only global headers.
+	//   - Ignore the owners, groups and modes of the tar. Files get 0644, or 0755
+	//     with any exec bit; directories 0755. No setuid, setgid or sticky bit,
+	//     and nothing owned by the sandbox user (1000).
+	//
+	// Keep a volume while a sandbox that mounts it exists, running or stopped,
+	// and for 10 minutes after a PutVolume for it returned OK (the life of the
+	// read URL). Any other volume may be dropped: CreateSandbox then reports it
+	// missing. StartSandbox mounts the same content again, or reports kept
+	// NOTHING.
 	PutVolume(grpc.ClientStreamingServer[PutVolumeRequest, PutVolumeResponse]) error
 	mustEmbedUnimplementedRemoteRuntimeServer()
 }
