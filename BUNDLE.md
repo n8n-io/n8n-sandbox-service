@@ -115,9 +115,12 @@ Must seed `/etc/resolv.conf` (remove image symlink first; write `8.8.8.8` / `1.1
 
 Guest userspace comes from the sandbox image pinned in `MANIFEST.json`
 (`sandbox_image.ref`, from `VERSION`). Snapshot create still injects the
-service bundle's `bin/sandbox-daemon` as `/sandbox-daemon` (PID 1). After the
+service bundle's `bin/sandbox-daemon` as `/sandbox-daemon`, which `tini` starts
+as the guest's init. After the
 staged tree is normalized to `root:root`, `/home/user` is restored to `1000:1000`
-so the daemon (which drops privileges) can write the workspace.
+so the daemon (which drops privileges) can write the workspace. A snapshot built
+before `tini` was the init keeps the daemon as init until it is rebuilt; the
+runner works with both.
 
 The same script builds the code base rootfs from the code base image pinned in
 `MANIFEST.json` (`code_base_image.ref`). It is one rootfs for all n8n versions:
@@ -152,7 +155,7 @@ verification.
 
 ## Verifying the tarball
 
-The bundle runs as root on every runner host and its daemon is PID 1 of every
+The bundle runs as root on every runner host and its daemon runs as root in every
 guest, and `MANIFEST.json` travels inside the tarball, so its checksums only
 catch corruption, not a swap. Before extracting, check the download against the
 two records kept outside it:

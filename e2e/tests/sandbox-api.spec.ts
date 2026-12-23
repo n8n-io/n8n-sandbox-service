@@ -172,15 +172,14 @@ test.describe('Exec', () => {
     expect(result.timedOut).toBe(false);
   });
 
-  // SIGKILL at PID 1 is discarded by the kernel: a signal with no handler installed
-  // is never delivered to init, and SIGKILL can never have one. The sandbox is
-  // therefore untouched — worth pinning down, because it is why crashing a guest on
-  // purpose uses SIGTERM (see crashGuest), and because a test that fired this
-  // expecting a dead daemon would silently assert nothing. What a real guest death
-  // does is covered in sandbox-crash-recovery.spec.ts.
-  test('SIGKILL at PID 1 is ignored and leaves the sandbox usable', async () => {
-    const killed = await exec(sandboxId, 'kill -9 1');
-    expect(killed).toHaveSucceeded();
+  // SIGKILL at PID 1 never takes the sandbox down: the kernel discards a signal
+  // init has no handler for, and SIGKILL can never have one. In a Firecracker guest
+  // PID 1 is root's tini, so the sandbox user is refused instead, and the kill
+  // fails. Either way the sandbox is untouched. Crashing a guest on purpose uses
+  // SIGTERM at the daemon (see crashGuest). What a real guest death does is covered
+  // in sandbox-crash-recovery.spec.ts.
+  test('SIGKILL at PID 1 leaves the sandbox usable', async () => {
+    await exec(sandboxId, 'kill -9 1');
 
     const after = await exec(sandboxId, 'echo still-here');
     expect(after).toHaveSucceeded();

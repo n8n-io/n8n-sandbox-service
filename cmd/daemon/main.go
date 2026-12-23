@@ -1,6 +1,6 @@
 // Command daemon is the sandbox-daemon that runs inside every sandbox (container
 // or microVM) and serves exec and file operations to the runner. Started with
-// build parameters as the init of a builder microVM, it builds one volume image
+// build parameters in a builder microVM, it builds one volume image
 // instead and serves nothing.
 package main
 
@@ -56,7 +56,7 @@ func main() {
 	slog.Info("daemon stopped")
 }
 
-// buildVolume is build mode and never returns. Anyone but the init of a
+// buildVolume is build mode and never returns. Anyone but the daemon of a
 // builder microVM gets an error and nothing else.
 func buildVolume(params volumebuild.Params, paramsErr error) {
 	err := volumebuild.New(volumebuild.System()).Run(params, paramsErr)

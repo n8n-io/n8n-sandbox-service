@@ -365,9 +365,9 @@ func TestVolumeBuilderBootArgs(t *testing.T) {
 	params := volumebuild.Params{TarBytes: 1, Entries: 2, ContentBytes: 3, DecompressedBytes: 4}
 	const build = "SANDBOX_VOLUME_BUILD_TAR_BYTES=1 SANDBOX_VOLUME_BUILD_ENTRIES=2 SANDBOX_VOLUME_BUILD_CONTENT_BYTES=3 SANDBOX_VOLUME_BUILD_DECOMPRESSED_BYTES=4"
 	for golden, want := range map[string]string{
-		"console=ttyS0 init=/sandbox-daemon ip=172.16.0.10::172.16.0.1:255.255.255.0::eth0:off": build + " console=ttyS0 init=/sandbox-daemon",
-		"ip=dhcp   console=ttyS0  reboot=k":                                                     build + " console=ttyS0 reboot=k",
-		"console=ttyS0 -- argument":                                                             build + " console=ttyS0 -- argument",
+		"console=ttyS0 init=/usr/bin/tini ip=172.16.0.10::172.16.0.1:255.255.255.0::eth0:off -- /sandbox-daemon": build + " console=ttyS0 init=/usr/bin/tini -- /sandbox-daemon",
+		"ip=dhcp   console=ttyS0  reboot=k": build + " console=ttyS0 reboot=k",
+		"console=ttyS0 -- argument":         build + " console=ttyS0 -- argument",
 	} {
 		if got := volumeBuilderBootArgs(golden, params); got != want {
 			t.Errorf("volumeBuilderBootArgs(%q):\n got %s\nwant %s", golden, got, want)

@@ -35,7 +35,7 @@ sudo env \
   TEMPLATE_DIR=/srv/firecracker/template \
   ./scripts/build-rootfs-template.sh
 
-# 3. Golden snapshot (injects bin/sandbox-daemon as PID 1). Not portable: run on every host.
+# 3. Golden snapshot (injects bin/sandbox-daemon, started by tini). Not portable: run on every host.
 sudo ./scripts/create-golden-snapshot.sh \
   --kernel /srv/firecracker/template/vmlinux \
   --ext4 /srv/firecracker/template/rootfs.ext4 \

@@ -21,6 +21,7 @@ func System() Sys {
 type unsupportedSys struct{}
 
 func (unsupportedSys) Pid() int  { return os.Getpid() }
+func (unsupportedSys) Ppid() int { return os.Getppid() }
 func (unsupportedSys) Euid() int { return os.Geteuid() }
 
 func (unsupportedSys) Tar(string, int64) (io.ReadCloser, error) { return nil, errors.ErrUnsupported }

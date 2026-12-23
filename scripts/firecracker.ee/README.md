@@ -14,7 +14,7 @@ code (see `AGENTS.md`).
 | `bump-firecracker-kernel.sh` | Move that pin to the newest same-line kernel in those builds (weekly workflow, not in the bundle) |
 | `build-rootfs-template.sh` | `rootfs.ext4` from the sandbox or code base OCI image + `vmlinux` |
 | `configure-host-nat.sh` | Host MASQUERADE / FORWARD for `fc-veth+` |
-| `create-golden-snapshot.sh` | Host-local golden snapshot (injects daemon as PID 1) |
+| `create-golden-snapshot.sh` | Host-local golden snapshot (injects the daemon, started by tini) |
 | `setup-firecracker-e2e-vm.sh` | Full e2e VM bootstrap (uses the scripts above) |
 
 Packaging: `package-golden-build.sh` copies these into the
