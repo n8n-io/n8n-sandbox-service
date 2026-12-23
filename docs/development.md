@@ -92,7 +92,7 @@ The output is colored on a terminal. `NO_COLOR=1` turns the colors off. `FORCE_C
 
 ## Tests
 
-The [Task API v1 contract suite](../contract-tests/README.md) runs against the local stack with the test runtime published by `make up`.
+The [Task API v1 contract suite](../contract-tests/README.md) runs against the local stack with the test runtime published by `make up`. CI runs it on each PR, together with the [latest released suite](../contract-tests/README.md#ci).
 
 Run Go unit tests:
 

@@ -186,6 +186,12 @@ jobs:
   e2e:
     uses: ./.github/workflows/e2e.yml
 
+  contract-tests:
+    uses: ./.github/workflows/contract-tests.yml
+    with:
+      ref: ${{ github.sha }}
+      released-suite: true
+
   firecracker-changes:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -249,7 +255,7 @@ jobs:
   # PRs cannot be merged unless this job passes.
   required-checks:
     name: Required Checks
-    needs: [check, lint, integration, sdk, docker, helm, golden-build, e2e, firecracker-changes, e2e-firecracker]
+    needs: [check, lint, integration, sdk, docker, helm, golden-build, e2e, contract-tests, firecracker-changes, e2e-firecracker]
     if: always()
     runs-on: ubuntu-latest
     steps:
