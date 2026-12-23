@@ -228,7 +228,7 @@ test.describe('Volumes attached on create', FIRECRACKER_ONLY, () => {
       expect(write.exit_code).not.toBe(0);
       expect(write.stderr).toContain('Read-only file system');
 
-      // The guest has no /proc: statvfs reports the mount flags.
+      // statvfs reports the mount flags.
       const flags = await exec(
         id,
         `python3 -c "import os; f = os.statvfs('/mnt/data').f_flag; print(f & os.ST_RDONLY, f & os.ST_NOSUID, f & os.ST_NODEV, f & os.ST_NOEXEC)"`,
