@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -47,6 +49,10 @@ type fakeAdapter struct {
 	deleteErrors []error
 	// ignoreLabelFilter makes ListSandboxes return every sandbox.
 	ignoreLabelFilter bool
+	// storedDigests are the volumes the adapter has; a create for another gets VOLUMES_MISSING.
+	storedDigests map[string]struct{}
+	// attachedAnswer is volumes_attached when set; otherwise every volume is attached.
+	attachedAnswer []bool
 
 	stateByID map[string]pb.SandboxState
 	// getSandboxError is returned by GetSandbox when set.
@@ -81,6 +87,22 @@ func newFakeAdapter(daemonBaseURL string) *fakeAdapter {
 		daemonBaseURL: daemonBaseURL,
 		labelsByID:    map[string]map[string]string{},
 		stateByID:     map[string]pb.SandboxState{},
+		storedDigests: map[string]struct{}{},
+	}
+}
+
+// mountVolumes sets mounts_volumes. Call it before Prepare.
+func (adapter *fakeAdapter) mountVolumes() {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	adapter.info.MountsVolumes = true
+}
+
+func (adapter *fakeAdapter) storeVolumes(digests ...string) {
+	adapter.mutex.Lock()
+	defer adapter.mutex.Unlock()
+	for _, digest := range digests {
+		adapter.storedDigests[digest] = struct{}{}
 	}
 }
 
@@ -99,9 +121,22 @@ func (adapter *fakeAdapter) CreateSandbox(_ context.Context, request *pb.CreateS
 		adapter.createErrors = adapter.createErrors[1:]
 		return nil, err
 	}
+	var missingDigests []string
+	for _, mount := range request.GetVolumes() {
+		if _, stored := adapter.storedDigests[mount.GetSha256()]; !stored {
+			missingDigests = append(missingDigests, mount.GetSha256())
+		}
+	}
+	if len(missingDigests) > 0 {
+		return nil, volumesMissingRefusal(missingDigests...)
+	}
+	attached := slices.Repeat([]bool{true}, len(request.GetVolumes()))
+	if adapter.attachedAnswer != nil {
+		attached = adapter.attachedAnswer
+	}
 	adapter.labelsByID[request.GetSandboxId()] = request.GetLabels()
 	adapter.stateByID[request.GetSandboxId()] = pb.SandboxState_SANDBOX_STATE_RUNNING
-	return &pb.CreateSandboxResponse{DaemonEndpoint: adapter.endpoint()}, nil
+	return &pb.CreateSandboxResponse{DaemonEndpoint: adapter.endpoint(), VolumesAttached: attached}, nil
 }
 
 func (adapter *fakeAdapter) DeleteSandbox(_ context.Context, request *pb.DeleteSandboxRequest) (*pb.DeleteSandboxResponse, error) {
@@ -228,6 +263,15 @@ func (adapter *fakeAdapter) has(sandboxID string) bool {
 
 func capacityRefusal() error {
 	refusal, _ := status.New(codes.ResourceExhausted, "").WithDetails(&errdetails.ErrorInfo{Domain: adapterErrorDomain, Reason: capacityExhaustedCause})
+	return refusal.Err()
+}
+
+func volumesMissingRefusal(digests ...string) error {
+	refusal, _ := status.New(codes.FailedPrecondition, "").WithDetails(&errdetails.ErrorInfo{
+		Domain:   adapterErrorDomain,
+		Reason:   volumesMissingCause,
+		Metadata: map[string]string{missingVolumesKey: strings.Join(digests, ",")},
+	})
 	return refusal.Err()
 }
 

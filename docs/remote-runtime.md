@@ -4,7 +4,7 @@ The remote runtime runs sandboxes on a platform you already trust, instead of Do
 
 The remote runtime and its contract are experimental, and can still change in incompatible ways until they are marked stable.
 
-`protocol_version` in `GetInfo` is the version of the contract. The package `remoteruntime.v1` is version 1, and the runner refuses an adapter that reports a version it does not support. A new field, call or feature does not change the version. An adapter ignores a field it does not know, without an error, so a new limit or rule in a field alone is not safe: the runner could not tell whether the adapter keeps it. So a new feature that an adapter must understand gets a flag in `GetInfo`, and the runner uses the feature only with an adapter that sets the flag. `mounts_volumes` and `code_sandboxes` are such flags, and the runner does not read them yet. A breaking change gets a new package, `remoteruntime.v2`, and version 2.
+`protocol_version` in `GetInfo` is the version of the contract. The package `remoteruntime.v1` is version 1, and the runner refuses an adapter that reports a version it does not support. A new field, call or feature does not change the version. An adapter ignores a field it does not know, without an error, so a new limit or rule in a field alone is not safe: the runner could not tell whether the adapter keeps it. So a new feature that an adapter must understand gets a flag in `GetInfo`, and the runner uses the feature only with an adapter that sets the flag. `mounts_volumes` and `code_sandboxes` are such flags. The runner reads `mounts_volumes` at start, and does not read `code_sandboxes` yet. A breaking change gets a new package, `remoteruntime.v2`, and version 2.
 
 The contract is [`proto/remoteruntime/v1/remoteruntime.proto`](../proto/remoteruntime/v1/remoteruntime.proto); its comments are normative. Its `go_package` points into `internal/` of this repository, so generate your own bindings from the proto file and set your own `go_package`.
 
@@ -12,7 +12,7 @@ The contract is [`proto/remoteruntime/v1/remoteruntime.proto`](../proto/remoteru
 
 Build the image with `make docker-runner-remote-amd64` (or `-arm64`). It reads the [shared runner variables](configuration.md#shared-runner-config) and the [remote variables](configuration.md#remote-runner-backend-config): the adapter address, token and CA, an optional client certificate, optional mTLS to the daemons, and the sandbox image pinned by digest. Give each runner a stable, unique `SANDBOX_RUNNER_ID`: a restarted runner deletes the sandboxes with its ID, because it keeps no record of them. The default is the hostname, so use a StatefulSet. The adapter token is sent only over TLS 1.3.
 
-Not supported yet: code sandboxes and required volumes are refused, and optional volumes are left out.
+Not supported yet: code sandboxes are refused, and volumes are not uploaded. The comment on `mounts_volumes` in the proto says what the runner sends.
 
 ## Rules for the adapter
 
