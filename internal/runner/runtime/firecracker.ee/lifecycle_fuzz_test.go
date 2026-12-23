@@ -254,9 +254,11 @@ func (h *lifecycleHarness) failing(fault lifecycleFault) bool {
 	return h.armed[0] == fault || h.armed[1] == fault
 }
 
-func (h *lifecycleHarness) sandboxIDOfSocket(socketPath string) (string, bool) {
+// sandboxIDNamedIn finds the sandbox whose jail an API socket path or a host
+// script names.
+func (h *lifecycleHarness) sandboxIDNamedIn(socketPathOrScript string) (string, bool) {
 	for _, sandboxID := range lifecycleSandboxIDs {
-		if strings.Contains(socketPath, "sandbox-"+shortID(sandboxID)) {
+		if strings.Contains(socketPathOrScript, "sandbox-"+shortID(sandboxID)) {
 			return sandboxID, true
 		}
 	}
@@ -281,6 +283,11 @@ func (h *lifecycleHarness) installFakes() {
 		case known:
 		case strings.Contains(script, "mount --bind"):
 			kind.fault = faultPrepareJail
+			// mount --bind fails on a missing source, as after a failed delete.
+			sandboxID, _ := h.sandboxIDNamedIn(script)
+			if _, err := os.Stat(sandboxSnapshotMemPath(sandboxDataDir(h.rt.runnerConfig.DataDir, sandboxID))); err != nil {
+				return err
+			}
 		case strings.Contains(script, "umount -l"):
 			kind.fault = faultCleanupHost
 		}
@@ -346,7 +353,7 @@ func (h *lifecycleHarness) installFakes() {
 	}
 	// withVM is what Firecracker would answer on an API socket whose microVM is gone.
 	withVM := func(socketPath string) (*lifecycleVM, string, error) {
-		sandboxID, _ := h.sandboxIDOfSocket(socketPath)
+		sandboxID, _ := h.sandboxIDNamedIn(socketPath)
 		vm := h.liveVMOf(sandboxID)
 		if vm == nil {
 			return nil, sandboxID, errors.New("no microVM behind the API socket")
@@ -394,9 +401,6 @@ func (h *lifecycleHarness) installFakes() {
 		h.restores++
 		if h.failing(faultLoadSnapshot) {
 			return errInjectedFault
-		}
-		if _, statErr := os.Stat(sandboxSnapshotMemPath(sandboxDataDir(h.rt.runnerConfig.DataDir, sandboxID))); statErr != nil {
-			return statErr
 		}
 		return nil
 	}
@@ -568,7 +572,8 @@ func (h *lifecycleHarness) apply(step lifecycleStep) {
 		case !hadFreeSlot:
 			h.expect(err != nil && after == before, "wake with no free slot: err=%v", err)
 		default:
-			// A failed delete drops the snapshot files, which the fake restore needs.
+			// A failed delete removes the data dir, so the jail has nothing to mount.
+			h.expect(!h.deleteFailedByID[sandboxID] || err != nil, "woke after a failed delete")
 			h.expect(!faultFree || h.deleteFailedByID[sandboxID] || err == nil, "wake failed without a fault: %v", err)
 			if err == nil {
 				// ensureSandboxRunningOnce: a recovery is a cold boot, and only a pinned sandbox gets one.
