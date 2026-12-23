@@ -16,6 +16,7 @@
 - [Configuration](configuration.md) — every environment variable for API, runner and daemon; metrics; disk quotas
 - [REST API](API.md) — endpoint reference and error contract
 - [Limits](limits.md) — every limit on requests, sandboxes, executions, sizes and time, in one place
+- [Code daemon](code-daemon.md) — task lifecycle, task input, and the runtime protocol inside a code sandbox
 - [Volume store helper](volume-store-helper.md) — the protocol between the API and a `remote` volume store
 - [Remote runtime](remote-runtime.md) — run sandboxes on your own platform through a gRPC runtime adapter
 - [Remote runtime adapter guide](remote-runtime-adapter-guide.md) — the steps to write an adapter, and how to test it
