@@ -5,6 +5,8 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -98,4 +100,17 @@ func writeJSON(writer http.ResponseWriter, status int, data any) {
 
 func writeError(writer http.ResponseWriter, status int, message string) {
 	writeJSON(writer, status, map[string]string{"error": message})
+}
+
+// writeInternalError answers a failed operation with message, a fixed text that
+// says what failed. The API relays the body to its client and the text of err
+// can hold internal details, so only the log gets it. A client that has gone is
+// not a failure of the runner.
+func writeInternalError(writer http.ResponseWriter, request *http.Request, status int, message string, err error) {
+	level := slog.LevelError
+	if errors.Is(request.Context().Err(), context.Canceled) {
+		level = slog.LevelInfo
+	}
+	slog.Log(request.Context(), level, message, "sandbox_id", request.PathValue("id"), "error", err)
+	writeError(writer, status, message)
 }

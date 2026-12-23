@@ -7,7 +7,6 @@ package runner
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
@@ -184,7 +183,7 @@ func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.Run
 
 		target, err := url.Parse(daemonBaseURL)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, fmt.Sprintf("invalid daemon url: %v", err))
+			writeInternalError(writer, request, http.StatusInternalServerError, "invalid daemon url", err)
 			return
 		}
 
@@ -330,7 +329,7 @@ func resolveDaemonURL(writer http.ResponseWriter, request *http.Request, rt runn
 			if errors.Is(wakeErr, runnerruntime.ErrSandboxNotFound) {
 				writeSandboxNotFound(writer)
 			} else {
-				writeError(writer, http.StatusServiceUnavailable, "sandbox start: "+wakeErr.Error())
+				writeInternalError(writer, request, http.StatusServiceUnavailable, "sandbox start failed", wakeErr)
 			}
 			return "", false
 		}
@@ -351,9 +350,10 @@ func resolveDaemonURL(writer http.ResponseWriter, request *http.Request, rt runn
 		} else if errors.Is(err, runnerruntime.ErrSandboxNotRunning) {
 			writeError(writer, http.StatusBadGateway, runnerruntime.ErrSandboxNotRunning.Error())
 		} else if errors.Is(err, runnerruntime.ErrSandboxNetworkUnavailable) {
+			slog.WarnContext(request.Context(), "sandbox temporarily unavailable", "sandbox_id", id, "error", err)
 			writeError(writer, http.StatusServiceUnavailable, "sandbox temporarily unavailable")
 		} else {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to find the sandbox daemon", err)
 		}
 		return "", false
 	}

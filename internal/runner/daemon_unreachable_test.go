@@ -2,8 +2,10 @@ package runner
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -100,5 +102,56 @@ func TestProxyHandlersAnswerNotFoundWhenTheRuntimeLostTheSandbox(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The API relays these bodies to its client, so the text of the error goes to
+// the log alone.
+func TestProxyHidesRuntimeErrors(t *testing.T) {
+	const detail = "internal detail"
+	for name, tc := range map[string]struct {
+		rt         *fakeRuntime
+		wantStatus int
+		wantError  string
+	}{
+		"the wake fails":           {&fakeRuntime{daemonErr: runnerruntime.ErrSandboxNotRunning, ensureErr: errors.New(detail)}, http.StatusServiceUnavailable, "sandbox start failed"},
+		"the daemon lookup fails":  {&fakeRuntime{daemonErr: errors.New(detail)}, http.StatusInternalServerError, "failed to find the sandbox daemon"},
+		"the sandbox has no IP":    {&fakeRuntime{daemonErr: fmt.Errorf("%w: %s", runnerruntime.ErrSandboxNetworkUnavailable, detail)}, http.StatusServiceUnavailable, "sandbox temporarily unavailable"},
+		"the daemon URL is broken": {&fakeRuntime{daemonURL: "http://[" + detail}, http.StatusInternalServerError, "invalid daemon url"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			rec := httptest.NewRecorder()
+
+			ProxyHandler(tc.rt, proxyTestConfig(), metrics.NewRunnerRecorder(false)).ServeHTTP(rec, proxyTestRequest())
+
+			want := `{"error":"` + tc.wantError + `"}`
+			if got := strings.TrimSpace(rec.Body.String()); rec.Code != tc.wantStatus || got != want {
+				t.Fatalf("got %d body=%s, want %d body=%s", rec.Code, got, tc.wantStatus, want)
+			}
+			if !strings.Contains(buf.String(), detail) {
+				t.Fatalf("log %q does not have the error", buf.String())
+			}
+		})
+	}
+}
+
+func TestWriteInternalErrorLogLevel(t *testing.T) {
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	for wantLevel, ctx := range map[string]context.Context{"ERROR": context.Background(), "INFO": gone} {
+		var buf bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+
+		writeInternalError(httptest.NewRecorder(), proxyTestRequest().WithContext(ctx), http.StatusInternalServerError, "failed", errors.New("internal detail"))
+
+		if !strings.Contains(buf.String(), `"level":"`+wantLevel+`"`) {
+			t.Fatalf("log %q, want level %s", buf.String(), wantLevel)
+		}
 	}
 }
