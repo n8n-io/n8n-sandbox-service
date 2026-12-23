@@ -11,6 +11,12 @@ SANDBOX_API_KEY=test pnpm test
 
 `SANDBOX_URL` defaults to `http://localhost:8080`. `SANDBOX_RUNTIME_VERSION` defaults to `0.0.0-e2e`. The HTTP adapter checks status codes and NDJSON framing without the SDK. Each test uses a unique name and deletes its sandboxes by name.
 
+## CI
+
+CI builds the service from each PR to `main` and runs two suites against it: the suite from the PR, and the suite and HTTP adapter from the latest `contract-tests/v*` tag. The released suite stops a PR from changing the service and its assertions together.
+
+To correct a wrong assertion, first release a suite that accepts both the old and the new behavior. Then change the service.
+
 ## Use the suite in another repository
 
 `pnpm pack` builds an ESM package with the shared scenarios and types, not the HTTP adapter. It is not on npm. Each release attaches the tarball to the `contract-tests/vX.Y.Z` [GitHub Release](https://github.com/n8n-io/n8n-sandbox-service/releases). Install it from the release URL as a dev dependency alongside Vitest 4.1.1 or later in the 4.x line:

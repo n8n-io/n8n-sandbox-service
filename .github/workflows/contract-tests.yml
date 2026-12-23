@@ -7,6 +7,12 @@ on:
         description: "Commit to build the service and the suite from"
         required: true
         type: string
+      # Off for the release workflows: a major release may break the guarantees of
+      # the previous suite, which must not block it. CI turns it on.
+      released-suite:
+        description: "Also run the latest released suite against the same service"
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -46,6 +52,7 @@ jobs:
       # The service under test is built from this commit, as by make up. Hosted
       # runners have no Sysbox, so the runners run privileged.
       - name: Start the local stack
+        id: stack
         env:
           PRIVILEGED: "1"
         run: |
@@ -68,6 +75,41 @@ jobs:
         env:
           SANDBOX_API_KEY: test
         run: pnpm test
+
+      # The released steps also run when the suite above fails, to show whether
+      # the change breaks a released guarantee.
+      - name: Find the latest released suite
+        id: released
+        if: ${{ !cancelled() && inputs.released-suite && steps.stack.outcome == 'success' }}
+        run: |
+          refs=$(git ls-remote --refs origin 'refs/tags/contract-tests/v*')
+          version=$(sed -nE 's#.*/contract-tests/v##; /^[0-9]+\.[0-9]+\.[0-9]+$/p' <<< "$refs" | sort -V | tail -1)
+          if [[ -z "$version" ]]; then
+            echo "::error::Found no contract-tests/v* release tag."
+            exit 1
+          fi
+          echo "Latest released suite: $version"
+          echo "tag=contract-tests/v$version" >> "$GITHUB_OUTPUT"
+
+      # The tag has the HTTP adapter, which the release tarball does not. With the
+      # adapter from this commit, a change to both the API and the adapter would pass.
+      - name: Check out the released suite
+        if: ${{ !cancelled() && steps.released.outputs.tag != '' }}
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: refs/tags/${{ steps.released.outputs.tag }}
+          path: released
+          sparse-checkout: contract-tests
+          persist-credentials: false
+
+      - name: Run the released contract suite
+        if: ${{ !cancelled() && steps.released.outputs.tag != '' }}
+        working-directory: released/contract-tests
+        env:
+          SANDBOX_API_KEY: test
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
 
       - name: Show service logs
         if: failure()
