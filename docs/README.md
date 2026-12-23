@@ -32,6 +32,6 @@
 ## Development and release
 
 - [Development guide](development.md) — building, running locally, tests, playground, SDK, formatting
-- [Release process](RELEASE.md) — service and SDK release pipelines
+- [Release process](RELEASE.md) — service, SDK and contract suite release pipelines
 - [Firecracker golden-build bundle](../BUNDLE.md) — tarball contract and rollout order for Firecracker hosts
 - [End-to-end tests](../e2e/README.md) · [Benchmarks](../benchmarks/README.md)

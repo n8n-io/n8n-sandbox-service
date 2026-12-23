@@ -1,6 +1,6 @@
 {
   "name": "@n8n/sandbox-contract-tests",
-  "version": "1.0.0",
+  "version": "0.0.0",
   "description": "Reusable Vitest contracts for the sandbox Task API",
   "type": "module",
   "files": ["dist"],
@@ -19,6 +19,9 @@
     "test": "vitest run"
   },
   "packageManager": "pnpm@12.3.4",
+  "engines": {
+    "node": ">=24"
+  },
   "peerDependencies": {
     "vitest": "^4.1.1"
   },

@@ -1,0 +1,124 @@
+name: Contract Tests Release Prep
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump type (ignored when version is set). Major means a breaking change to Task API v1 guarantees."
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+      version:
+        description: "Exact version to release (x.y.z). Overrides bump."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+# Serialized: the already-released checks below read and then write refs.
+concurrency:
+  group: release-contract-tests-prep
+  cancel-in-progress: false
+
+jobs:
+  prep-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          ref: main
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version-file: contract-tests/package.json
+
+      - name: Generate GitHub App Token
+        id: generate-token
+        uses: actions/create-github-app-token@29824e69f54612133e76f7eaac726eef6c875baf # v2.2.1
+        with:
+          app-id: ${{ secrets.N8N_ASSISTANT_APP_ID }}
+          private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
+
+      - name: Bump version
+        id: bump
+        working-directory: contract-tests
+        env:
+          BUMP: ${{ inputs.bump }}
+          OVERRIDE: ${{ inputs.version }}
+        run: |
+          if [[ -n "$OVERRIDE" ]] && ! [[ "$OVERRIDE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must be x.y.z, got '${OVERRIDE}'"
+            exit 1
+          fi
+          npm version "${OVERRIDE:-$BUMP}" --no-git-tag-version
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Fail if version was already released
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          for ref in "refs/tags/contract-tests/v${VERSION}" "refs/heads/contract-tests/release/${VERSION}"; do
+            # "No such ref" and "origin did not answer" both print nothing.
+            if ! matches=$(git ls-remote origin "$ref"); then
+              echo "::error::Could not reach origin to look up ${ref}. Re-run once origin is reachable."
+              exit 1
+            fi
+            if [[ -n "$matches" ]]; then
+              echo "::error::${ref} already exists. Pick a different version or delete the stale ref."
+              exit 1
+            fi
+          done
+
+      # Releases build from the tip of main, so a lower number cannot describe what
+      # it ships. Release branches count: a version is only tagged at publish.
+      - name: Fail if version is not newer than the latest release
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          if ! refs=$(git ls-remote --refs origin 'refs/tags/contract-tests/v*' 'refs/heads/contract-tests/release/*'); then
+            echo "::error::Could not reach origin to list releases. Re-run once origin is reachable."
+            exit 1
+          fi
+          latest=$(sed -nE 's#.*/contract-tests/(v|release/)##; /^[0-9]+\.[0-9]+\.[0-9]+$/p' <<< "$refs" \
+            | sort -V | tail -1)
+          if [[ -z "$latest" ]]; then
+            if [[ "$VERSION" != 1.0.0 ]]; then
+              echo "::error::Choose major for the first release (1.0.0)."
+              exit 1
+            fi
+            exit 0
+          fi
+          if [[ "$(printf '%s\n%s\n' "$VERSION" "$latest" | sort -V | head -1)" == "$VERSION" ]]; then
+            echo "::error::v${VERSION} is not newer than v${latest}, which is released or in flight."
+            exit 1
+          fi
+
+      - name: Create release branch
+        run: git push origin HEAD:refs/heads/contract-tests/release/${{ steps.bump.outputs.version }}
+
+      - name: Create Pull Request
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          printf '%s\n' \
+            "Automated release PR for \`@n8n/sandbox-contract-tests@${VERSION}\`." \
+            "" \
+            "Merging this PR runs the suite against the service built from the merge commit," \
+            "then attaches \`n8n-sandbox-contract-tests-${VERSION}.tgz\` to the \`contract-tests/v${VERSION}\` GitHub Release." \
+            > /tmp/pr-body.md
+
+          npm ci --ignore-scripts --prefix .github/scripts
+          node .github/scripts/create-signed-commit-pr.mjs \
+            --base "contract-tests/release/${VERSION}" \
+            --branch "contract-tests/release-pr/${VERSION}" \
+            --title "contract-tests: release v${VERSION}" \
+            --body-file /tmp/pr-body.md \
+            --message "contract-tests: release v${VERSION}" \
+            -- contract-tests/package.json
