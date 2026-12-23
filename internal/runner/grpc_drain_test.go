@@ -211,6 +211,37 @@ func TestDeleteSandboxWaitsForTheDaemonThenRemoves(t *testing.T) {
 	}
 }
 
+// A gateway in front of the daemon refuses a drain without the path prefix or
+// the headers of the endpoint, as it refuses any other call. Without a
+// gateway, the drain goes to the root and carries no endpoint header.
+func TestDeleteSandboxDrainsWithThePathPrefixAndHeadersOfTheEndpoint(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		pathPrefix string
+		headers    map[string]string
+	}{
+		"gateway":    {"/gateway/sandbox-1", map[string]string{"X-Gateway-Key": "gateway-key"}},
+		"no gateway": {"", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if request.Method != http.MethodDelete || request.URL.Path != testCase.pathPrefix+"/" ||
+					request.Header.Get("X-Gateway-Key") != testCase.headers["X-Gateway-Key"] {
+					writer.WriteHeader(http.StatusBadGateway)
+					return
+				}
+				writer.WriteHeader(http.StatusNoContent)
+			}))
+			t.Cleanup(daemon.Close)
+			rt := &headerRuntime{&fakeRuntime{daemonURL: daemon.URL + testCase.pathPrefix}, testCase.headers}
+
+			response, err := deleteWithGracePeriod(controlContext(t), newDrainControl(rt), 30)
+			if err != nil || !response.GetDrained() {
+				t.Fatalf("DeleteSandbox() = %+v, %v; want drained = true and no error", response, err)
+			}
+		})
+	}
+}
+
 // The tasks get the full grace period. Then the runner removes the sandbox
 // and says that it stopped them.
 func TestDeleteSandboxRemovesWhenTheGracePeriodEnds(t *testing.T) {
