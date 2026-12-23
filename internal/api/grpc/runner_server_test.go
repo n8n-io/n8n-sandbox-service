@@ -52,7 +52,7 @@ func TestConnectRejectsInvalidHTTPBaseURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(grpc.WaitForHandlers(true))
 	pb.RegisterRunnerRegistryServer(srv, &RunnerRegistryServer{Token: token, Reg: reg})
 	go func() { _ = srv.Serve(lis) }()
 	defer srv.Stop()
@@ -102,7 +102,7 @@ func TestConnectRejectsPlaintextHTTPBaseURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(grpc.WaitForHandlers(true))
 	pb.RegisterRunnerRegistryServer(srv, &RunnerRegistryServer{Token: token, Reg: reg})
 	go func() { _ = srv.Serve(lis) }()
 	defer srv.Stop()
@@ -148,7 +148,7 @@ func TestConnectRunnerIDCannotChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(grpc.WaitForHandlers(true))
 	pb.RegisterRunnerRegistryServer(srv, &RunnerRegistryServer{Token: token, Reg: reg})
 	go func() { _ = srv.Serve(lis) }()
 	defer srv.Stop()
@@ -194,7 +194,7 @@ func TestConnectEmptyRunnerIDAfterCommitUsesCommittedID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(grpc.WaitForHandlers(true))
 	pb.RegisterRunnerRegistryServer(srv, &RunnerRegistryServer{Token: token, Reg: reg})
 	go func() { _ = srv.Serve(lis) }()
 	defer srv.Stop()
@@ -240,7 +240,7 @@ func TestConnectStoresCordon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(grpc.WaitForHandlers(true))
 	pb.RegisterRunnerRegistryServer(srv, &RunnerRegistryServer{Token: token, Reg: reg})
 	go func() { _ = srv.Serve(lis) }()
 	defer srv.Stop()
@@ -285,7 +285,7 @@ func TestConnectRequiresControlGRPCAddr(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(grpc.WaitForHandlers(true))
 	pb.RegisterRunnerRegistryServer(srv, &RunnerRegistryServer{Token: token, Reg: reg})
 	go func() { _ = srv.Serve(lis) }()
 	defer srv.Stop()
