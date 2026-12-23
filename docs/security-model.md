@@ -358,8 +358,11 @@ to each other. The blocked ranges are dropped by iptables FORWARD rules inside
 each namespace, which also covers the uplink addresses of other slots and the
 runner's own addresses. Egress `none` is a `FORWARD` drop on the TAP inserted
 ahead of those rules at activation; it goes with the namespace at teardown, so
-it never carries over to the next sandbox on the slot. Guest kernels boot with
-IPv6 disabled.
+it never carries over to the next sandbox on the slot. Only the guest's own
+traffic, from its own address, leaves through the uplink. FORWARD rules drop
+other TAP sources and new connections arriving from the uplink; OUTPUT rules
+drop what the namespace itself sends there, IPv4 and IPv6. Guest kernels boot
+with IPv6 disabled.
 
 Guests also boot with `pci=off`, and the runner never passes `--enable-pci` to
 Firecracker, so every virtio device is on the MMIO transport. That is a

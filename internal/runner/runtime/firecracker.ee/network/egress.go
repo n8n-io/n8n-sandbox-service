@@ -29,18 +29,23 @@ ip netns exec %s iptables -w 5 -C FORWARD -i %s -j DROP 2>/dev/null \
 }
 
 // forwardEgressRules returns iptables FORWARD rules applied inside a sandbox
-// netns to block guest egress to private IPv4 ranges.
-func forwardEgressRules(netns, tapIface string) []string {
+// netns to allow only the configured guest address, block private IPv4 ranges,
+// and refuse new connections arriving through the uplink.
+func forwardEgressRules(netns, tapIface, guestIP string) []string {
 	quote := shellquote.Quote
 	lines := []string{
-		fmt.Sprintf("ip netns exec %s iptables -w 5 -A FORWARD -i %s -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
-			quote(netns), quote(tapIface)),
+		fmt.Sprintf("ip netns exec %s iptables -w 5 -A FORWARD -i %s ! -s %s -j DROP",
+			quote(netns), quote(tapIface), quote(guestIP)),
 	}
 	for _, cidr := range netpolicy.PrivateRangesV4 {
 		lines = append(lines, fmt.Sprintf("ip netns exec %s iptables -w 5 -A FORWARD -i %s -d %s -j DROP",
 			quote(netns), quote(tapIface), quote(cidr)))
 	}
-	lines = append(lines, fmt.Sprintf("ip netns exec %s iptables -w 5 -A FORWARD -i %s -j ACCEPT",
-		quote(netns), quote(tapIface)))
+	lines = append(lines,
+		fmt.Sprintf("ip netns exec %s iptables -w 5 -A FORWARD -i %s -j ACCEPT",
+			quote(netns), quote(tapIface)),
+		fmt.Sprintf("ip netns exec %s iptables -w 5 -A FORWARD -i %s -m conntrack --ctstate NEW -j DROP",
+			quote(netns), quote(uplinkIfaceName)),
+	)
 	return lines
 }

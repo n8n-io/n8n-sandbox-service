@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { createServer, type AddressInfo } from 'node:net';
 import './matchers';
+import { firecrackerPid, jailerID, run, runInNetns, shellInNetnsAs } from './firecracker-helpers';
 import {
   ADMIN_API_KEY,
   BASE_URL,
@@ -616,6 +618,100 @@ test.describe('Reused slot', FIRECRACKER_ONLY, () => {
       expect(allowed, "expected the sealed sandbox's DROP to have gone with its namespace").toHaveSucceeded();
       expect(allowed.stdout.trim()).toBe('200');
     } finally {
+      await deleteSandbox(id);
+    }
+  });
+});
+
+// These connections start in the slot's network namespace itself, as the
+// microVM's user, rather than in the guest.
+test.describe('Slot uplink', FIRECRACKER_ONLY, () => {
+  test("only the guest's forwarded traffic leaves through it", async () => {
+    const id = await createSandbox();
+    const server = createServer((socket) => socket.destroy());
+    try {
+      await new Promise<void>((done) => server.listen(0, '::', done));
+      const { port } = server.address() as AddressInfo;
+
+      const pid = firecrackerPid(id);
+      const user = jailerID(pid);
+      const address = await execWithTransientRetry(id, 'hostname -I', { timeoutMs: 5_000 });
+      expect(address).toHaveSucceeded();
+      const guestIP = address.stdout.trim().split(/\s+/)[0];
+      expect(guestIP).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+
+      // The unprivileged guest shell cannot choose another source address,
+      // so this asserts the source and uplink rules on the live slot.
+      const sourceDrop = runInNetns(pid, [
+        'iptables',
+        '-w',
+        '5',
+        '-C',
+        'FORWARD',
+        '-i',
+        'fc-tap-0',
+        '!',
+        '-s',
+        guestIP,
+        '-j',
+        'DROP',
+      ]);
+      expect(sourceDrop.status, sourceDrop.output).toBe(0);
+      const uplinkDrop = runInNetns(pid, [
+        'iptables',
+        '-w',
+        '5',
+        '-C',
+        'FORWARD',
+        '-i',
+        'fc-uplink',
+        '-m',
+        'conntrack',
+        '--ctstate',
+        'NEW',
+        '-j',
+        'DROP',
+      ]);
+      expect(uplinkDrop.status, uplinkDrop.output).toBe(0);
+      const forwardRules = runInNetns(pid, ['iptables', '-w', '5', '-S', 'FORWARD']);
+      expect(forwardRules.status, forwardRules.output).toBe(0);
+      expect(forwardRules.output).not.toContain(
+        '-A FORWARD -i fc-tap-0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT',
+      );
+
+      const route = shellInNetnsAs(pid, user, 'ip -4 route show default').output;
+      const hostIP = /via (\S+) dev fc-uplink/.exec(route)?.[1];
+      expect(hostIP, `default route: ${route}`).toBeTruthy();
+      const veth = run('ip', ['-o', 'addr', 'show', 'to', hostIP!]).output.split(/\s+/)[1];
+      const addresses = run('ip', ['-6', '-o', 'addr', 'show', 'dev', veth, 'scope', 'link']).output;
+      const linkLocal = /inet6 (fe80:[^/]+)/.exec(addresses)?.[1];
+      expect(linkLocal, `IPv6 addresses of ${veth}: ${addresses}`).toBeTruthy();
+
+      const connect = (address: string) => shellInNetnsAs(pid, user, tcpOpen(address, port));
+      const targets = [
+        { iptables: 'iptables', address: hostIP! },
+        { iptables: 'ip6tables', address: `${linkLocal}%fc-uplink` },
+      ];
+
+      for (const { address } of targets) {
+        expect(connect(address).status, `expected no connection to ${address}`).not.toBe(0);
+      }
+
+      const egress = await exec(id, `curl -fsSL -o /dev/null -w '%{http_code}' --max-time 15 https://example.com/`, {
+        timeoutMs: 30_000,
+      });
+      expect(egress).toHaveSucceeded();
+      expect(egress.stdout.trim()).toBe('200');
+
+      // Without the rule the same connection succeeds, so the rule is what
+      // refused it above.
+      for (const { iptables, address } of targets) {
+        const removed = runInNetns(pid, [iptables, '-w', '5', '-D', 'OUTPUT', '-o', 'fc-uplink', '-j', 'DROP']);
+        expect(removed.status, removed.output).toBe(0);
+        await expect.poll(() => connect(address).status, { message: address }).toBe(0);
+      }
+    } finally {
+      server.close();
       await deleteSandbox(id);
     }
   });

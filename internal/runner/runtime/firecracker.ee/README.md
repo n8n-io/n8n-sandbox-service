@@ -34,7 +34,7 @@ Host fc-veth-{slot} ── FORWARD ── MASQUERADE ── internet
 API/exec: 127.0.0.1 proxy ── setns ── guest:8081
 ```
 
-`network/network.go` owns topology (netns, TAP, veth, routes, NAT); `network/egress.go` owns the `FORWARD` rules for the `netpolicy` denylist shared with Docker and the egress `none` rule, a `FORWARD -i <tap> -j DROP` inserted ahead of them. Guest IPv6 is disabled via `ipv6.disable=1` in the snapshot boot args, `sysctl.user.max_user_namespaces=0` refuses user namespaces as Docker's default seccomp profile does, and `pci=off` keeps virtio on MMIO (why: [docs/security-model.md](../../../../docs/security-model.md), "Guest to host and network"); changing boot args requires a snapshot rebuild.
+Only the guest's own traffic, from its configured address, leaves through `fc-uplink`: FORWARD drops other TAP sources and new connections arriving from the uplink, and OUTPUT drops what the namespace itself sends there, IPv4 and IPv6. `network/network.go` owns the OUTPUT rules and the topology (netns, TAP, veth, routes, NAT); `network/egress.go` owns the `FORWARD` rules for the `netpolicy` denylist shared with Docker and the egress `none` rule, a `FORWARD -i <tap> -j DROP` inserted ahead of them. Guest IPv6 is disabled via `ipv6.disable=1` in the snapshot boot args, `sysctl.user.max_user_namespaces=0` refuses user namespaces as Docker's default seccomp profile does, and `pci=off` keeps virtio on MMIO (why: [docs/security-model.md](../../../../docs/security-model.md), "Guest to host and network"); changing boot args requires a snapshot rebuild.
 
 ## Slots and lifecycle
 

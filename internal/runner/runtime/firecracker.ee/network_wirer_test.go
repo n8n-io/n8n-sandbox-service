@@ -97,6 +97,24 @@ func TestWirerBuildsFreeSlotsAndActivationSkipsTheBuild(t *testing.T) {
 	}
 }
 
+func TestSetupNetworkUsesTheConfiguredGuestAddress(t *testing.T) {
+	rt := testRuntimeT(t, 1)
+	rt.config.GuestIP = "192.0.2.10"
+	log := &scriptLog{}
+	rt.deps.run = log.run
+	if err := rt.setupNetwork(t.Context(), 0, false); err != nil {
+		t.Fatalf("setupNetwork() failed: %v", err)
+	}
+	builds := log.matching("ip netns add")
+	if len(builds) != 1 {
+		t.Fatalf("network builds = %d, want one", len(builds))
+	}
+	const sourceRule = "FORWARD -i 'fc-tap-0' ! -s '192.0.2.10' -j DROP"
+	if !strings.Contains(builds[0], sourceRule) {
+		t.Fatalf("setup script missing %q:\n%s", sourceRule, builds[0])
+	}
+}
+
 // The pool is policy-agnostic: the wirer never applies a sandbox's egress "none"
 // rule, and a blocked sandbox landing on a pre-wired slot runs only that rule,
 // not a rebuild. On an unwired slot it builds first, then applies the rule.
