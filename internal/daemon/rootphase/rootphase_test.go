@@ -1,4 +1,4 @@
-package daemon
+package rootphase
 
 import (
 	"bytes"
@@ -61,24 +61,30 @@ func requireCalls(t *testing.T, sys *fakeSys, want ...string) {
 	}
 }
 
+// nextHandler stands for the rest of the daemon.
+var nextHandler = http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	writer.WriteHeader(http.StatusTeapot)
+})
+
 // newRootHandler is the handler of a daemon started as root, with fake system
 // calls and a fake euid.
-func newRootHandler(t *testing.T, sys *fakeSys) *Handler {
+func newRootHandler(t *testing.T, sys *fakeSys, afterMount func([]volumedrives.Volume) error) http.Handler {
 	t.Helper()
 	var euid atomic.Int32
-	handler := NewHandler(DefaultExecConfig())
-	handler.euid = func() int { return int(euid.Load()) }
-	handler.volumes = volumedrives.NewMounter(sys)
-	handler.dropRoot = func() error {
-		if err := sys.record("drop root"); err != nil {
-			return err
-		}
-		euid.Store(1000)
-		return nil
+	phase := &Phase{
+		euid:    func() int { return int(euid.Load()) },
+		mounter: volumedrives.NewMounter(sys),
+		dropRoot: func() error {
+			if err := sys.record("drop root"); err != nil {
+				return err
+			}
+			euid.Store(1000)
+			return nil
+		},
+		afterMount: afterMount,
+		exit:       func(code int) { _ = sys.record(fmt.Sprintf("exit %d", code)) },
 	}
-	handler.exit = func(code int) { _ = sys.record(fmt.Sprintf("exit %d", code)) }
-	t.Cleanup(handler.Close)
-	return handler
+	return phase.Wrap(nextHandler)
 }
 
 func volumesBody(t *testing.T, volumes ...volumedrives.Volume) string {
@@ -106,7 +112,7 @@ func serve(handler http.Handler, method, target, body string) *httptest.Response
 
 func TestVolumeMountEndpointMountsThenDropsRoot(t *testing.T) {
 	sys := newFakeSys()
-	handler := newRootHandler(t, sys)
+	handler := newRootHandler(t, sys, nil)
 
 	body := volumesBody(t, oneVolume)
 	if rr := postVolumes(handler, body); rr.Code != http.StatusOK || rr.Body.String() != `{"volumes":[{"drive":0,"mounted":true}]}`+"\n" {
@@ -122,7 +128,7 @@ func TestVolumeMountEndpointMountsThenDropsRoot(t *testing.T) {
 
 func TestVolumeMountEndpointDropsRootWithAnEmptyList(t *testing.T) {
 	sys := newFakeSys()
-	handler := newRootHandler(t, sys)
+	handler := newRootHandler(t, sys, nil)
 
 	if rr := postVolumes(handler, `{"volumes":[]}`); rr.Code != http.StatusNoContent {
 		t.Fatalf("status %d, want 204: %s", rr.Code, rr.Body.String())
@@ -147,7 +153,7 @@ func TestVolumeMountEndpointDropsRootWhenTheRequestFails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			sys := newFakeSys()
 			sys.errs["mount /dev/vdb /mnt/a"] = errors.New("invalid argument")
-			handler := newRootHandler(t, sys)
+			handler := newRootHandler(t, sys, nil)
 
 			rr := postVolumes(handler, tt.body)
 			if rr.Code != tt.status || !strings.Contains(rr.Body.String(), tt.wantBody) {
@@ -186,7 +192,7 @@ func TestVolumeMountEndpointMountsEachVolumeOnItsOwn(t *testing.T) {
 			logs := captureLogs(t)
 			sys := newFakeSys()
 			sys.errs[tt.failing] = errors.New("guest detail /etc/secret")
-			handler := newRootHandler(t, sys)
+			handler := newRootHandler(t, sys, nil)
 
 			rr := postVolumes(handler, volumesBody(t, first, second))
 			if rr.Code != http.StatusOK || rr.Body.String() != tt.want+"\n" {
@@ -221,7 +227,7 @@ func TestVolumeMountEndpointExitsWhenRootCannotBeDropped(t *testing.T) {
 	sys := newFakeSys()
 	sys.errs["drop root"] = errors.New("operation not permitted")
 	sys.errs["mount /dev/vdb /mnt/a"] = errors.New("bad superblock")
-	handler := newRootHandler(t, sys)
+	handler := newRootHandler(t, sys, nil)
 
 	postVolumes(handler, volumesBody(t, oneVolume))
 	requireCalls(t, sys, "flush /dev/vdb", "mkdir /mnt/a", "mount /dev/vdb /mnt/a", "drop root", "exit 1")
@@ -237,7 +243,7 @@ func TestVolumeMountEndpointLogsAndExitsWhenTheMountPanics(t *testing.T) {
 	logs := captureLogs(t)
 	sys := newFakeSys()
 	sys.panicSize = true
-	handler := newRootHandler(t, sys)
+	handler := newRootHandler(t, sys, nil)
 
 	postVolumes(handler, volumesBody(t, oneVolume))
 	requireCalls(t, sys, "exit 1")
@@ -248,7 +254,7 @@ func TestVolumeMountEndpointLogsAndExitsWhenTheMountPanics(t *testing.T) {
 
 func TestVolumeMountEndpointHandlesOneOfConcurrentRequests(t *testing.T) {
 	sys := newFakeSys()
-	handler := newRootHandler(t, sys)
+	handler := newRootHandler(t, sys, nil)
 
 	const requests = 16
 	codes := make(chan int, requests)
@@ -276,7 +282,7 @@ func TestVolumeMountEndpointHandlesOneOfConcurrentRequests(t *testing.T) {
 
 func TestRootDaemonServesOnlyTheVolumeMountRequestUntilItDropsRoot(t *testing.T) {
 	dir := t.TempDir()
-	handler := newRootHandler(t, newFakeSys())
+	handler := newRootHandler(t, newFakeSys(), nil)
 
 	refused := []struct{ method, target string }{
 		{http.MethodPost, "/executions"},
@@ -293,35 +299,37 @@ func TestRootDaemonServesOnlyTheVolumeMountRequestUntilItDropsRoot(t *testing.T)
 			t.Fatalf("%s %s before the volume mount request: status %d, want 503", refusedRequest.method, refusedRequest.target, rr.Code)
 		}
 	}
-	if rr := serve(handler, http.MethodGet, "/healthz", ""); rr.Code != http.StatusOK {
-		t.Fatalf("GET /healthz: status %d, want 200", rr.Code)
+	if rr := serve(handler, http.MethodGet, "/healthz", ""); rr.Code != http.StatusTeapot {
+		t.Fatalf("GET /healthz: status %d, want it passed on", rr.Code)
 	}
 
 	if rr := postVolumes(handler, `{"volumes":[]}`); rr.Code != http.StatusNoContent {
 		t.Fatalf("volume mount request: status %d, want 204: %s", rr.Code, rr.Body.String())
 	}
-	if rr := serve(handler, http.MethodGet, "/stat?path="+dir, ""); rr.Code != http.StatusOK {
-		t.Fatalf("GET /stat after the volume mount request: status %d, want 200: %s", rr.Code, rr.Body.String())
+	if rr := serve(handler, http.MethodGet, "/stat?path="+dir, ""); rr.Code != http.StatusTeapot {
+		t.Fatalf("GET /stat after the volume mount request: status %d, want it passed on: %s", rr.Code, rr.Body.String())
 	}
 }
 
 // The Docker daemon starts as uid 1000, and so does any test.
 func TestVolumeMountEndpointWithoutRoot(t *testing.T) {
-	handler := NewHandler(DefaultExecConfig())
-	defer handler.Close()
+	handler := New(nil, nil).Wrap(nextHandler)
 
 	for range 2 {
 		if rr := postVolumes(handler, `{"volumes":[]}`); rr.Code != http.StatusNotImplemented {
 			t.Fatalf("status %d, want 501: %s", rr.Code, rr.Body.String())
 		}
 	}
+	if rr := serve(handler, http.MethodGet, "/stat", ""); rr.Code != http.StatusTeapot {
+		t.Fatalf("GET /stat: status %d, want it passed on", rr.Code)
+	}
 }
 
 // The gate follows the real euid, not whether there is a volume mounter.
 func TestRootDaemonWithoutAVolumeMounterServesNothingElse(t *testing.T) {
-	handler := NewHandler(DefaultExecConfig())
-	defer handler.Close()
-	handler.euid = func() int { return 0 }
+	phase := New(nil, nil)
+	phase.euid = func() int { return 0 }
+	handler := phase.Wrap(nextHandler)
 
 	if rr := serve(handler, http.MethodGet, "/stat?path="+t.TempDir(), ""); rr.Code != http.StatusServiceUnavailable {
 		t.Fatalf("GET /stat: status %d, want 503", rr.Code)
@@ -329,7 +337,25 @@ func TestRootDaemonWithoutAVolumeMounterServesNothingElse(t *testing.T) {
 	if rr := postVolumes(handler, `{"volumes":[]}`); rr.Code != http.StatusNotImplemented {
 		t.Fatalf("volume mount request: status %d, want 501", rr.Code)
 	}
-	if rr := serve(handler, http.MethodGet, "/healthz", ""); rr.Code != http.StatusOK {
-		t.Fatalf("GET /healthz: status %d, want 200", rr.Code)
+	if rr := serve(handler, http.MethodGet, "/healthz", ""); rr.Code != http.StatusTeapot {
+		t.Fatalf("GET /healthz: status %d, want it passed on", rr.Code)
+	}
+}
+
+func TestVolumeMountEndpointAnswers500WhenTheHookFails(t *testing.T) {
+	sys := newFakeSys()
+	handler := newRootHandler(t, sys, func(volumes []volumedrives.Volume) error {
+		if len(volumes) != 1 {
+			t.Errorf("hook got %v, want the one volume", volumes)
+		}
+		if got := sys.recorded(); got[len(got)-1] != "drop root" {
+			t.Errorf("calls %q, want the hook after root was dropped", got)
+		}
+		return errors.New("start worker")
+	})
+
+	rr := postVolumes(handler, volumesBody(t, oneVolume))
+	if rr.Code != http.StatusInternalServerError || strings.Contains(rr.Body.String(), `"reason"`) || strings.Contains(rr.Body.String(), "start worker") {
+		t.Fatalf("status %d body %s, want 500 with no reason and no detail", rr.Code, rr.Body.String())
 	}
 }
