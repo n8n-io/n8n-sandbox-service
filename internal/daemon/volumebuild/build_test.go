@@ -98,8 +98,8 @@ func paramsFor(t *testing.T, body []byte) Params {
 // fakeSys records the calls a Builder makes and fails the ones in fail. Its
 // tar drive is tar followed by zeros, as the runner pads it.
 type fakeSys struct {
-	pid, euid int
-	tar       []byte
+	pid, ppid, euid int
+	tar             []byte
 	// tarReadErr, if set, is what the tar drive fails with after a sector.
 	tarReadErr error
 	fail       map[string]error
@@ -117,6 +117,7 @@ func (s *fakeSys) call(name string) error {
 }
 
 func (s *fakeSys) Pid() int  { return s.pid }
+func (s *fakeSys) Ppid() int { return s.ppid }
 func (s *fakeSys) Euid() int { return s.euid }
 
 func (s *fakeSys) Tar(device string, length int64) (io.ReadCloser, error) {
@@ -219,17 +220,32 @@ func TestRunReadsAGzipTarUpToItsLength(t *testing.T) {
 	}
 }
 
+func TestRunAsTheChildOfInit(t *testing.T) {
+	body := buildTar(t, tarFile("a.txt", "alpha"))
+	sys := newFakeSys(body)
+	sys.pid, sys.ppid = 7, 1
+	builder := newTestBuilder(t, sys)
+
+	if err := builder.Run(paramsFor(t, body), nil); err != nil {
+		t.Fatalf("Run() failed: %v", err)
+	}
+	if status := recordedStatus(t, sys); status.Result != ResultOK {
+		t.Errorf("status = %+v", status)
+	}
+}
+
 func TestRunRefusesAnythingButInit(t *testing.T) {
 	body := buildTar(t, tarFile("a.txt", "alpha"))
-	for name, identity := range map[string]struct{ pid, euid int }{
-		"the sandbox user":     {pid: 4242, euid: 1000},
-		"root, not init":       {pid: 4242, euid: 0},
-		"init without root":    {pid: 1, euid: 1000},
-		"a container's daemon": {pid: 1, euid: 1000},
+	for name, identity := range map[string]struct{ pid, ppid, euid int }{
+		"the sandbox user":      {pid: 4242, ppid: 1, euid: 1000},
+		"root, not init":        {pid: 4242, ppid: 4000, euid: 0},
+		"init without root":     {pid: 1, euid: 1000},
+		"a container's daemon":  {pid: 1, euid: 1000},
+		"init's child, no root": {pid: 7, ppid: 1, euid: 1000},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sys := newFakeSys(body)
-			sys.pid, sys.euid = identity.pid, identity.euid
+			sys.pid, sys.ppid, sys.euid = identity.pid, identity.ppid, identity.euid
 			builder := newTestBuilder(t, sys)
 
 			if err := builder.Run(paramsFor(t, body), nil); !errors.Is(err, ErrNotInit) {

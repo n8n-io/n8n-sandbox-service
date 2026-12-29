@@ -239,7 +239,7 @@ for path in \
 	fi
 done
 
-# The daemon is PID 1 of every guest. CI installs exactly the Go in go.mod, so
+# The daemon runs as root in every guest. CI installs exactly the Go in go.mod, so
 # require an exact match, not just the go line's minimum, and require the
 # manifest to name the same Go.
 go_pin="go$(awk '$1 == "go" { print $2; exit }' "${ROOT}/go.mod")"

@@ -156,7 +156,7 @@ func bootVolumeBuilder(ctx context.Context, socketPath string, boot volumeBuilde
 }
 
 // BuildVolume turns the tar into an ext4 image in a builder microVM: a cold
-// boot of the template rootfs with no network, whose init is the daemon in
+// boot of the template rootfs with no network, which runs the daemon in
 // build mode. The host never unpacks the tar and never mounts or parses the
 // image. A build takes no sandbox slot.
 func (r *Runtime) BuildVolume(ctx context.Context, params volumebuild.Params, tar io.Reader, deliver func(image io.Reader, size int64) error) (err error) {

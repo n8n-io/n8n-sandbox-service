@@ -306,18 +306,18 @@ export async function execWithTransientRetry(
 /**
  * Kills a sandbox's guest from the inside, with no host access.
  *
- * `kill -9 1` does not work and fails silently: the kernel drops any signal that
- * init has installed no handler for, and SIGKILL can never be handled, so the
- * signal is discarded and the killer still exits 0. SIGTERM is the opposite —
- * the daemon calls `signal.Notify` for it, so it is delivered, the daemon shuts
- * down and returns from `main`, and a PID 1 that exits panics the kernel. The
- * golden boot args carry `panic=1 reboot=k`, so the panic resets the CPU about a
- * second later and the VM is gone. Signalling PID 1 is permitted because the
- * daemon drops to uid 1000 at startup and runs execs as that same user.
+ * SIGTERM goes to the daemon, the parent of the exec's shell. It cannot go to
+ * PID 1: in a Firecracker guest that is tini, which runs as root, so the sandbox
+ * user may not signal it. The daemon calls `signal.Notify` for SIGTERM, shuts
+ * down and returns from `main`, tini exits with it, and a PID 1 that exits
+ * panics the kernel. The golden boot args carry `panic=1 reboot=k`, so the panic
+ * resets the CPU about a second later and the VM is gone. Signalling the daemon
+ * is permitted because it drops to uid 1000 at startup and runs execs as that
+ * same user.
  *
  * On Firecracker the VMM process exits, which is what the runner detects. On
- * Docker PID 1 is Docker's init, which passes the signal on to the daemon; the
- * container exits with it and its restart policy brings it back.
+ * Docker the container exits with the daemon and its restart policy brings it
+ * back.
  *
  * Sent as a bare request rather than through `exec`, because the SDK reacts to
  * the dropped stream the way any client would: it resumes the execution over
@@ -337,7 +337,7 @@ export async function crashGuest(id: string): Promise<void> {
     res = await fetch(`${BASE_URL}/sandboxes/${id}/executions`, {
       method: 'POST',
       headers: requestHeaders,
-      body: JSON.stringify({ command: 'kill -TERM 1' }),
+      body: JSON.stringify({ command: 'kill -TERM $PPID' }),
     });
   } catch {
     // Shutdown is graceful, so this call normally returns before the guest goes

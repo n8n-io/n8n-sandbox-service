@@ -255,7 +255,7 @@ test.describe('Volumes attached on create', FIRECRACKER_ONLY, () => {
       expect(await read(id, '/mnt/data/hello.txt')).toBe('hello from a volume\n');
 
       // Kill the guest; the next request cold boots it and is refused with 409.
-      await exec(id, 'kill -TERM 1').catch(() => undefined);
+      await exec(id, 'kill -TERM $PPID').catch(() => undefined);
       const deadline = Date.now() + 90_000;
       let recovered = false;
       while (!recovered && Date.now() < deadline) {
