@@ -4,6 +4,7 @@ package registry
 
 import (
 	"errors"
+	"math/rand/v2"
 	"time"
 )
 
@@ -63,8 +64,33 @@ type RunnerRegistry interface {
 	Len() int
 	// List returns every registered runner, stale ones included, ordered by ID.
 	List() ([]Runner, error)
-	// PickLowestUsed returns the eligible runner with the lowest capacity_used,
-	// skipping the runners in exclude. Unhealthy, cordoned, full and stale
+	// PickWeightedByFreeSlots returns a random eligible runner, skipping the
+	// runners in exclude. A runner's chance is its free slots, from its last
+	// heartbeat, divided by the free slots of all candidates. A runner with no
+	// slot limit counts as one free slot. Unhealthy, cordoned, full and stale
 	// runners are not eligible.
-	PickLowestUsed(exclude ...string) (*Runner, error)
+	PickWeightedByFreeSlots(exclude ...string) (*Runner, error)
+}
+
+// pickWeightedByFreeSlots picks among eligible runners for
+// PickWeightedByFreeSlots. A candidate must not be full.
+func pickWeightedByFreeSlots(candidates []*Runner) (*Runner, error) {
+	var picked *Runner
+	var totalWeight int64
+	for _, run := range candidates {
+		weight := int64(1)
+		if run.CapacityTotal > 0 {
+			// int64: heartbeat values are not validated.
+			weight = int64(run.CapacityTotal) - int64(run.CapacityUsed)
+		}
+		totalWeight += weight
+		// Replacing the pick with this chance gives each runner weight/total.
+		if rand.Int64N(totalWeight) < weight { //nolint:gosec // spreads creates over runners, not a secret
+			picked = run
+		}
+	}
+	if picked == nil {
+		return nil, ErrNoRunners
+	}
+	return picked, nil
 }

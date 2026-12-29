@@ -826,8 +826,8 @@ delete_sandbox "${sid}" "delete sandbox (egress: none)"
 section "Shared volume"
 if publish_smoke_volume; then
 	run_volume_checks
-	# The first attach downloads the volume to the runner. The second usually
-	# takes it from the runner's cache, which is how every later attach goes.
+	# The first attach downloads the volume to the runner. The second takes it
+	# from the runner's cache only if it lands on the same runner.
 	run_volume_checks "second attach: "
 	delete_smoke_volume
 fi

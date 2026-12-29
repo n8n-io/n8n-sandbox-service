@@ -50,9 +50,9 @@ type placement struct {
 	resp *pb.CreateSandboxResponse
 }
 
-// placeSandbox creates the sandbox on the eligible runner with the lowest
-// capacity_used. A runner that answers with runnerctl.CapacityRefusal has
-// created nothing, so the create moves on to the next runner, up to
+// placeSandbox creates the sandbox on an eligible runner picked at random,
+// weighted by free slots. A runner that answers with runnerctl.CapacityRefusal
+// has created nothing, so the create moves on to another runner, up to
 // createPlacementAttempts runners and no later than createPlacementBudget after
 // the first attempt. Any other runner error ends the placement, because that
 // runner may have created the sandbox.
@@ -69,7 +69,7 @@ func placeSandbox(request *http.Request, reg registry.RunnerRegistry, cfg *confi
 	defer func() { obs.FieldsFrom(ctx).Add("placement_attempts", attempts) }()
 
 	for {
-		run, err := reg.PickLowestUsed(refusedBy...)
+		run, err := reg.PickWeightedByFreeSlots(refusedBy...)
 		if errors.Is(err, registry.ErrNoRunners) && len(refusedBy) > 0 {
 			break
 		}

@@ -61,7 +61,7 @@ The system has three tiers:
 2. **Runner** — manages sandbox lifecycle (containers or microVMs); proxies exec/file operations to daemons
 3. **Daemon** — lightweight HTTP server running inside each sandbox; executes commands and manages files
 
-Multiple runners can register with a single API gateway for horizontal scaling. The API distributes sandbox creation across eligible runners using load-aware placement (lowest `capacity_used`).
+Multiple runners can register with a single API gateway for horizontal scaling. The API distributes sandbox creation across eligible runners using load-aware placement (a random pick weighted by free slots).
 
 ### Multi-pod API (Postgres)
 
@@ -189,7 +189,7 @@ Each hop uses `httputil.ReverseProxy` with URL rewriting. The runner can wake a 
 
 1. Client sends `POST /sandboxes` with API key
    - With `volumes`, the API finds each one among the ready shared volumes and gets a read URL for its object from the volume store: an `ext4` image with `SANDBOX_API_VOLUME_BUILD=firecracker`, otherwise a `tar` with its entry and byte counts. The runner echoes what it attached. An echo that differs from the volumes sent, or leaves a required volume unattached, deletes the sandbox again
-2. API picks the eligible runner with the lowest reported `capacity_used`
+2. API picks a random eligible runner, weighted by the free slots each last reported
 3. API calls `SandboxControl.CreateSandbox` on the selected runner (gRPC). A Firecracker runner with no free slot or under 5% free space on its data volume, or a runner of either kind with no room in its volume cache for a required volume, refuses before creating anything, with `ResourceExhausted` and an `ErrorInfo` detail (`sandbox-runner`/`CAPACITY_EXHAUSTED`) that tells the refusal from gRPC's own uses of that code. Only that refusal makes the API repeat steps 2–3 without the runner, up to three runners; it answers `503` when every runner tried refused or none is eligible. Any other runner error ends the create with `500`
 4. Runner creates the sandbox: a container from the sandbox image with resource limits and labels, or a microVM restored from the golden snapshot
 5. Runner waits for the daemon inside it to become healthy
