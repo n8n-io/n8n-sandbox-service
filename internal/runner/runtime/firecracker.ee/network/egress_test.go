@@ -8,7 +8,7 @@ import (
 )
 
 func TestForwardEgressRulesIncludesPrivateRanges(t *testing.T) {
-	lines := forwardEgressRules("fc-sb-0", "fc-tap-0")
+	lines := forwardEgressRules("fc-sb-0", "fc-tap-0", "172.16.0.10")
 	joined := strings.Join(lines, "\n")
 	for _, cidr := range netpolicy.PrivateRangesV4 {
 		if !strings.Contains(joined, cidr) {
@@ -17,6 +17,22 @@ func TestForwardEgressRulesIncludesPrivateRanges(t *testing.T) {
 	}
 	if strings.Contains(joined, "MASQUERADE") {
 		t.Fatalf("forward policy should not configure NAT: %s", joined)
+	}
+}
+
+func TestForwardEgressRulesAllowsOnlyTheConfiguredGuest(t *testing.T) {
+	lines := forwardEgressRules("fc-sb-0", "fc-tap-0", "192.0.2.10")
+	if got, want := lines[0], "ip netns exec 'fc-sb-0' iptables -w 5 -A FORWARD -i 'fc-tap-0' ! -s '192.0.2.10' -j DROP"; got != want {
+		t.Errorf("first rule = %q, want %q", got, want)
+	}
+	if got, want := lines[len(lines)-2], "ip netns exec 'fc-sb-0' iptables -w 5 -A FORWARD -i 'fc-tap-0' -j ACCEPT"; got != want {
+		t.Errorf("penultimate rule = %q, want the TAP accept after every destination drop %q", got, want)
+	}
+	if got, want := lines[len(lines)-1], "ip netns exec 'fc-sb-0' iptables -w 5 -A FORWARD -i 'fc-uplink' -m conntrack --ctstate NEW -j DROP"; got != want {
+		t.Errorf("last rule = %q, want %q", got, want)
+	}
+	if joined := strings.Join(lines, "\n"); strings.Contains(joined, "ESTABLISHED,RELATED") {
+		t.Errorf("TAP rules must apply the source and destination drops to every connection state: %s", joined)
 	}
 }
 

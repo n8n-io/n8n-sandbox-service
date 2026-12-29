@@ -33,6 +33,25 @@ export function jailerID(pid: string): string {
   return uid[1];
 }
 
+// Runs a command as root in the network namespace of a process.
+export function runInNetns(pid: string, args: string[]): CommandResult {
+  return run('sudo', ['nsenter', `--net=/proc/${pid}/ns/net`, ...args]);
+}
+
+const buildSetprivArgs = (userID: string, script: string) => [
+  'setpriv',
+  `--reuid=${userID}`,
+  `--regid=${userID}`,
+  '--clear-groups',
+  'sh',
+  '-c',
+  script,
+];
+
 export function shellAs(id: string, script: string): CommandResult {
-  return run('sudo', ['setpriv', `--reuid=${id}`, `--regid=${id}`, '--clear-groups', 'sh', '-c', script]);
+  return run('sudo', buildSetprivArgs(id, script));
+}
+
+export function shellInNetnsAs(pid: string, userID: string, script: string): CommandResult {
+  return runInNetns(pid, buildSetprivArgs(userID, script));
 }

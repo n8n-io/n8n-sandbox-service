@@ -76,7 +76,7 @@ iptables -C FORWARD -i fc-veth+ -j ACCEPT 2>/dev/null \
 // wirer builds namespaces concurrently with inline builds, and without it a
 // contended /run/xtables.lock fails the script outright. The wait is bounded so
 // a lock held by something stuck fails the build rather than stalling it.
-func SetupScript(slot int, tapDevice, tapCIDR, tapOwnerUID string) string {
+func SetupScript(slot int, tapDevice, tapCIDR, guestIP, tapOwnerUID string) string {
 	quote := shellquote.Quote
 	if tapDevice == "" {
 		tapDevice = defaultTapIface
@@ -107,7 +107,13 @@ func SetupScript(slot int, tapDevice, tapCIDR, tapOwnerUID string) string {
 	fmt.Fprintf(&script, "ip netns exec %s sysctl -w net.ipv4.ip_forward=1\n", quote(netnsName))
 	fmt.Fprintf(&script, "ip netns exec %s iptables -w 5 -t nat -A POSTROUTING -s %s -o %s -j MASQUERADE\n",
 		quote(netnsName), guestSubnetCIDR, quote(uplinkIfaceName))
-	for _, line := range forwardEgressRules(netnsName, tapDevice) {
+	// Only forwarded guest traffic may leave through the uplink. The ip6tables
+	// call may fail only on a kernel without IPv6.
+	fmt.Fprintf(&script, "ip netns exec %s iptables -w 5 -A OUTPUT -o %s -j DROP\n",
+		quote(netnsName), quote(uplinkIfaceName))
+	fmt.Fprintf(&script, "ip netns exec %s ip6tables -w 5 -A OUTPUT -o %s -j DROP || [ ! -e /proc/sys/net/ipv6 ]\n",
+		quote(netnsName), quote(uplinkIfaceName))
+	for _, line := range forwardEgressRules(netnsName, tapDevice, guestIP) {
 		script.WriteString(line)
 		script.WriteByte('\n')
 	}
