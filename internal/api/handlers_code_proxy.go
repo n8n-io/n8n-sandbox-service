@@ -66,7 +66,7 @@ func codeSandboxProxyHandler(sandboxStore codeSandboxStore, cfg *config.APIConfi
 
 			rec, err := sandboxStore.GetCodeSandbox(id)
 			if err != nil {
-				writeError(writer, http.StatusInternalServerError, err.Error())
+				writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the sandbox", err)
 				return
 			}
 			if rec == nil || !canAccessSandbox(request, rec) || isPastIdleDeleteWindow(rec, cfg, time.Now().Unix()) {

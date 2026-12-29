@@ -50,10 +50,14 @@ func handleDeleteCodeSandbox(sandboxStore codeDeleteStore, reg registry.RunnerRe
 		}
 
 		deleted, err := deleteCodeSandbox(request.Context(), sandboxStore, reg, cfg, id, func(rec *store.SandboxRecord) bool {
-			return canAccessSandbox(request, rec)
+			if !canAccessSandbox(request, rec) {
+				return false
+			}
+			obs.FieldsFrom(request.Context()).Add("runner_id", rec.RunnerID)
+			return true
 		})
 		if err != nil {
-			writeCodeDeleteError(writer, err)
+			writeInternalError(writer, request, codeDeleteFailureStatus(err), "failed to delete sandbox", err, "sandbox_id", id)
 			return
 		}
 		if deleted == nil {
@@ -144,7 +148,7 @@ func handleDeleteCodeSandboxByName(sandboxStore codeDeleteStore, reg registry.Ru
 
 		recs, err := sandboxStore.ListCodeSandboxesByName(tenantID, name)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to list the sandboxes of the name", err)
 			return
 		}
 
@@ -177,7 +181,8 @@ func handleDeleteCodeSandboxByName(sandboxStore codeDeleteStore, reg registry.Ru
 		}
 		obs.FieldsFrom(request.Context()).Add("sandbox_ids", deletedIDs)
 		if firstErr != nil {
-			writeCodeDeleteError(writer, firstErr)
+			// The log has each failed delete.
+			writeError(writer, codeDeleteFailureStatus(firstErr), "failed to delete sandbox")
 			return
 		}
 		if len(deletedIDs) == 0 {
@@ -254,13 +259,13 @@ func requireCodeSandboxTenant(writer http.ResponseWriter, request *http.Request)
 	}
 }
 
-func writeCodeDeleteError(writer http.ResponseWriter, err error) {
-	var runnerErr *codeRunnerDeleteError
-	if errors.As(err, &runnerErr) {
-		writeError(writer, http.StatusBadGateway, "failed to delete sandbox: "+runnerErr.err.Error())
-		return
+// codeDeleteFailureStatus is the status of a failed delete of a code sandbox:
+// 502 when its runner did not delete it, or else 500.
+func codeDeleteFailureStatus(err error) int {
+	if _, ok := errors.AsType[*codeRunnerDeleteError](err); ok {
+		return http.StatusBadGateway
 	}
-	writeError(writer, http.StatusInternalServerError, err.Error())
+	return http.StatusInternalServerError
 }
 
 // codeRunnerDeleteError is a failed delete of a code sandbox on its runner.

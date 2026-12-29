@@ -208,7 +208,7 @@ type codeCreateError struct {
 
 func (e *codeCreateError) Error() string { return e.msg }
 
-func writeCodeCreateError(writer http.ResponseWriter, err error) {
+func writeCodeCreateError(writer http.ResponseWriter, request *http.Request, err error) {
 	var cerr *codeCreateError
 	switch {
 	case errors.As(err, &cerr):
@@ -219,7 +219,7 @@ func writeCodeCreateError(writer http.ResponseWriter, err error) {
 	case errors.Is(err, registry.ErrNoRunners), errors.Is(err, errRunnersAtCapacity):
 		writeNoCapacity(writer, err)
 	default:
-		writeError(writer, http.StatusInternalServerError, err.Error())
+		writeInternalError(writer, request, http.StatusInternalServerError, "failed to create sandbox", err)
 	}
 }
 
@@ -305,7 +305,7 @@ func handleCreateCodeSandbox(sandboxStore codeSandboxStore, tenants tenantGetter
 		if authID.Role == roleTenant {
 			tenant, err := tenants.GetTenant(authID.TenantID)
 			if err != nil {
-				writeError(writer, http.StatusInternalServerError, err.Error())
+				writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the tenant", err)
 				return
 			}
 			if tenant == nil {
@@ -325,7 +325,7 @@ func handleCreateCodeSandbox(sandboxStore codeSandboxStore, tenants tenantGetter
 			return createCodeSandbox(shared, sandboxStore, reg, cfg, mrec, quota, attacher, owner, &req, hash)
 		})
 		if err != nil {
-			writeCodeCreateError(writer, err)
+			writeCodeCreateError(writer, request, err)
 			return
 		}
 		// A reused sandbox keeps its original group.
@@ -575,7 +575,7 @@ func createCodeSandbox(request *http.Request, sandboxStore codeSandboxStore, reg
 		}
 		slog.ErrorContext(ctx, "create code sandbox failed: store record",
 			"sandbox_id", sandboxID, "runner_id", run.ID, "error", err)
-		return nil, &codeCreateError{code: http.StatusInternalServerError, msg: "failed to store sandbox: " + err.Error()}
+		return nil, &codeCreateError{code: http.StatusInternalServerError, msg: "failed to store sandbox"}
 	}
 	releaseQuota(true)
 	slog.InfoContext(ctx, "create code sandbox succeeded", "sandbox_id", sandboxID, "runner_id", run.ID)
@@ -610,7 +610,8 @@ func deleteIdleCodeSandbox(ctx context.Context, sandboxStore codeSandboxStore, r
 	}
 	var runnerErr *codeRunnerDeleteError
 	if errors.As(err, &runnerErr) {
-		return nil, &codeCreateError{code: http.StatusBadGateway, msg: "failed to delete idle sandbox: " + runnerErr.err.Error()}
+		slog.ErrorContext(ctx, "create code sandbox failed: delete the idle sandbox", "sandbox_id", found.ID, "runner_id", found.RunnerID, "error", err)
+		return nil, &codeCreateError{code: http.StatusBadGateway, msg: "failed to delete idle sandbox"}
 	}
 	return refreshed, err
 }

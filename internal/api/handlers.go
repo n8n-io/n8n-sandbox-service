@@ -118,7 +118,7 @@ func sandboxProxyHandler(sandboxStore generalSandboxStore, reg registry.RunnerRe
 
 			rec, err := sandboxStore.GetGeneralSandbox(id)
 			if err != nil {
-				writeError(writer, http.StatusInternalServerError, err.Error())
+				writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the sandbox", err)
 				return
 			}
 			if rec == nil || !canAccessSandbox(request, rec) {
@@ -302,7 +302,7 @@ func handleListSandboxes(sandboxStore generalSandboxStore) http.HandlerFunc {
 		}
 		records, err = sandboxStore.List(sandboxFilter)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to list sandboxes", err)
 			return
 		}
 		resp := make([]*SandboxResponse, len(records))
@@ -322,7 +322,7 @@ func handleGetSandbox(sandboxStore generalSandboxStore, cfg *config.APIConfig) h
 		}
 		rec, err := sandboxStore.GetGeneralSandbox(id)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the sandbox", err)
 			return
 		}
 		if rec == nil || !canAccessSandbox(request, rec) {
@@ -425,7 +425,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 
 			unlock, err := sandboxStore.LockSandbox(request.Context(), sandboxID)
 			if err != nil {
-				writeError(writer, http.StatusInternalServerError, err.Error())
+				writeInternalError(writer, request, http.StatusInternalServerError, "failed to lock the sandbox", err, "sandbox_id", sandboxID)
 				return
 			}
 			defer unlock()
@@ -433,7 +433,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 			// Any kind: the id of a sandbox of another kind is not free.
 			existing, err := sandboxStore.GetAnyKind(sandboxID)
 			if err != nil {
-				writeError(writer, http.StatusInternalServerError, err.Error())
+				writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the sandbox", err, "sandbox_id", sandboxID)
 				return
 			}
 			if existing != nil {
@@ -442,7 +442,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 					return
 				}
 				if !isPastIdleDeleteWindow(existing, cfg, time.Now().Unix()) {
-					success = writeExistingSandbox(writer, existing, requestedEgress, req.Volumes)
+					success = writeExistingSandbox(writer, request, existing, requestedEgress, req.Volumes)
 					return
 				}
 				if !deleteSandboxRecord(writer, request, sandboxStore, cfg, existing) {
@@ -457,7 +457,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 			tenantID = authID.TenantID
 			tenant, err := tenants.GetTenant(tenantID)
 			if err != nil {
-				writeError(writer, http.StatusInternalServerError, err.Error())
+				writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the tenant", err, "tenant_id", tenantID)
 				return
 			}
 			if tenant == nil {
@@ -467,7 +467,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 			var ok bool
 			releaseQuota, ok, err = quota.reserve(tenantID, tenant.MaxSandboxes)
 			if err != nil {
-				writeError(writer, http.StatusInternalServerError, err.Error())
+				writeInternalError(writer, request, http.StatusInternalServerError, "failed to check the sandbox quota", err, "tenant_id", tenantID)
 				return
 			}
 			if !ok {
@@ -481,13 +481,13 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 
 		attachment, err := attacher.Prepare(request.Context(), req.Volumes)
 		if err != nil {
-			writeVolumeError(writer, err)
+			writeVolumeError(writer, request, err)
 			return
 		}
 		requested := runnerruntime.CreateOptions{Egress: egress, Volumes: attachment.RunnerVolumes()}
 		createOptionsJSON, err := json.Marshal(requested)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to create sandbox", err, "sandbox_id", sandboxID)
 			return
 		}
 
@@ -500,7 +500,12 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 			return
 		}
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			// placeSandbox has logged err, which can hold internal details.
+			message := "failed to create sandbox"
+			if status.Code(err) == codes.FailedPrecondition {
+				message = "runner does not support the requested sandbox or volumes"
+			}
+			writeError(writer, http.StatusInternalServerError, message)
 			return
 		}
 		run, gresp := placed.run, placed.resp
@@ -584,7 +589,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 					writeError(writer, http.StatusConflict, "sandbox id unavailable")
 					return
 				}
-				success = writeExistingSandbox(writer, existing, requestedEgress, req.Volumes)
+				success = writeExistingSandbox(writer, request, existing, requestedEgress, req.Volumes)
 				return
 			}
 			if errors.Is(err, store.ErrTenantQuotaExceeded) {
@@ -612,7 +617,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 				writeError(writer, http.StatusConflict, "tenant not found")
 				return
 			}
-			writeError(writer, http.StatusInternalServerError, "failed to store sandbox: "+err.Error())
+			writeError(writer, http.StatusInternalServerError, "failed to store sandbox")
 			return
 		}
 		releaseQuota(true)
@@ -645,7 +650,7 @@ func handleCreateSandbox(sandboxStore generalSandboxStore, tenants tenantGetter,
 // asked for. requestedEgress is the request's parsed mode; it and
 // requestedVolumes are nil when the request left them out, in which case
 // whatever the sandbox has is fine.
-func writeExistingSandbox(writer http.ResponseWriter, existing *store.SandboxRecord, requestedEgress *runnerruntime.Egress, requestedVolumes []volumes.CreateVolumeRequest) bool {
+func writeExistingSandbox(writer http.ResponseWriter, request *http.Request, existing *store.SandboxRecord, requestedEgress *runnerruntime.Egress, requestedVolumes []volumes.CreateVolumeRequest) bool {
 	if requestedEgress != nil && string(*requestedEgress) != existing.Egress {
 		writeError(writer, http.StatusConflict, "sandbox exists with egress "+existing.Egress)
 		return false
@@ -654,7 +659,7 @@ func writeExistingSandbox(writer http.ResponseWriter, existing *store.SandboxRec
 		var have []volumes.SandboxVolume
 		if existing.Volumes != "" {
 			if err := json.Unmarshal([]byte(existing.Volumes), &have); err != nil {
-				writeError(writer, http.StatusInternalServerError, "read the volumes of the sandbox: "+err.Error())
+				writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the volumes of the sandbox", err, "sandbox_id", existing.ID)
 				return false
 			}
 		}
@@ -689,7 +694,7 @@ func parseAppliedCreateOptions(echo string) (*runnerruntime.AppliedCreateOptions
 }
 
 // writeVolumeError answers a create that failed because of its volumes.
-func writeVolumeError(writer http.ResponseWriter, err error) {
+func writeVolumeError(writer http.ResponseWriter, request *http.Request, err error) {
 	var requestErr *volumes.RequestError
 	var requiredErr *volumes.RequiredError
 	switch {
@@ -700,17 +705,17 @@ func writeVolumeError(writer http.ResponseWriter, err error) {
 	case errors.As(err, &requiredErr):
 		writeErrorReason(writer, http.StatusUnprocessableEntity, requiredErr.Error(), "volume_"+requiredErr.Reason)
 	default:
-		writeError(writer, http.StatusInternalServerError, err.Error())
+		writeInternalError(writer, request, http.StatusInternalServerError, "failed to prepare the volumes", err)
 	}
 }
 
 func deleteSandboxRecord(writer http.ResponseWriter, request *http.Request, sandboxStore generalSandboxStore, cfg *config.APIConfig, rec *store.SandboxRecord) bool {
 	if err := runnerctl.DeleteSandbox(request.Context(), rec.RunnerControlGRPCAddr, cfg.RunnerAPIKey, runnerControlTLS(cfg), rec.ID); err != nil {
-		writeError(writer, http.StatusBadGateway, "failed to delete container: "+err.Error())
+		writeInternalError(writer, request, http.StatusBadGateway, "failed to delete container", err, "sandbox_id", rec.ID, "runner_id", rec.RunnerID)
 		return false
 	}
 	if err := sandboxStore.Delete(rec.ID); err != nil {
-		writeError(writer, http.StatusInternalServerError, err.Error())
+		writeInternalError(writer, request, http.StatusInternalServerError, "failed to delete sandbox", err, "sandbox_id", rec.ID, "runner_id", rec.RunnerID)
 		return false
 	}
 	return true
@@ -729,14 +734,14 @@ func handleDeleteSandbox(sandboxStore generalSandboxStore, cfg *config.APIConfig
 
 		unlock, err := sandboxStore.LockSandbox(request.Context(), id)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to lock the sandbox", err)
 			return
 		}
 		defer unlock()
 
 		rec, err := sandboxStore.GetGeneralSandbox(id)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the sandbox", err)
 			return
 		}
 		if rec == nil || !canAccessSandbox(request, rec) {
@@ -826,6 +831,10 @@ func newRunnerReverseProxy(runnerURL *url.URL, runnerAPIKey string, transport ht
 				writeError(writer, http.StatusBadRequest, "failed to read request body: http: request body too large")
 				return
 			}
+			// A client that has gone is not a runner that failed.
+			if request.Context().Err() == nil {
+				slog.WarnContext(request.Context(), "proxy: runner request failed", "sandbox_id", request.PathValue("id"), "error", err)
+			}
 			writeError(writer, http.StatusServiceUnavailable, "runner unavailable")
 		},
 	}
@@ -902,14 +911,14 @@ func runnerCordoned(reg registry.RunnerRegistry, runnerID string) bool {
 func deleteStoppedOnCordonedRunner(writer http.ResponseWriter, req *http.Request, sandboxStore generalSandboxStore, reg registry.RunnerRegistry, cfg *config.APIConfig, mrec *metrics.APIRecorder, id string) {
 	unlock, err := sandboxStore.LockSandbox(req.Context(), id)
 	if err != nil {
-		writeError(writer, http.StatusInternalServerError, err.Error())
+		writeInternalError(writer, req, http.StatusInternalServerError, "failed to lock the sandbox", err, "sandbox_id", id)
 		return
 	}
 	defer unlock()
 
 	rec, err := sandboxStore.GetGeneralSandbox(id)
 	if err != nil {
-		writeError(writer, http.StatusInternalServerError, err.Error())
+		writeInternalError(writer, req, http.StatusInternalServerError, "failed to read the sandbox", err, "sandbox_id", id)
 		return
 	}
 	if rec == nil || !canAccessSandbox(req, rec) {

@@ -88,14 +88,14 @@ func ExecProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics
 
 		encoded, err := json.Marshal(body)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, "failed to encode request body")
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to encode request body", err)
 			return
 		}
 
 		daemonURL := daemonBaseURL + "/executions"
 		upReq, err := http.NewRequestWithContext(request.Context(), http.MethodPost, daemonURL, bytes.NewReader(encoded))
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, "failed to create upstream request")
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to create upstream request", err)
 			return
 		}
 		upReq.Header.Set("Content-Type", "application/json")

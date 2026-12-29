@@ -113,7 +113,7 @@ func handleListTenants(tenantRecords tenantStore) http.HandlerFunc {
 		}
 		tenants, err := tenantRecords.ListTenants()
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to list tenants", err)
 			return
 		}
 		resp := make([]tenantResponse, 0, len(tenants))
@@ -169,17 +169,17 @@ func handleCreateTenant(tenantRecords tenantStore, cfg *config.APIConfig) http.H
 		if createKey {
 			apiKey, plaintext, err := newAPIKey(tenant.ID)
 			if err != nil {
-				writeError(writer, http.StatusInternalServerError, "failed to create api key: "+err.Error())
+				writeInternalError(writer, request, http.StatusInternalServerError, "failed to create api key", err)
 				return
 			}
 			if err := tenantRecords.CreateTenantWithAPIKey(tenant, apiKey); err != nil {
-				writeError(writer, http.StatusInternalServerError, "failed to create tenant: "+err.Error())
+				writeInternalError(writer, request, http.StatusInternalServerError, "failed to create tenant", err)
 				return
 			}
 			keyResp := apiKeyToResponse(apiKey, plaintext)
 			resp.Key = &keyResp
 		} else if err := tenantRecords.CreateTenant(tenant); err != nil {
-			writeError(writer, http.StatusInternalServerError, "failed to create tenant: "+err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to create tenant", err)
 			return
 		}
 		writeJSON(writer, http.StatusCreated, resp)
@@ -198,7 +198,7 @@ func handleGetTenant(tenantRecords tenantStore) http.HandlerFunc {
 		}
 		tenant, err := tenantRecords.GetTenant(id)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the tenant", err)
 			return
 		}
 		if tenant == nil {
@@ -245,7 +245,7 @@ func handleUpdateTenant(tenantRecords tenantStore, cfg *config.APIConfig) http.H
 
 		tenant, err := tenantRecords.GetTenant(id)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the tenant", err)
 			return
 		}
 		if tenant == nil {
@@ -257,7 +257,7 @@ func handleUpdateTenant(tenantRecords tenantStore, cfg *config.APIConfig) http.H
 				writeError(writer, http.StatusNotFound, "tenant not found")
 				return
 			}
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to update the tenant", err)
 			return
 		}
 		slog.InfoContext(request.Context(), "tenant limits updated",
@@ -284,7 +284,7 @@ func handleDeleteTenant(tenantRecords tenantStore, keyCache *apiKeyCache) http.H
 		}
 		tenant, err := tenantRecords.GetTenant(id)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the tenant", err)
 			return
 		}
 		if tenant == nil {
@@ -301,7 +301,7 @@ func handleDeleteTenant(tenantRecords tenantStore, keyCache *apiKeyCache) http.H
 				writeError(writer, http.StatusConflict, "tenant has sandboxes; delete them first")
 				return
 			}
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to delete the tenant", err)
 			return
 		}
 		writer.WriteHeader(http.StatusNoContent)
@@ -320,7 +320,7 @@ func handleListTenantKeys(tenantRecords tenantStore) http.HandlerFunc {
 		}
 		tenant, err := tenantRecords.GetTenant(tenantID)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the tenant", err)
 			return
 		}
 		if tenant == nil {
@@ -329,7 +329,7 @@ func handleListTenantKeys(tenantRecords tenantStore) http.HandlerFunc {
 		}
 		keys, err := tenantRecords.ListAPIKeysByTenant(tenantID)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to list api keys", err)
 			return
 		}
 		resp := make([]apiKeyResponse, 0, len(keys))
@@ -352,7 +352,7 @@ func handleCreateTenantKey(tenantRecords tenantStore) http.HandlerFunc {
 		}
 		tenant, err := tenantRecords.GetTenant(tenantID)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the tenant", err)
 			return
 		}
 		if tenant == nil {
@@ -361,7 +361,7 @@ func handleCreateTenantKey(tenantRecords tenantStore) http.HandlerFunc {
 		}
 		keyResp, err := mintAPIKey(tenantRecords, tenantID)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, "failed to create api key: "+err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to create api key", err)
 			return
 		}
 		writeJSON(writer, http.StatusCreated, keyResp)
@@ -381,7 +381,7 @@ func handleRevokeTenantKey(tenantRecords tenantStore, keyCache *apiKeyCache) htt
 		}
 		apiKey, err := tenantRecords.GetAPIKey(keyID)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to read the api key", err)
 			return
 		}
 		if apiKey == nil || apiKey.TenantID != tenantID {
@@ -392,7 +392,7 @@ func handleRevokeTenantKey(tenantRecords tenantStore, keyCache *apiKeyCache) htt
 		// Even on an error: the revoke may have committed anyway.
 		keyCache.invalidate(apiKey.KeyHash)
 		if err != nil {
-			writeError(writer, http.StatusInternalServerError, err.Error())
+			writeInternalError(writer, request, http.StatusInternalServerError, "failed to revoke the api key", err)
 			return
 		}
 		writer.WriteHeader(http.StatusNoContent)
