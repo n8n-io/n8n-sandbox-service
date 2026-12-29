@@ -17,7 +17,9 @@ The contract is [`remoteruntime.proto`](../proto/remoteruntime/v1/remoteruntime.
 | `ListSandboxes` | Return the sandboxes, stopped ones too, that have all the labels of the request. | The runner counts its sandboxes with it, and deletes them at start. |
 | `PutVolume` | Leave it out. | The runner does not call it. |
 
-Not supported yet: code sandboxes and required volumes are refused, and optional volumes are left out. The runner sends only workspace sandboxes and no volumes, and does not read `mounts_volumes` and `code_sandboxes` from `GetInfo`.
+Not supported yet: code sandboxes are refused. The runner sends only workspace sandboxes, and does not read `code_sandboxes` from `GetInfo`. It reads `mounts_volumes` at start.
+
+Set `mounts_volumes` to receive tar volumes in `CreateSandbox` and mount them. The runner does not upload volumes yet, so each one must already be on the adapter; see `VOLUMES_MISSING` below. Without the flag, the runner sends none.
 
 ## The smallest working adapter
 
@@ -62,7 +64,7 @@ Build in this order. After step 5, an adapter whose stop deletes the sandbox is 
   | `NOT_FOUND` from `GetSandbox`, `StopSandbox` or `StartSandbox` | The sandbox is gone: the runner forgets it. |
   | Anything else, for example `INVALID_ARGUMENT` | Final. A failed create is followed by `DeleteSandbox`, so it must succeed for an ID that was never created. |
 
-  `VOLUMES_MISSING` is for volumes, which the runner does not send. Keep tokens out of error messages: the runner logs them, and the API returns some.
+  `FAILED_PRECONDITION` with reason `VOLUMES_MISSING` is for volumes that the adapter lacks: the runner fails the create for a required one, and repeats it without the optional volumes that the adapter lacks. Keep tokens out of error messages: the runner logs them, and the API returns some.
 - **A runner restart deletes its sandboxes.** The runner keeps no record of them. At start, and at shutdown, it lists the sandboxes with its `runner_id` label and deletes them. So `SANDBOX_RUNNER_ID` must be stable across restarts, and unique per runner: two runners with one ID delete each other's sandboxes, and a changed ID leaves the old sandboxes for nobody to delete.
 
 ## Connect the runner

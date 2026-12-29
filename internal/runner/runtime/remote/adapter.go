@@ -16,6 +16,9 @@ import (
 const (
 	adapterErrorDomain     = "remote-runtime.n8n.io"
 	capacityExhaustedCause = "CAPACITY_EXHAUSTED"
+	volumesMissingCause    = "VOLUMES_MISSING"
+	// missingVolumesKey holds SHA-256 digests, separated by commas.
+	missingVolumesKey = "missing_volumes"
 )
 
 // bearerCredentials requires transport security, so gRPC never sends the token in clear.
@@ -65,13 +68,18 @@ func isNotFound(err error) bool {
 }
 
 func isCapacityRefusal(err error) bool {
-	if status.Code(err) != codes.ResourceExhausted {
-		return false
+	_, found := findErrorInfo(err, codes.ResourceExhausted, capacityExhaustedCause)
+	return found
+}
+
+func findErrorInfo(err error, code codes.Code, reason string) (*errdetails.ErrorInfo, bool) {
+	if status.Code(err) != code {
+		return nil, false
 	}
 	for _, detail := range status.Convert(err).Details() {
-		if info, ok := detail.(*errdetails.ErrorInfo); ok && info.GetDomain() == adapterErrorDomain && info.GetReason() == capacityExhaustedCause {
-			return true
+		if info, ok := detail.(*errdetails.ErrorInfo); ok && info.GetDomain() == adapterErrorDomain && info.GetReason() == reason {
+			return info, true
 		}
 	}
-	return false
+	return nil, false
 }
