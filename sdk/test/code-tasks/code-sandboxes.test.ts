@@ -435,11 +435,16 @@ describe("cancelCodeTask", () => {
   it("throws when the task is not running", async () => {
     server = await startTestServer((_req, res) => {
       res.writeHead(404, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ code: "not_found", message: "task not running" }));
+      res.end(JSON.stringify({ error: "task not running", code: 404, reason: "not_found" }));
     });
     const http = new HttpClient(server.baseUrl, "key", { baseDelayMs: 0 });
 
-    await expect(cancelCodeTask(http, sandbox.id, "t_1")).rejects.toMatchObject({ status: 404 });
+    await expect(cancelCodeTask(http, sandbox.id, "t_1")).rejects.toMatchObject({
+      status: 404,
+      code: 404,
+      reason: "not_found",
+      message: "task not running",
+    });
   });
 
   it.each(["", "..", `../../${sandbox.id}`, "a/b", "x".repeat(129)])(
@@ -945,7 +950,7 @@ describe("runCodeTask", () => {
   it("destroys the stream inputs of a refused task", async () => {
     server = await startTestServer((_req, res) => {
       res.writeHead(429, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "sandbox is full", code: 429 }));
+      res.end(JSON.stringify({ error: "no free lane", code: 429, reason: "sandbox_full" }));
     });
     const http = new HttpClient(server.baseUrl, "key");
     // Never ends, as a slow upload would.
@@ -958,7 +963,12 @@ describe("runCodeTask", () => {
         taskInput: "{}",
         inputs: [{ path: "bin/0", content: input }],
       }),
-    ).rejects.toMatchObject({ status: 429 });
+    ).rejects.toMatchObject({
+      status: 429,
+      code: 429,
+      reason: "sandbox_full",
+      message: "no free lane",
+    });
     expect(input.destroyed).toBe(true);
   });
 

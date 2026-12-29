@@ -28,7 +28,7 @@ import { createClient } from "./adapter.js";
 taskApiV1Contract(createClient, "0.0.0-e2e");
 ```
 
-Return a `TaskApiClient` from `createClient`. Delegate to the client under test. Translate `TaskRequest.code` to the runtime input, keep the task ID and timeout, and return events as they arrive. Reject requests refused before streaming with `status` and the original `code` or `reason`. Do not retry refusals. Treat a missing name as success during cleanup.
+Return a `TaskApiClient` from `createClient`. Delegate to the client under test. Translate `TaskRequest.code` to the runtime input, keep the task ID and timeout, and return events as they arrive. Reject requests refused before streaming with `status` and the original numeric `code` and `reason` when present. Do not retry refusals. Treat a missing name as success during cleanup.
 
 ## Versions
 

@@ -75,16 +75,6 @@ func newErrorEvent(taskID, code, message string) errorEvent {
 	return errorEvent{Type: "error", TaskID: taskID, Code: code, Message: message}
 }
 
-// taskRejection is the plain JSON body of a rejection before the stream starts.
-type taskRejection struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-func newTaskRejection(code, message string) taskRejection {
-	return taskRejection{Code: code, Message: message}
-}
-
 // taskStream encodes events and controls HTTP flushes and write deadlines.
 type taskStream struct {
 	enc *json.Encoder

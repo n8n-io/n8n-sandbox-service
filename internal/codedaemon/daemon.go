@@ -49,7 +49,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) {
 		if !d.supervisor.isHealthy() {
-			writer.WriteHeader(http.StatusServiceUnavailable)
+			writeTaskRejection(writer, http.StatusServiceUnavailable, "unhealthy", "daemon unhealthy")
 			return
 		}
 		writer.WriteHeader(http.StatusOK)
@@ -66,7 +66,7 @@ func (d *Daemon) Handler() http.Handler {
 		// The runner connects from outside the sandbox network namespace.
 		host, _, err := net.SplitHostPort(request.RemoteAddr)
 		if err != nil || isLocalAddress(net.ParseIP(host)) {
-			rejectAdmission(writer, request, "local clients are not allowed", http.StatusForbidden)
+			rejectAdmission(writer, request, http.StatusForbidden, "forbidden", "local clients are not allowed")
 			return
 		}
 		mux.ServeHTTP(writer, request)
