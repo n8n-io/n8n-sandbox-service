@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/n8n-io/sandbox-service/internal/api/volumestore"
 	"github.com/n8n-io/sandbox-service/internal/codetask"
 	"github.com/n8n-io/sandbox-service/internal/envvar"
@@ -106,12 +107,23 @@ type PostgresConfig struct {
 	LockPoolSize int
 }
 
-// DSN returns a libpq connection string for pgx/stdlib.
-func (p PostgresConfig) DSN() string {
-	return fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
-		p.Host, p.Port, p.User, p.Password, p.Database, p.SSLMode,
-	)
+// ConnConfig returns the pgx connection settings. The password is set after the
+// parse, because pgx quotes the parsed string in its errors.
+func (p PostgresConfig) ConnConfig() (*pgx.ConnConfig, error) {
+	connConfig, err := pgx.ParseConfig(fmt.Sprintf(
+		"host=%s port=%d user=%s dbname=%s sslmode=%s",
+		quoteDSNValue(p.Host), p.Port, quoteDSNValue(p.User), quoteDSNValue(p.Database), quoteDSNValue(p.SSLMode),
+	))
+	if err != nil {
+		return nil, err
+	}
+	connConfig.Password = p.Password
+	return connConfig, nil
+}
+
+// quoteDSNValue makes pgx read a value of a key=value connection string as it is.
+func quoteDSNValue(value string) string {
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value) + "'"
 }
 
 // APIConfig contains configuration for the public API gateway.
@@ -584,8 +596,9 @@ func LoadAPI() (*APIConfig, error) {
 	if cfg.Store == StorePostgres {
 		cfg.Postgres.Host = envvar.Get("SANDBOX_API_POSTGRES_HOST")
 		cfg.Postgres.User = envvar.Get("SANDBOX_API_POSTGRES_USER")
-		// Untrimmed: a password may start or end with a space.
-		cfg.Postgres.Password = os.Getenv("SANDBOX_API_POSTGRES_PASSWORD")
+		// A password may start or end with a space. A newline at the end comes
+		// from the way the secret was made.
+		cfg.Postgres.Password = strings.TrimRight(os.Getenv("SANDBOX_API_POSTGRES_PASSWORD"), "\r\n")
 		cfg.Postgres.Database = envvar.Get("SANDBOX_API_POSTGRES_DB")
 		if err := envvar.PositiveInt("SANDBOX_API_POSTGRES_PORT", &cfg.Postgres.Port); err != nil {
 			return nil, err

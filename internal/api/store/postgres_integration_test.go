@@ -4,7 +4,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"os"
 	"slices"
@@ -71,10 +70,7 @@ func openTestPostgresStore(t *testing.T) *PostgresStore {
 // database, since it changes the schema.
 func TestPostgresCodeSandboxColumnsMigrationBackfillsDefaults(t *testing.T) {
 	cfg := testPostgresConfig(t)
-	admin, err := sql.Open("pgx", cfg.DSN())
-	if err != nil {
-		t.Fatalf("open admin conn: %v", err)
-	}
+	admin := openPostgres(cfg)
 	t.Cleanup(func() { _ = admin.Close() })
 	cfg.Database = "migration_" + strings.ReplaceAll(uuid.New().String(), "-", "")
 	if _, err := admin.Exec(`CREATE DATABASE ` + cfg.Database); err != nil {
@@ -373,10 +369,7 @@ func TestPostgresSetCodeSandboxGroupsDrainingConcurrentCalls(t *testing.T) {
 // it, so this test writes no activity.
 func TestPostgresSetCodeSandboxGroupsDrainingUnderRepeatableRead(t *testing.T) {
 	cfg := testPostgresConfig(t)
-	admin, err := sql.Open("pgx", cfg.DSN())
-	if err != nil {
-		t.Fatalf("open admin conn: %v", err)
-	}
+	admin := openPostgres(cfg)
 	t.Cleanup(func() { _ = admin.Close() })
 	cfg.Database = "repeatable_read_" + strings.ReplaceAll(uuid.New().String(), "-", "")
 	if _, err := admin.Exec(`CREATE DATABASE ` + cfg.Database); err != nil {

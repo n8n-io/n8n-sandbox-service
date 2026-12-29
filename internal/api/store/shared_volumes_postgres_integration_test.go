@@ -4,7 +4,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 	"sync"
 	"testing"
@@ -95,10 +94,7 @@ func waitForAdvisoryLockWaiter(t *testing.T, postgres *PostgresStore) {
 // which has that default.
 func TestPostgresSharedVolumesConcurrentStartsStopAtTheLimitUnderRepeatableRead(t *testing.T) {
 	cfg := testPostgresConfig(t)
-	admin, err := sql.Open("pgx", cfg.DSN())
-	if err != nil {
-		t.Fatalf("open admin conn: %v", err)
-	}
+	admin := openPostgres(cfg)
 	t.Cleanup(func() { _ = admin.Close() })
 	cfg.Database = "repeatable_read_" + strings.ReplaceAll(uuid.New().String(), "-", "")
 	if _, err := admin.Exec(`CREATE DATABASE ` + cfg.Database); err != nil {
