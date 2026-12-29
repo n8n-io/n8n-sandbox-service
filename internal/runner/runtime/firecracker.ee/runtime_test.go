@@ -18,6 +18,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/daemon/volumedrives"
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	fcnetwork "github.com/n8n-io/sandbox-service/internal/runner/runtime/firecracker.ee/network"
 )
 
 type fakeProcess struct {
@@ -190,12 +191,14 @@ func TestRuntimeCreateSandboxStartsFirecrackerAndProxy(t *testing.T) {
 	var proxyGuestAddr string
 	var clonedTemplate string
 	var clonedDest string
+	var commandsBeforeJailer int
 	rt.deps.run = func(_ context.Context, name string, args ...string) error {
 		commands = append(commands, recordedCommand{name: name, args: args})
 		return nil
 	}
 	rt.deps.start = func(_ context.Context, _ func(error), name string, args ...string) (process, error) {
 		started = append(started, recordedCommand{name: name, args: args})
+		commandsBeforeJailer = len(commands)
 		return proc, nil
 	}
 	rt.deps.pathExists = func(string) bool { return true }
@@ -235,8 +238,12 @@ func TestRuntimeCreateSandboxStartsFirecrackerAndProxy(t *testing.T) {
 	if clonedDest != "/var/sandboxes/sandbox-id-123456/rootfs.ext4" {
 		t.Fatalf("cloned dest = %s", clonedDest)
 	}
-	if len(commands) != 3 {
-		t.Fatalf("run commands = %d, want prepare jail, host NAT, and network setup", len(commands))
+	if len(commands) != 4 || commandsBeforeJailer != 4 {
+		t.Fatalf("run commands = %d, %d before the jailer, want prepare jail, host NAT, network setup and proxy port rule, all before the jailer", len(commands), commandsBeforeJailer)
+	}
+	wantRule := fcnetwork.RestrictProxyPortsScript(net.ParseIP("127.0.0.1"), 18081, 18082, os.Geteuid())
+	if got := commands[3].args[len(commands[3].args)-1]; got != wantRule {
+		t.Fatalf("proxy port rule script = %q, want %q", got, wantRule)
 	}
 	prepareScript := commands[0].args[len(commands[0].args)-1]
 	networkScript := commands[2].args[len(commands[2].args)-1]
@@ -336,7 +343,7 @@ func TestRuntimeDeleteHoldsSlotUntilCleanupCompletes(t *testing.T) {
 	var runCount int
 	rt.deps.run = func(context.Context, string, ...string) error {
 		runCount++
-		if runCount == 4 {
+		if runCount == 5 {
 			close(cleanupStarted)
 			<-allowCleanup
 		}
@@ -381,6 +388,29 @@ func TestRuntimeDeleteHoldsSlotUntilCleanupCompletes(t *testing.T) {
 	}
 	if _, err := rt.CreateSandbox(context.Background(), "sandbox-id-abcdef", nil); err != nil {
 		t.Fatalf("CreateSandbox() after cleanup failed: %v", err)
+	}
+}
+
+func TestRuntimeCreateSandboxOpensNoProxyWithoutThePortRule(t *testing.T) {
+	rt := testRuntimeT(t, 1)
+	stubCreateDeps(rt)
+	ruleErr := errors.New("no owner match")
+	rt.deps.run = func(_ context.Context, _ string, args ...string) error {
+		if strings.Contains(args[len(args)-1], "--uid-owner") {
+			return ruleErr
+		}
+		return nil
+	}
+	rt.deps.newProxy = func(context.Context, string, string, string, string) (daemonProxy, error) {
+		t.Error("proxy started without the port rule")
+		return &fakeProxy{}, nil
+	}
+
+	if _, err := rt.CreateSandbox(context.Background(), "sandbox-id-123456", nil); !errors.Is(err, ruleErr) {
+		t.Fatalf("CreateSandbox() error = %v, want the rule failure", err)
+	}
+	if _, err := rt.DaemonURL(context.Background(), "sandbox-id-123456"); !errors.Is(err, runnerruntime.ErrSandboxNotFound) {
+		t.Fatalf("DaemonURL() error = %v, want the sandbox gone", err)
 	}
 }
 
@@ -510,8 +540,8 @@ func TestRuntimeCreateSandboxCleansUpOnFailure(t *testing.T) {
 	if !proxy.stopped {
 		t.Fatal("expected proxy to be stopped during cleanup")
 	}
-	if runCount != 5 {
-		t.Fatalf("runCount = %d, want prepare, host NAT, network, jail cleanup, and network cleanup", runCount)
+	if runCount != 6 {
+		t.Fatalf("runCount = %d, want prepare, host NAT, network, proxy port rule, jail cleanup, and network cleanup", runCount)
 	}
 
 	capacity, err := rt.Capacity(context.Background())
