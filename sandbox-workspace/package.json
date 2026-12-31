@@ -3,7 +3,7 @@
   "private": true,
   "dependencies": {
     "@n8n/workflow-sdk": "1.6.3",
-    "tsx": "4.23.16",
+    "tsx": "4.23.18",
     "typescript": "7.0.2"
   },
   "devDependencies": {
